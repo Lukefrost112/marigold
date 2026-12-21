@@ -1,6 +1,6 @@
 // The website, as a person finds it: node site/check.mjs (after `npm ci` in app; it builds the site into _site itself).
 // Every page at five widths in both themes: nothing wider than the screen, nothing missing, no error, every link to
-// somewhere that exists, and the window that can be used in the page.
+// somewhere that exists, and the question on the front page answers.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -45,13 +45,14 @@ try {
         const html = await (await fetch(l)).text().catch(() => ""), id = new URL(l).hash.slice(1);
         if (!html || (id && !html.includes(`id="${id}"`))) wrong.push(`${where}: goes nowhere: ${l}`);
       }
-      if (page === "index" && width === 1440) {
-        await p.getByRole("button", { name: "Use it here" }).click();
-        const app = p.frameLocator("iframe");
-        await app.getByRole("button", { name: /^1\s*Yes$/ }).or(app.locator('nav button[aria-label^="shopfront"]')).first().waitFor();
-        await app.locator('nav button[aria-label^="shopfront"]').first().click();
-        await app.getByRole("button", { name: /^1\s*Yes$/ }).click();
-        await app.getByRole("region", { name: "shopfront needs you" }).waitFor({ state: "detached" });
+      if (page === "index" && (width === 1440 || width === 390)) {
+        // The question on the page answers like the window does: by its button and by its number, and it can be asked again.
+        await p.getByRole("button", { name: /^1\s*Yes$/ }).click();
+        await p.getByRole("button", { name: "Ask me again" }).waitFor();
+        await p.getByRole("button", { name: "Ask me again" }).click();
+        await p.getByRole("button", { name: /^1\s*Yes$/ }).waitFor();
+        await p.keyboard.press("3");
+        await p.getByRole("button", { name: "Ask me again" }).waitFor();
       }
       await p.close();
     }

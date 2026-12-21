@@ -16,9 +16,10 @@ for (const name of ["index", "guide", "design"]) {
     if (page.split(from).length !== 2) throw new Error(`${name}: expected exactly one: ${from}`);
     page = page.replace(from, () => to);
   };
-  const script = name === "design" ? "app.js" : "main.js";
+  // The front page has its own look (home.css, home.js); the guide and the design page share style.css.
+  const script = { index: "home.js", design: "app.js" }[name] ?? "main.js", sheet = name === "index" ? "home.css" : "style.css";
   for (const [file, tag, rule, link] of [
-    ["style.css", "style", "style-src", '<link rel="stylesheet" href="style.css">'],
+    [sheet, "style", "style-src", `<link rel="stylesheet" href="${sheet}">`],
     [script, "script", "script-src", `<script src="${script}"></script>`],
   ]) {
     const text = readFileSync(`${out}/${file}`, "utf8");
@@ -26,7 +27,10 @@ for (const name of ["index", "guide", "design"]) {
     swap(link, `<${tag}>${text}</${tag}>`);
     swap(`${rule} 'self'`, `${rule} 'sha256-${createHash("sha256").update(text).digest("base64")}'`);
   }
+  // The drawings place their parts with style attributes (--i, offset-path): each one is allowed by its hash, nothing else.
+  const attributes = [...new Set([...page.matchAll(/ style="([^"]*)"/g)].map((m) => m[1].replaceAll("&quot;", '"').replaceAll("&amp;", "&")))];
+  if (attributes.length) page = page.replace("style-src 'sha256-", () => `style-src 'unsafe-hashes' ${attributes.map((a) => `'sha256-${createHash("sha256").update(a).digest("base64")}'`).join(" ")} 'sha256-`);
   writeFileSync(`${out}/${name}.html`, page);
 }
-for (const f of ["style.css", "app.js", "main.js"]) rmSync(`${out}/${f}`);
+for (const f of ["style.css", "app.js", "main.js", "home.css", "home.js"]) rmSync(`${out}/${f}`);
 execFileSync("npx", ["vite", "build", "--base", "./", "--outDir", resolve(out, "try"), "--emptyOutDir", "--logLevel", "warn"], { cwd: new URL("app/", import.meta.url), stdio: "inherit" });
