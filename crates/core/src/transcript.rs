@@ -19,9 +19,9 @@ pub const KEEP_CHARS: usize = 16_000;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Item {
     /// The task the agent was given (its first user message).
-    Prompt(Text),
+    Prompt(Said),
     /// A later message to the agent (from the main session, a notification).
-    Message(Text),
+    Message(Said),
     /// The agent's own words.
     Reply(Text),
     /// A tool call, with its result once it came back.
@@ -30,6 +30,15 @@ pub enum Item {
     Note(Text),
     /// It asked the stronger model that watches over it.
     Advice(Advice),
+}
+
+/// A message, and the pictures that came with it (their paths).
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Said {
+    #[serde(flatten)]
+    pub text: Text,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pics: Vec<String>,
 }
 
 /// A question to the advisor. One that is asked beside other tools waits for them and is then asked again: the first
@@ -163,6 +172,11 @@ impl Transcript {
             ("user", _) if v.get("isCompactSummary").and_then(Value::as_bool) == Some(true) => {
                 self.items.push(Item::Note(Text::new("Earlier conversation summarised")));
             }
+            // Where the pictures of the message before it are kept.
+            ("user", Some(Value::Array(b))) if v.get("isMeta").and_then(Value::as_bool) == Some(true) => {
+                let paths = b.iter().filter_map(|b| b.get("text")?.as_str()?.strip_prefix("[Image: source: ")?.strip_suffix(']'));
+                self.pictures(paths.map(String::from).collect());
+            }
             ("user", Some(c)) if !v.get("isMeta").and_then(Value::as_bool).unwrap_or(false) => self.user(c),
             ("assistant", Some(c)) => self.assistant(c, &v),
             // Most slash commands, and what they say.
@@ -183,7 +197,12 @@ impl Transcript {
             // A message sent while Claude worked, taken in between two tool calls: this is its only record.
             ("attachment", _) => {
                 if let Some(text) = v.get("attachment").and_then(taken_in) {
+                    let said = self.items.len();
                     self.user_text(&text);
+                    if said < self.items.len() {
+                        let paths = v["attachment"]["inlinedImagePaths"].as_array().into_iter().flatten();
+                        self.pictures(paths.filter_map(|p| p.as_str().map(String::from)).collect());
+                    }
                 }
             }
             _ => {}
@@ -191,8 +210,20 @@ impl Transcript {
         before != (self.items.len(), self.results())
     }
 
+    /// What came to items that were there already.
     fn results(&self) -> usize {
-        self.items.iter().filter(|i| matches!(i, Item::Tool(ToolCall { result: Some(_), .. }) | Item::Advice(Advice { until_ms: Some(_), .. }))).count()
+        let came = |i: &Item| match i {
+            Item::Tool(ToolCall { result: Some(_), .. }) | Item::Advice(Advice { until_ms: Some(_), .. }) => 1,
+            Item::Prompt(s) | Item::Message(s) => s.pics.len(),
+            _ => 0,
+        };
+        self.items.iter().map(came).sum()
+    }
+
+    fn pictures(&mut self, paths: Vec<String>) {
+        if let Some(Item::Prompt(s) | Item::Message(s)) = self.items.last_mut() {
+            s.pics.extend(paths);
+        }
     }
 
     fn user_text(&mut self, s: &str) {
@@ -203,9 +234,9 @@ impl Transcript {
         if trimmed.starts_with("[Request interrupted") {
             self.items.push(Item::Note(Text::new(&crate::live::first_line(trimmed.trim_matches(['[', ']']), 80))));
         } else if self.items.is_empty() {
-            self.items.push(Item::Prompt(Text::new(trimmed)));
+            self.items.push(Item::Prompt(Said { text: Text::new(trimmed), pics: Vec::new() }));
         } else {
-            self.items.push(Item::Message(Text::new(trimmed)));
+            self.items.push(Item::Message(Said { text: Text::new(trimmed), pics: Vec::new() }));
         }
     }
 

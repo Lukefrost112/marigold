@@ -54,7 +54,7 @@ const chat: Item[] = [
     kind: "reply", cut: false,
     text: "Found it. The solver counted the **fixed node as free**, so the support moved a little:\n\n```rust\n// before: every node was solved for\nlet free: Vec<usize> = (0..nodes.len())\n    .filter(|i| !fixed.contains(i))\n    .collect();\n```\n\n| Point | Before | After |\n|---|---|---|\n| Support | 1.2 mm | 0 |\n| Midspan | 8.4 mm | 7.9 mm |\n\nThe same mistake is in `plot.rs`. See the [beam notes](https://example.com).",
   },
-  { kind: "you", text: "Fix that one too and run everything.", cut: false, from: null },
+  { kind: "you", ...(location.search.includes("pics") ? { text: "[Image #3] [Image #4] Fix that one too and run everything.", pics: ["/home/me/Pictures/clipboard/beam.svg", "/tmp/gone.png"] } : { text: "Fix that one too and run everything." }), cut: false, from: null },
   { kind: "you", text: "The sources agree on 7.9 mm for that load case.", cut: false, from: "research" },
   tool("5", "Edit", "Editing plot.rs", "-    for i in 0..n {\n+    for &i in &free {\n", "The file was updated.", false, { files: ["/home/me/Projects/footbridge/src/plot.rs"] }),
   tool("7", "Artifact", "Publishing", "{}", "Published", false, { files: ["/tmp/deflection.html"], made: { title: "Deflection before and after", url: "https://claude.ai/artifact/abc" } }),
@@ -155,8 +155,11 @@ async function command(session: string, input: string) {
   said(name === "/model" ? "Set model to `Opus 5.5`" : name === "/compact" ? "" : "Unknown command");
 }
 
+/** ?before: these were open before the restart. */
+const left = location.search.includes("before") ? [{ name: "tide-tables", cwd: "/home/you/projects/tide-tables" }, { name: "recipe-scaler", cwd: "/home/you/projects/recipes" }, { name: "garden-planner", cwd: "/home/you/projects/garden" }] : [];
+
 export const fake: Bridge = {
-  sessions: async () => ({ rows: location.search.includes("setup=") || location.search.includes("first") ? [] : rows, projects: location.search.includes("setup=") || location.search.includes("first") ? [] : projects, error: /setup=no-(wsl|linux|helper)/.test(location.search) ? "could not start wsl.exe" : null, can_type: !location.search.includes("locked") }),
+  sessions: async () => ({ rows: location.search.includes("setup=") || location.search.includes("first") ? [] : rows, projects: location.search.includes("setup=") || location.search.includes("first") ? [] : projects, error: /setup=no-(wsl|linux|helper)/.test(location.search) ? "could not start wsl.exe" : null, left, can_type: !location.search.includes("locked") }),
   // ?away: something is written in the sessions you are not looking at. The page has the rest, so only that comes.
   select: async (name, have) => {
     const g = ++generation;
@@ -383,6 +386,8 @@ export const fake: Bridge = {
   },
   stopSession: async (name) => void calls.push(`stop ${name}`),
   restartSession: async (name) => void calls.push(`restart ${name}`),
+  restoreSessions: async () => (calls.push("restore"), left.splice(0), onSessions?.({ rows: [...rows], projects, left: [], error: null, can_type: true }), location.search.includes("lost") ? "old-notes: the folder is gone: /home/you/old" : null),
+  letGo: async () => (calls.push("let go"), left.splice(0), onSessions?.({ rows: location.search.includes("first") ? [] : [...rows], projects, left: [], error: null, can_type: true })),
   removeSession: async (name) => void calls.push(`remove ${name}`),
   folders: async () => ({ recent: ["/home/me/Projects/footbridge", "/home/me/Projects/notes", "/home/me/Projects/shopfront", "/home/me"] }),
   past: async () => [

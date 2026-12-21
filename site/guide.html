@@ -79,7 +79,7 @@
   <li>Write what you want done, and press <kbd>Enter</kbd>.</li>
 </ol>
 <p>Start another in another folder, and another. Close the window when you like: the sessions go on in Linux. They end when you stop them, when Linux shuts down, or when the computer does.</p>
-<p><b>Going on with an old conversation:</b> <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> finds every conversation Claude Code still has, also those from before Marigold. After a restart of the computer this is how you get them back.</p>
+<p><b>Going on with an old conversation:</b> <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> finds every conversation Claude Code still has, also those from before Marigold. After a restart of the computer, Marigold asks whether to open again what was open.</p>
 </section>
 
 <section id="signs">
@@ -179,6 +179,8 @@ curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co
 <tr><td><code>marigold resume plot</code></td><td>Find an old conversation with that word, and go on with it</td></tr>
 <tr><td><code>marigold send bridge "run the tests"</code></td><td>Write to it. It waits while the session is busy</td></tr>
 <tr><td><code>marigold kill bridge</code></td><td>Stop it</td></tr>
+<tr><td><code>marigold restore</code></td><td>Open again what ran before the computer was restarted. The window offers it too</td></tr>
+<tr><td><code>marigold keeper restart</code></td><td>After an update: close every session, start the new service, open them again</td></tr>
 <tr><td><code>marigold keeper stop</code></td><td>Stop the service, and with it every session</td></tr>
 </tbody></table>
 <p><b>Let sessions write to each other:</b> this gives Claude Code the tools to list the others, write to them and read their screen. What arrives is marked as coming from another session, never as from you.</p>
@@ -190,8 +192,8 @@ curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co
 <dl class="faq">
   <div><dt>It says the hooks are missing, or nobody ever turns yellow</dt><dd>Turn on “Says when it needs you” in Settings, or type <code>marigold setup</code> in Linux. Sessions that already run read it the next time they’re started.</dd></div>
   <div><dt>“Can’t reach your sessions”</dt><dd>The window tries again by itself. If it stays: open your Linux, type <code>marigold ls</code>. If that works, close and open Marigold. If you have more than one Linux, run the install line in the one with your sessions.</dd></div>
-  <div><dt>“Reading only”</dt><dd>Your sessions run in an older service than the window. When they’re done, <code>marigold keeper stop</code>; the next session starts the new one. It ends all of them, so not in the middle of something.</dd></div>
-  <div><dt>The sessions were gone after a restart</dt><dd>Programs don’t survive that, conversations do: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>. The same after <code>wsl --shutdown</code>, which ends everything in Linux.</dd></div>
+  <div><dt>“Reading only”</dt><dd>Your sessions run in an older service than the window. When they’re done, run <code>marigold keeper restart</code> in a plain terminal: it closes them, starts the new one and opens them again. Not in the middle of something.</dd></div>
+  <div><dt>The sessions were gone after a restart</dt><dd>Programs don’t survive that, conversations do. Open Marigold and choose “Open again”; one that isn’t offered is under <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>. The same after <code>wsl --shutdown</code>, which ends everything in Linux.</dd></div>
   <div><dt>Nothing opens at all</dt><dd>On Windows 10, install <a href="https://developer.microsoft.com/microsoft-edge/webview2/">WebView2</a>. On a PC with Smart App Control, see <a href="#install">above</a>.</dd></div>
   <div><dt>“Linux can’t start Windows programs here”, from the installer</dt><dd>Look into <code>/etc/wsl.conf</code> for <code>[interop]</code> with <code>enabled=false</code>. If there’s none, <code>sudo systemctl restart systemd-binfmt</code> brings it back.</dd></div>
   <div><dt><code>marigold: command not found</code></dt><dd>Open a new terminal. If that isn’t it, <code>~/.local/bin/marigold</code> always works.</dd></div>

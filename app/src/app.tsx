@@ -19,7 +19,7 @@ import { arrived, draft, stillOnWay, movePics, sendCommand, setDraft, useOnWay }
 import { FILE_ICON, Side, type View } from "./side";
 import { Sidebar } from "./sidebar";
 import { Start } from "./start";
-import { NoSessions, OldService, SetUp, useSetup } from "./first";
+import { NoSessions, OldService, OpenAgain, SetUp, useSetup } from "./first";
 import { Settings } from "./settings";
 import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
@@ -440,7 +440,7 @@ export function App() {
         <main ref={main} className="relative min-w-0 flex-1">
           {!row ? (
             <div className="pane h-full">
-              {data && (setup && setup.state !== "ready" && (data.error || setup.state === "no-claude" || setup.state === "no-sign-in") ? <SetUp setup={setup} /> : data.error ? <Empty alert title={t.unreachable} text={t.unreachableText} detail={data.error} /> : gone ? <Gone name={selected} others={rows.length > 0} /> : rows.length === 0 && <NoSessions setup={setup} onStart={startWith} />)}
+              {data && (setup && setup.state !== "ready" && (data.error || setup.state === "no-claude" || setup.state === "no-sign-in") ? <SetUp setup={setup} /> : data.error ? <Empty alert title={t.unreachable} text={t.unreachableText} detail={data.error} /> : !rows.length && data.left?.length ? <OpenAgain left={data.left} /> : gone ? <Gone name={selected} others={rows.length > 0} /> : rows.length === 0 && <NoSessions setup={setup} onStart={startWith} />)}
             </div>
           ) : (
             <Open.Provider value={open}>

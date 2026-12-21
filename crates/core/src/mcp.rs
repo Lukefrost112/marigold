@@ -105,7 +105,7 @@ fn call(hub: &dyn Hub, me: Option<&str>, name: &str, args: &Value) -> Value {
             let msg = format!("{e:#}");
             // An old keeper doesn't know `send` yet.
             let msg = if msg.contains("unknown variant `send`") {
-                "The Marigold keeper is older than the hub: the user has to restart it once (`marigold keeper stop`, which ends all sessions) before messages work.".to_string()
+                "The Marigold keeper is older than the hub: the user has to restart it once (`marigold keeper restart` in a plain terminal, which closes all sessions and opens them again) before messages work.".to_string()
             } else {
                 msg
             };

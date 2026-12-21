@@ -72,7 +72,11 @@ pub enum Request {
     /// Code hook (`marigold hook`) to deliver them mid-turn (see [`crate::hub`]).
     /// Answers `text` = the messages, blank-line separated (none = no `text`).
     TakeMail { name: String },
-    /// Stop the keeper (kills every session). Used by tests.
+    /// Open again what ran when the last keeper ended ([`crate::again`]). Answers `text`: what could not be, and why.
+    Restore,
+    /// Don't offer that any more. The conversations stay.
+    LetGo,
+    /// Stop the keeper (closes every session; the next keeper has them in `left`).
     Shutdown,
 }
 
@@ -276,6 +280,9 @@ pub struct Response {
     pub session: Option<SessionInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// To a list: what ran when the last keeper ended and wasn't opened again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<crate::again::Left>,
 }
 
 impl Response {

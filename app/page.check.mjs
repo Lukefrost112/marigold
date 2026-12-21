@@ -822,7 +822,7 @@ try {
     await locked.goto(`${at}?locked`);
     await locked.getByText("marigold attach").first().waitFor();
     assert.equal(await locked.getByRole("button", { name: /Yes/ }).count(), 0, "no buttons that could not work");
-    await locked.getByText("marigold keeper stop").waitFor();
+    await locked.getByText("marigold keeper restart").waitFor();
     await locked.screenshot({ path: `shots/locked-${colorScheme}.png` });
 
     const bar = await browser.newPage({ colorScheme, viewport: { width: 620, height: 132 }, deviceScaleFactor: 1.5 });
@@ -955,6 +955,27 @@ try {
     await f.locator("main").getByRole("button", { name: "New session" }).click();
     await f.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
     assert.equal(await f.getByRole("radiogroup", { name: "Agent" }).count(), 0, "one agent: nothing to choose");
+    // After a restart, what was open is offered: alone when nothing runs, above the list when something does.
+    await f.goto(`${at}?first&before`);
+    await f.getByRole("heading", { name: "3 sessions were open before the restart" }).waitFor();
+    assert.equal(await f.locator(".again li").count(), 3);
+    await f.getByRole("button", { name: "Open again" }).click();
+    await f.getByRole("heading", { name: /before the restart/ }).waitFor({ state: "detached" });
+    assert.equal(await f.evaluate(() => window.calls.at(-1)), "restore");
+    await f.goto(`${at}?before`);
+    await f.getByRole("region", { name: /before the restart/ }).getByRole("button", { name: "Leave closed" }).click();
+    await f.getByRole("region", { name: /before the restart/ }).waitFor({ state: "detached" });
+    assert.equal(await f.evaluate(() => window.calls.at(-1)), "let go");
+    // The pictures of a message are above its words; one that was thrown away says so. A click shows it large beside the chat.
+    await f.goto(`${at}?pics`);
+    await f.locator(".row", { hasText: "footbridge" }).first().click();
+    const shot = f.getByRole("button", { name: /^Show .*beam\.svg.* beside the chat/ });
+    await shot.waitFor();
+    assert.equal(await f.getByText("[Image #").count(), 0);
+    assert.equal(await f.getByText("A picture that is no longer there").count(), 1);
+    assert.ok(await shot.locator("img").evaluate((i) => i.decode().then(() => i.naturalWidth > 0)));
+    await shot.click();
+    await f.locator("img.checker").waitFor();
     // Without Whisper there is nothing to talk to.
     await f.goto(`${at}?novoice`);
     await f.getByRole("textbox", { name: /^Message/ }).waitFor();

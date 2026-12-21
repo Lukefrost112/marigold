@@ -151,19 +151,41 @@ function Ran({ item: { input, output, cut, going } }: { item: Extract<Item, { ki
   );
 }
 
+/** The pictures of a message. Until Claude has it, their paths stand in its words. */
+function pictures(item: Extract<Item, { kind: "you" }>): { pics: string[]; text: string } {
+  const pics = item.pics ?? (item.going ? [...item.text.matchAll(/'(\/[^'\n]+\.(?:png|jpe?g|gif|webp))'|(\/\S+\.(?:png|jpe?g|gif|webp))(?=\s|$)/gi)].map((m) => (m[1] ?? m[2])!) : []);
+  if (!pics.length) return { pics, text: item.text };
+  const text = item.pics ? item.text.replace(/^(\s*\[Image #\d+\])+/, "") : pics.reduce((s, p) => s.replace(`'${p}'`, "").replace(p, ""), item.text);
+  return { pics, text: text.trim() };
+}
+
+function Shot({ path }: { path: string }) {
+  const { file } = useContext(Open);
+  const [src, set] = useState<string | null | undefined>();
+  useEffect(() => {
+    let on = true;
+    void bridge.showFile(path, "/").then((s) => on && set(s.served ? `${bridge.servedUrl(s.served)}?${s.stamp}` : null), () => on && set(null));
+    return () => void (on = false);
+  }, [path]);
+  if (src === null) return <small className="shot-gone" title={path}>{t.pictureGone}</small>;
+  return <button type="button" className="shot" aria-label={t.showFileBeside(baseName(path))} title={baseName(path)} onClick={() => file(path)}>{src && <img src={src} alt="" onError={() => set(null)} />}</button>;
+}
+
 /** What you (or another session) said. A long paste is folded: it is yours, you know it. */
 function Said({ item }: { item: Extract<Item, { kind: "you" }> }) {
-  const long = item.text.length > 1200 || item.text.split("\n").length > 14;
+  const { pics, text } = pictures(item);
+  const long = text.length > 1200 || text.split("\n").length > 14;
   const [all, setAll] = useState(false);
   return (
     <div className="flex flex-col items-end gap-1">
       {item.from && <small>{t.from(item.from)}</small>}
-      <div className={cn("you", item.from && "from")} data-going={item.going || undefined} title={item.going ? t.onItsWay : undefined}>
+      {pics.length > 0 && <div className="shots">{pics.map((p) => <Shot key={p} path={p} />)}</div>}
+      {text && <div className={cn("you", item.from && "from")} data-going={item.going || undefined} title={item.going ? t.onItsWay : undefined}>
         <div dir="auto" className={cn("each whitespace-pre-wrap select-text cursor-auto [overflow-wrap:anywhere]", long && !all && "folded")}>
-          {item.text}{item.cut && <span className="text-dim"> {t.cutHere}</span>}
+          {text}{item.cut && <span className="text-dim"> {t.cutHere}</span>}
         </div>
         {long && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="link mt-1.5">{all ? t.showLess : t.showAll}</button>}
-      </div>
+      </div>}
     </div>
   );
 }

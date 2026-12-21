@@ -53,9 +53,17 @@ struct Row {
 }
 
 #[derive(Clone, PartialEq, Serialize)]
+struct Before {
+    name: String,
+    cwd: String,
+}
+
+#[derive(Clone, PartialEq, Serialize)]
 struct Sessions {
     rows: Vec<Row>,
     projects: Vec<Project>,
+    /// What ran before the last restart and can be opened again.
+    left: Vec<Before>,
     error: Option<String>,
     /// The running keeper takes typed messages (it knows `Request::Input`).
     can_type: bool,
@@ -69,6 +77,7 @@ struct Shared {
     /// What the page still has of the chat it turned to.
     have: Option<Stamp>,
     sessions: Vec<SessionInfo>,
+    left: Vec<marigold_core::again::Left>,
     records: HashMap<String, HookRecord>,
     last: Option<Sessions>,
 }
@@ -100,7 +109,7 @@ fn show_list(app: &AppHandle, db: &mut Shared, error: Option<String>, can_type: 
     let prefs = desk::prefs();
     desk::in_order(&mut db.sessions, &prefs.order);
     let sessions = if error.is_none() { &db.sessions[..] } else { &[] };
-    let now = Sessions { rows: sessions.iter().map(|s| row(s, &prefs)).collect(), projects: prefs.projects.clone(), error, can_type };
+    let now = Sessions { rows: sessions.iter().map(|s| row(s, &prefs)).collect(), projects: prefs.projects.clone(), left: if error.is_none() { db.left.iter().map(|l| Before { name: l.name.clone(), cwd: l.cwd.clone() }).collect() } else { Vec::new() }, error, can_type };
     if db.last.as_ref() != Some(&now) {
         ask_for_you(app, db.last.as_ref(), &now);
         db.last = Some(now.clone());
@@ -135,9 +144,9 @@ fn keeper_takes_input() -> bool {
 fn follow_sessions(app: AppHandle) {
     let mut can_type = None;
     loop {
-        let (mut sessions, error) = match client::request(&Request::List) {
-            Ok(r) => (r.sessions, None),
-            Err(e) => (Vec::new(), Some(format!("{e:#}"))),
+        let (mut sessions, left, error) = match client::request(&Request::List) {
+            Ok(r) => (r.sessions, r.left, None),
+            Err(e) => (Vec::new(), Vec::new(), Some(format!("{e:#}"))),
         };
         let records = live::apply_from_disk(&mut sessions);
         if error.is_none() {
@@ -152,6 +161,7 @@ fn follow_sessions(app: AppHandle) {
         let mut db = db.lock().unwrap();
         if error.is_none() {
             db.sessions = sessions;
+            db.left = left;
             db.records = records;
         }
         show_list(&app, &mut db, error, can_type.unwrap_or(true));
@@ -308,7 +318,7 @@ fn input(name: String, text: String, enter: bool, expect: Option<String>) -> Res
     client::request(&Request::Input { name, text, enter, expect }).map(drop).map_err(|e| {
         let e = format!("{e:#}");
         if e.contains("unknown variant") {
-            "Read-only: Marigold's background service is older than this window. When nothing is running: marigold keeper stop".into()
+            "Read-only: Marigold's background service is older than this window. In a plain terminal: marigold keeper restart".into()
         } else {
             e
         }
@@ -663,6 +673,17 @@ fn stop_session(name: String) -> Result<(), String> {
 #[tauri::command(async)]
 fn restart_session(name: String) -> Result<(), String> {
     desk::restart(&name).map_err(|e| format!("Could not restart {name}: {e:#}"))
+}
+
+/// Open again what ran before the restart. Gives back what could not be, a line each.
+#[tauri::command(async)]
+fn restore_sessions() -> Result<Option<String>, String> {
+    client::request(&Request::Restore).map(|r| r.text).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command(async)]
+fn let_go() -> Result<(), String> {
+    client::request(&Request::LetGo).map(|_| ()).map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command(async)]
@@ -1083,7 +1104,7 @@ fn main() {
         .manage(Voice::default())
         .invoke_handler(tauri::generate_handler![
             sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, interrupt, screen, open_link, hide_bar, show_file, file_stamp, open_outside, term_open, term_input, term_resize,
-            term_drawn, term_close, window, voice_start, voice_stop, folders, past, suggest_name, start_session, limits, synapse, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output
+            term_drawn, term_close, window, voice_start, voice_stop, folders, past, suggest_name, start_session, limits, synapse, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output
         ])
         .setup(move |app| {
             // Taken by another program: the bar is then simply not on a key.

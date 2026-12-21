@@ -32,7 +32,9 @@ USAGE:
   marigold setup --limits    also show how much of the week is used (through Claude Code's status line)
   marigold version           which version this is
   marigold where             what Marigold finds on this machine (JSON)
-  marigold keeper stop          stop the keeper (kills every session!)
+  marigold restore              open again what ran before the computer or the keeper was restarted
+  marigold keeper restart       after an update: close every session, start the new keeper, open them again
+  marigold keeper stop          stop the keeper (closes every session!)
 
 The keeper starts by itself the first time you run marigold.
 ";
@@ -123,6 +125,8 @@ fn run(args: &[String]) -> Result<i32> {
             client::request(&Request::Forget { name: need(rest, 0, "name")?.into() })?;
             Ok(0)
         }
+        "restore" => restore(),
+        "keeper" if rest.first().map(String::as_str) == Some("restart") => keeper_restart(rest.iter().any(|a| a == "--yes")),
         "keeper" if rest.first().map(String::as_str) == Some("stop") => {
             match client::connect_existing() {
                 Ok(s) => {
@@ -139,6 +143,67 @@ fn run(args: &[String]) -> Result<i32> {
         }
         other => bail!("unknown command {other:?} (try marigold --help)"),
     }
+}
+
+fn restore() -> Result<i32> {
+    let n = client::request(&Request::List)?.left.len();
+    if n == 0 {
+        println!("Nothing to open again.");
+        return Ok(0);
+    }
+    let why = client::request(&Request::Restore)?.text;
+    let failed = why.as_deref().map_or(0, |w| w.lines().count());
+    println!("{} opened again{}", n - failed, why.map(|w| format!(". Not these:\n{w}")).unwrap_or_default());
+    Ok(if failed == 0 { 0 } else { 1 })
+}
+
+/// The keeper of today, with the sessions of the one that runs. That one may be older than this list: it is written here too.
+fn keeper_restart(yes: bool) -> Result<i32> {
+    use marigold_core::again;
+    if marigold_core::before::session().is_some() {
+        bail!("this terminal is inside a session, and that would close too. Open a plain terminal and run it there");
+    }
+    let Ok(old) = client::connect_existing() else {
+        client::connect()?;
+        println!("No keeper ran. One does now.");
+        return restore();
+    };
+    let list = client::request_on(old, &Request::List)?;
+    let runs: Vec<_> = list.sessions.into_iter().filter(|s| s.status != Status::Exited).collect();
+    if !runs.is_empty() && !yes {
+        cmd_ls(false)?;
+        print!("\nThese close, and open again in their conversations. One that works stops in the middle of it.\nGo on? [y/N] ");
+        std::io::Write::flush(&mut std::io::stdout())?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if !answer.trim().to_lowercase().starts_with('y') {
+            println!("Nothing was changed.");
+            return Ok(1);
+        }
+    }
+    let file = again::path();
+    let mut all: Vec<_> = list.left.into_iter().filter(|l| runs.iter().all(|s| s.name != l.name)).collect();
+    all.extend(again::note(&runs, &marigold_core::live::read_all(&marigold_core::live::status_dir()), &again::load(&file)));
+    let socket = marigold_core::paths::socket_path();
+    client::request_on(client::connect_existing()?, &Request::Shutdown)?;
+    for _ in 0..100 {
+        if std::os::unix::net::UnixStream::connect(&socket).is_err() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    // The sessions get three seconds to end by themselves; a conversation can't be opened while it still is.
+    let there = |pid: u32| std::path::Path::new(&format!("/proc/{pid}")).exists();
+    for _ in 0..50 {
+        if !runs.iter().filter_map(|s| s.pid).any(there) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    again::save(&file, &all).context("could not write down what ran")?;
+    client::connect()?;
+    println!("The keeper is {} now.", env!("CARGO_PKG_VERSION"));
+    if all.is_empty() { Ok(0) } else { restore() }
 }
 
 fn need<'a>(args: &'a [String], i: usize, what: &str) -> Result<&'a str> {

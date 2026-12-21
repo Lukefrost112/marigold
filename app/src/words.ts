@@ -45,6 +45,13 @@ export const t = {
   unreachableText: "They go on in Linux. This window tries again by itself.",
   noSessions: "No sessions yet",
   noSessionsText: "A session is Claude Code at work in one of your folders. It goes on when you close this window, and waits here with its answer.",
+  before: (n: number) => (n === 1 ? "One session was open before the restart" : `${n} sessions were open before the restart`),
+  beforeText: "Each goes on in its own conversation, where it stopped. What it was doing at that moment, you may have to ask for again.",
+  openAgain: "Open again",
+  openingAgain: "Opening…",
+  letGo: "Leave closed",
+  letGoText: "Their conversations stay. You find them under Resume.",
+  notOpened: "Could not be opened again:",
   nothingSaid: "Nothing said yet",
   nothingSaidText: "Send the first message below.",
   nothingSaidLocked: "What is said in its terminal shows up here.",
@@ -103,6 +110,7 @@ export const t = {
   copyCode: "Copy this code",
   copyCommand: "Copy the command",
   picture: "image",
+  pictureGone: "A picture that is no longer there",
   showBeside: "Show beside the chat",
   showFileBeside: (file: string) => `Show ${its(file)} beside the chat`,
 
@@ -138,7 +146,7 @@ export const t = {
   wantsToRun: (name: string) => `${its(name)} wants to run this`,
   answerThere: (name: string) => `Answer it in Linux: marigold attach ${name}`,
   unreadable: (line: string, name: string) => `${line} Its choices can't be read here. Answer it in Linux: marigold attach ${name}`,
-  readOnly: "Reading only: the service your sessions run in is older than this window. This ends them, and the next one starts the new service:",
+  readOnly: "Reading only: the service your sessions run in is older than this window. This closes them, starts the new one, and opens them again in their conversations:",
   dismiss: "Dismiss",
 
   // Where you write

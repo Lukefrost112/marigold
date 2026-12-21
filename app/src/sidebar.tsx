@@ -5,6 +5,7 @@ import { RowMenu } from "./actions";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { drop, type Section } from "./arrange";
 import { Face, ProjectHead, useArrange } from "./projects";
+import { AgainCard } from "./first";
 import { t } from "./words";
 import { since, statusLine } from "./logic";
 import type { Change, Project, Row, Sessions, Which } from "./types";
@@ -66,6 +67,7 @@ export function Sidebar({ data, selected, folded, now, onSelect, onFold, onSearc
         <IconButton label={t.keyed(t.search, "Ctrl+K")} i={Search01Icon} onClick={onSearch} />
         <IconButton label={t.keyed(folded ? t.showSidebar : t.foldSidebar, "Ctrl+B")} i={SidebarLeftIcon} onClick={onFold} />
       </header>
+      {!folded && data && data.rows.length > 0 && data.left && data.left.length > 0 && <AgainCard left={data.left} />}
       <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={(e) => setHeld(data?.rows.find((r) => r.name === e.active.id) ?? null)} onDragMove={over} onDragCancel={end} onDragEnd={dropped}>
         <div className="rows scroller" data-holding={held ? "" : undefined}>
         <Glide order={order} view={folded} put={put.current && performance.now() - put.current.at < 1500 ? `row ${put.current.name}` : null}>

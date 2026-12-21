@@ -8,6 +8,7 @@
 //! - [`status`]: guess idle / working / waiting from the screen text.
 //! - [`bridge`]: stdio relays (`marigold bridge`, `marigold pipe`) for a window outside Linux.
 
+pub mod again;
 pub mod agent;
 pub mod ask;
 pub mod before;

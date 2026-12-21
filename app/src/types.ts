@@ -49,7 +49,9 @@ export interface Printed { text: string; cut: boolean }
 /** A subagent's conversation for its panel. */
 export interface AgentChat { update: { from: number; items: Item[]; earlier: boolean } | null; missing: boolean; running: boolean; /** It takes messages. */ can_say: boolean; desc: string; activity: string; started: number }
 /** `can_type`: the running keeper takes messages from this window. */
-export interface Sessions { rows: Row[]; projects?: Project[]; error: string | null; can_type: boolean }
+/** What ran before the last restart and can be opened again. */
+export interface Before { name: string; cwd: string }
+export interface Sessions { rows: Row[]; projects?: Project[]; left?: Before[]; error: string | null; can_type: boolean }
 
 export interface Text { text: string; cut: boolean }
 export interface ToolItem {
@@ -64,7 +66,7 @@ export interface ToolItem {
 }
 export type Item =
   /** `going`: only here, for one that was sent and that Claude has not written down yet. */
-  | { kind: "you"; text: string; cut: boolean; from: string | null; going?: boolean }
+  | { kind: "you"; text: string; cut: boolean; from: string | null; pics?: string[]; going?: boolean }
   | ({ kind: "reply" } & Text)
   | ToolItem
   | { kind: "note"; text: string }

@@ -149,6 +149,11 @@ pub struct Keeper {
     /// Marigold hub: messages waiting for their target to go idle, and the per-pair limit.
     hub_queue: Mutex<Vec<crate::hub::Pending>>,
     hub_rate: Mutex<crate::hub::RateLimit>,
+    /// What ran when the last keeper ended ([`crate::again`]), and the file where this one notes what runs.
+    left: Mutex<Vec<crate::again::Left>>,
+    notes: std::path::PathBuf,
+    /// Held while the notes are written. True: this keeper ends, and they stay as they are.
+    noting: Mutex<bool>,
 }
 
 impl Keeper {
@@ -158,7 +163,47 @@ impl Keeper {
             next_client: AtomicU64::new(1),
             hub_queue: Mutex::new(Vec::new()),
             hub_rate: Mutex::new(crate::hub::RateLimit::default()),
+            left: Mutex::new(crate::again::load(&crate::again::path())),
+            notes: crate::again::path(),
+            noting: Mutex::new(false),
         })
+    }
+
+    /// Write down what runs, if that changed. `last`: this keeper ends now.
+    fn note(&self, ended: &mut HashMap<String, Instant>, last: bool) {
+        use crate::again;
+        let mut done = self.noting.lock().unwrap();
+        if *done {
+            return;
+        }
+        *done = last;
+        let mut now = self.list();
+        now.retain(|s| {
+            let since = if s.status == Status::Exited { *ended.entry(s.name.clone()).or_insert_with(Instant::now) } else { Instant::now() };
+            again::counts(s, since.elapsed())
+        });
+        let before = again::load(&self.notes);
+        let mut all: Vec<again::Left> = self.left.lock().unwrap().iter().filter(|l| now.iter().all(|s| s.name != l.name)).cloned().collect();
+        all.extend(again::note(&now, &crate::live::read_all(&crate::live::status_dir()), &before));
+        if all != before
+            && let Err(e) = again::save(&self.notes, &all)
+        {
+            eprintln!("marigold-keeper: could not note what runs: {e}");
+        }
+    }
+
+    /// Open again what ran before. What could not be stays in the list; the answer says why.
+    fn restore(self: &Arc<Self>) -> String {
+        let left = std::mem::take(&mut *self.left.lock().unwrap());
+        let mut why = Vec::new();
+        for (l, how) in crate::again::plan(&left) {
+            let done = how.map_err(anyhow::Error::msg).and_then(|argv| self.create(l.name.clone(), l.cwd.clone(), argv, None, 120, 36));
+            if let Err(e) = done {
+                why.push(format!("{}: {e:#}", l.name));
+                self.left.lock().unwrap().push(l);
+            }
+        }
+        why.join("\n")
     }
 
     /// A session's info with the hook status merged in (what `marigold ls` shows).
@@ -454,6 +499,8 @@ impl Keeper {
             sess.broadcast(|| Msg::Exit(code));
         })?;
 
+        // What ran under this name before is this one now, or its name is taken.
+        self.left.lock().unwrap().retain(|l| l.name != name);
         eprintln!("marigold-keeper: started session {name} (pid {pid:?})");
         Ok(info)
     }
@@ -525,7 +572,15 @@ impl Keeper {
             Err(e) => return reply(&stream, Response::err(format!("bad request: {e}"))),
         };
         match req {
-            Request::List => reply(&stream, Response { ok: true, sessions: self.list(), ..Default::default() }),
+            Request::List => reply(&stream, Response { ok: true, sessions: self.list(), left: self.left.lock().unwrap().clone(), ..Default::default() }),
+            Request::Restore => {
+                let why = self.restore();
+                reply(&stream, Response { ok: true, text: (!why.is_empty()).then_some(why), ..Default::default() })
+            }
+            Request::LetGo => {
+                self.left.lock().unwrap().clear();
+                reply(&stream, Response::ok())
+            }
             Request::Create { name, cwd, argv, resume, cols, rows } => {
                 match self.create(name, cwd, argv, resume, cols, rows) {
                     Ok(info) => reply(&stream, Response { ok: true, session: Some(info), ..Default::default() }),
@@ -571,6 +626,7 @@ impl Keeper {
                 Err(e) => reply(&stream, Response::err(format!("{name}: {e:#}"))),
             },
             Request::Shutdown => {
+                self.note(&mut HashMap::new(), true);
                 reply(&stream, Response::ok())?;
                 self.kill_all();
                 std::thread::sleep(Duration::from_millis(300));
@@ -737,6 +793,14 @@ pub fn run(socket: &Path) -> Result<()> {
     let keeper = Keeper::new();
     let pump = keeper.clone();
     std::thread::spawn(move || pump.hub_pump());
+    let notes = keeper.clone();
+    std::thread::spawn(move || {
+        let mut ended = HashMap::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            notes.note(&mut ended, false);
+        }
+    });
     for conn in listener.incoming() {
         let Ok(stream) = conn else { continue };
         let k = keeper.clone();

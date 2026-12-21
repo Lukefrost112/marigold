@@ -22,7 +22,13 @@ const CHUNK: u64 = 4 * 1024 * 1024;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChatItem {
     /// A message to Claude; `from` = the agent that sent it through the hub.
-    You { text: String, cut: bool, from: Option<String> },
+    You {
+        text: String,
+        cut: bool,
+        from: Option<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        pics: Vec<String>,
+    },
     Reply(Text),
     Tool(ToolCall),
     Advice(crate::transcript::Advice),
@@ -77,7 +83,7 @@ fn chat_items(items: &[Item]) -> Vec<ChatItem> {
     // "/tasks" only opens a list, and is how a message gets to a subagent ([`crate::helpers`]): not part of the talk.
     let mut list = false;
     for i in items {
-        if let Item::Prompt(t) | Item::Message(t) = i
+        if let Item::Prompt(crate::transcript::Said { text: t, .. }) | Item::Message(crate::transcript::Said { text: t, .. }) = i
             && let Some(text) = said(&t.text)
         {
             if std::mem::take(&mut list) {
@@ -146,14 +152,19 @@ fn user_item(t: &Text) -> Option<ChatItem> {
     if let Some((head, body)) = s.strip_prefix("[Marigold hub: message ").or_else(|| s.strip_prefix(crate::before::HUB)).and_then(|r| r.split_once('\n')) {
         // The sender's name is the first quoted word (none: sent from a terminal).
         let who = head.split('"').nth(1).unwrap_or("a terminal").to_string();
-        return Some(ChatItem::You { text: body.trim().to_string(), cut: t.cut, from: Some(who) });
+        return Some(ChatItem::You { text: body.trim().to_string(), cut: t.cut, from: Some(who), pics: Vec::new() });
     }
-    Some(ChatItem::You { text: s.to_string(), cut: t.cut, from: None })
+    Some(ChatItem::You { text: s.to_string(), cut: t.cut, from: None, pics: Vec::new() })
 }
 
 pub fn chat_item(i: &Item) -> Option<ChatItem> {
     match i {
-        Item::Prompt(t) | Item::Message(t) => user_item(t),
+        Item::Prompt(s) | Item::Message(s) => user_item(&s.text).map(|mut i| {
+            if let ChatItem::You { pics, .. } = &mut i {
+                pics.clone_from(&s.pics);
+            }
+            i
+        }),
         Item::Reply(t) => Some(ChatItem::Reply(t.clone())),
         Item::Tool(c) => Some(ChatItem::Tool(c.clone())),
         Item::Note(t) => Some(ChatItem::Note { text: t.text.clone() }),
@@ -902,7 +913,7 @@ mod tests {
     #[test]
     fn claude_codes_own_records_are_notes_or_hidden() {
         let you = |s: &str| user_item(&Text::new(s));
-        assert_eq!(you("hi<system-reminder>x</system-reminder>"), Some(ChatItem::You { text: "hi".into(), cut: false, from: None }));
+        assert_eq!(you("hi<system-reminder>x</system-reminder>"), Some(ChatItem::You { text: "hi".into(), cut: false, from: None, pics: vec![] }));
         assert_eq!(you("<system-reminder>x</system-reminder>"), None);
         assert_eq!(you("<command-name>/model</command-name><command-args>opus</command-args>"), Some(ChatItem::Command { input: "/model opus".into(), output: None, cut: false }));
         assert_eq!(you("<local-command-stdout>ok</local-command-stdout>"), None);
@@ -936,6 +947,8 @@ mod tests {
         let (you, reply) = (n(|i| matches!(i, ChatItem::You { .. })), n(|i| matches!(i, ChatItem::Reply(_))));
         let (tool, open) = (n(|i| matches!(i, ChatItem::Tool(_))), n(|i| matches!(i, ChatItem::Tool(c) if c.result.is_none())));
         let tags = n(|i| matches!(i, ChatItem::You { text, .. } if text.starts_with('<')));
+        let pics: Vec<_> = u.items.iter().filter_map(|i| match i { ChatItem::You { pics, .. } => Some(pics), _ => None }).flatten().collect();
+        eprintln!("pictures {pics:?}");
         eprintln!("you {you}, replies {reply}, tools {tool} ({open} without a result), raw tags {tags}, earlier {}, {:?}", u.earlier, start.elapsed());
         assert!(reply > 0 && tool > 0);
     }
@@ -1046,6 +1059,20 @@ mod tests {
     }
 
     #[test]
+    fn a_message_has_its_pictures() {
+        let mut t = Transcript::from_text(&[
+            r#"{"type":"user","message":{"content":[{"type":"text","text":"[Image #1] is it straight?"},{"type":"image","source":{"data":"AAAA"}}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"No."}]}}"#,
+            r#"{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"human"},"prompt":[{"type":"text","text":"[Image #2] now?"},{"type":"image"}],"inlinedImagePaths":["/p/2.png"]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"text","text":"[Image #3]"},{"type":"image"}]}}"#,
+        ].join("\n"));
+        assert!(t.push_line(r#"{"type":"user","isMeta":true,"message":{"content":[{"type":"text","text":"[Image: source: /p/3 a.png]"}]}}"#), "that is news");
+        t.push_line(r#"{"type":"user","isMeta":true,"message":{"content":[{"type":"text","text":"[Image: original 10x10, displayed at 5x5.]"}]}}"#);
+        let pics: Vec<_> = chat_items(&t.items).into_iter().filter_map(|i| match i { ChatItem::You { pics, .. } => Some(pics), _ => None }).collect();
+        assert_eq!(pics, [vec![], vec!["/p/2.png".to_string()], vec!["/p/3 a.png".to_string()]]);
+    }
+
+    #[test]
     fn a_summary_a_paste_and_a_shell_line_are_not_shown_raw() {
         let t = Transcript::from_text(&[
             r#"{"type":"user","message":{"content":"first"}}"#,
@@ -1055,7 +1082,7 @@ mod tests {
             r#"{"type":"user","message":{"content":"<bash-stdout>a b</bash-stdout><bash-stderr></bash-stderr>"}}"#,
         ].join("\n"));
         let items: Vec<ChatItem> = t.items.iter().filter_map(chat_item).collect();
-        let you = |s: &str| ChatItem::You { text: s.into(), cut: false, from: None };
+        let you = |s: &str| ChatItem::You { text: s.into(), cut: false, from: None, pics: vec![] };
         let note = |s: &str| ChatItem::Note { text: s.into() };
         assert_eq!(items, [you("first"), note("Earlier conversation summarised"), you("look: \nline one"), ChatItem::Command { input: "! ls".into(), output: None, cut: false }]);
     }

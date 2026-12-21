@@ -2,8 +2,9 @@ import { Add01Icon, ArrowUpRight01Icon, CircleIcon, Tick02Icon, WorkHistoryIcon 
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { bridge } from "./bridge";
 import { CopyButton } from "./markdown";
+import { shortPath } from "./logic";
 import { t } from "./words";
-import type { Setup } from "./types";
+import type { Before, Setup } from "./types";
 import { Button, Dots, Icon, cn } from "./ui";
 
 /** What this machine has. As it was the last time, until it is asked; again by itself while something is missing. */
@@ -94,6 +95,48 @@ export function NoSessions({ setup, onStart }: { setup: Setup | null; onStart: (
   );
 }
 
+const useAgain = () => {
+  const [state, set] = useState<"" | "busy" | { failed: string }>("");
+  const run = (f: () => Promise<string | null | void>) => () => (set("busy"), void f().then((why) => set(why ? { failed: why } : ""), (e) => set({ failed: String(e) })));
+  return { busy: state === "busy", failed: typeof state === "object" ? state.failed : null, open: run(bridge.restoreSessions), letGo: run(bridge.letGo) };
+};
+
+const NotOpened = ({ why }: { why: string }) => <div role="alert" className="mt-3 text-danger [overflow-wrap:anywhere]">{t.notOpened}{why.split("\n").map((l) => <p key={l}>{l}</p>)}</div>;
+
+/** Nothing runs, but something did before the restart. */
+export function OpenAgain({ left }: { left: Before[] }) {
+  const again = useAgain();
+  return (
+    <div className="scroller grid min-h-0 flex-1 place-items-center overflow-y-auto p-8">
+      <div className="first">
+        <h1>{t.before(left.length)}</h1>
+        <p className="mt-2 text-dim">{t.beforeText}</p>
+        <ul className="again mt-6">{left.map((l) => <li key={l.name}><span className="cut" dir="auto">{l.name}</span><small className="cut" title={l.cwd}>{shortPath(l.cwd)}</small></li>)}</ul>
+        {again.failed && <NotOpened why={again.failed} />}
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button className="main" disabled={again.busy} onClick={again.open}>{again.busy ? t.openingAgain : t.openAgain}</Button>
+          <Button className="soft" title={t.letGoText} disabled={again.busy} onClick={again.letGo}>{t.letGo}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The same, above the sessions that run already. */
+export function AgainCard({ left }: { left: Before[] }) {
+  const again = useAgain();
+  return (
+    <section className="again-card" aria-label={t.before(left.length)}>
+      <p title={left.map((l) => l.name).join(", ")}>{t.before(left.length)}</p>
+      {again.failed && <NotOpened why={again.failed} />}
+      <div className="flex flex-wrap gap-1">
+        <Button className="soft" disabled={again.busy} onClick={again.open}>{again.busy ? t.openingAgain : t.openAgain}</Button>
+        <Button title={t.letGoText} disabled={again.busy} onClick={again.letGo}>{t.letGo}</Button>
+      </div>
+    </section>
+  );
+}
+
 function HooksAsk() {
   const [state, set] = useState<"" | "busy" | { failed: string }>("");
   const go = () => (set("busy"), void setHooks(true).then(() => set(""), (e) => set({ failed: String(e) })));
@@ -109,5 +152,5 @@ function HooksAsk() {
 
 /** Reading only: the service that runs the sessions is older than this window. */
 export const OldService = ({ children }: { children: ReactNode }) => (
-  <div className="strip"><p className="flex-1">{children}</p><Command>marigold keeper stop</Command></div>
+  <div className="strip"><p className="flex-1">{children}</p><Command>marigold keeper restart</Command></div>
 );

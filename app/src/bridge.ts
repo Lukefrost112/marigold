@@ -93,6 +93,9 @@ export interface Bridge {
   renameSession(name: string, to: string): Promise<string>;
   stopSession(name: string): Promise<void>;
   restartSession(name: string): Promise<void>;
+  /** What could not be opened again, a line each. */
+  restoreSessions(): Promise<string | null>;
+  letGo(): Promise<void>;
   removeSession(name: string): Promise<void>;
   /** The small bar was shown or hidden. */
   onBar(f: (on: boolean) => void): () => void;
@@ -157,6 +160,8 @@ const tauri: Bridge = {
   renameSession: (name, to) => invoke("rename_session", { name, to }),
   stopSession: (name) => invoke("stop_session", { name }),
   restartSession: (name) => invoke("restart_session", { name }),
+  restoreSessions: () => invoke("restore_sessions"),
+  letGo: () => invoke("let_go"),
   removeSession: (name) => invoke("remove_session", { name }),
   skills: () => invoke("skills_list"),
   setSkill: (name, on) => invoke("set_skill", { name, on }),

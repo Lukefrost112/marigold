@@ -88,6 +88,7 @@ install() {
     rm -f "$APP"/marigold.exe.old* 2>/dev/null || true
     aside=$APP/marigold.exe.old; [ -e "$aside" ] && aside=$aside-$(date +%s)
     [ -f "$APP/marigold.exe" ] && mv -f "$APP/marigold.exe" "$aside"
+    rm -f "$aside" 2>/dev/null || true; [ -e "$aside" ] && OPEN=yes   # Windows keeps the file of a window that is open
     cp "$tmp/marigold.exe" "$APP/marigold.exe"
     cp "$tmp/WebView2Loader.dll" "$APP/WebView2Loader.dll" 2>/dev/null || [ -f "$APP/WebView2Loader.dll" ] || stop "could not write to $APP"
     # Which Linux it belongs to: there may be more than one.
@@ -115,11 +116,14 @@ install() {
   if [ -n "$("$BIN/marigold" ls 2>/dev/null | sed -n 2p)" ]; then
     say ""
     say "Sessions are running, and they go on with the service they were started with."
-    say "When they are done:  marigold keeper stop   (the next session starts the new one)"
+    say "When they are done:  marigold keeper restart   (closes them, starts the new one, opens them again)"
   fi
   case :$PATH: in *":$BIN:"*) ;; *) say ""; say "To type marigold in a terminal, open a new one, or add $BIN to your PATH." ;; esac
   say ""
-  if [ $WSL = yes ]; then say "Done. Open Marigold from the Start menu."; else say "Done."; fi
+  if [ "${OPEN:-no}" = yes ]; then
+    say "Done. The Marigold that is open is still the one from before, and it can lose sight of your pins and colours:"
+    say "close it and open it again from the Start menu. Your sessions go on."
+  elif [ $WSL = yes ]; then say "Done. Open Marigold from the Start menu."; else say "Done."; fi
 }
 
 remove() {
