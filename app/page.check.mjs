@@ -159,8 +159,8 @@ try {
       // Two in one folder: it says so, and doesn't offer the conversation the other one is in.
       await u.keyboard.press("Control+Shift+n");
       const start = u.getByRole("dialog", { name: "New session" });
-      await start.getByRole("button", { name: /footbridge/ }).click();
-      await start.getByText("footbridge is open in this folder already.").waitFor();
+      await start.getByRole("option", { name: /^footbridge/ }).click();
+      await start.getByText("footbridge is open here too: changes can clash.").waitFor();
       assert.equal(await start.getByRole("checkbox").count(), 0);
       await start.getByLabel("Folder", { exact: true }).fill("/tmp");
       await start.getByRole("checkbox").waitFor();
@@ -361,7 +361,7 @@ try {
     await page.goto(`${at}`);
 
     // Nothing chosen before: the session that waits on you, with its question as buttons.
-    await page.getByRole("heading", { name: "shopfront" }).waitFor();
+    await page.getByRole("heading", { name: "shopfront" }).first().waitFor();
     await page.getByRole("region", { name: "shopfront needs you" }).waitFor();
     await page.getByRole("textbox").fill("hello");
     assert(await page.getByRole("button", { name: "Send" }).isDisabled(), "no message while a question is open");
@@ -867,7 +867,7 @@ try {
     await st.goto(`${at}?synapse&pace`);
     await st.getByRole("button", { name: /^New session/ }).click();
     const name = st.getByLabel("Name", { exact: true });
-    await st.getByRole("button", { name: "~/Projects/notes" }).click();
+    await st.getByRole("option", { name: /^notes/ }).click();
     await st.waitForFunction(() => document.querySelectorAll(".dialog input")[1]?.value === "notes-2");
     await st.getByRole("radio", { name: "Gemini" }).click();
     assert.equal(await st.getByText("Continue the newest conversation").count(), 0, "only Claude continues by folder");
@@ -886,6 +886,9 @@ try {
     await st.getByRole("alert").getByText("Folder not found").waitFor();
     assert.equal(await name.inputValue(), "try", "the name stays");
     assert.equal(await st.getByLabel("Folder", { exact: true }).inputValue(), "~/nowhere");
+    await st.getByLabel("Folder", { exact: true }).focus();
+    await st.keyboard.press("Escape");
+    assert.equal(await st.getByLabel("Folder", { exact: true }).inputValue(), "", "Esc: first what was typed");
     await st.keyboard.press("Escape");
     // A typed folder that isn't there can be made, and the session starts in it.
     await st.keyboard.press("Control+Shift+N");
@@ -911,7 +914,7 @@ try {
     await st.getByRole("button", { name: "New folder" }).click();
     await st.keyboard.type("drafts"); await st.keyboard.press("Enter");
     await st.getByRole("button", { name: "Use drafts" }).click();
-    assert.equal(await inFolder.inputValue(), "/home/me/Projects/website/drafts");
+    assert.equal(await st.getByRole("option", { selected: true }).getAttribute("title"), "/home/me/Projects/website/drafts");
     await st.waitForFunction(() => [...document.querySelectorAll(".dialog input")].some((e) => e.value === "drafts"));
     await st.getByRole("button", { name: "Browse…" }).click(); await st.getByRole("group", { name: "Folders in drafts" }).waitFor();
     await st.keyboard.press("Escape"); await inFolder.waitFor();

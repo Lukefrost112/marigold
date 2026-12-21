@@ -78,6 +78,9 @@ pub struct HookRecord {
     /// It was asked to pick its icon (once is enough: it may have good reason not to).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub icon_asked: bool,
+    /// What it is doing, in its own words ([`crate::doing`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
 }
 
 /// A finished subagent stays listed this long.
@@ -99,6 +102,17 @@ pub fn prune_agents(agents: &mut Vec<SubAgent>, now: u64) {
         let i = agents.iter().position(|a| a.ended.is_some()).unwrap_or(0);
         agents.remove(i);
     }
+}
+
+/// What a subagent was called when it was started. One that goes on after a restart comes without it, but Claude Code notes
+/// it beside the subagent's transcript.
+fn given_name(v: &Value, id: &str) -> Option<String> {
+    if id.contains(['/', '\\']) {
+        return None;
+    }
+    let dir = s(v, "transcript_path")?.strip_suffix(".jsonl")?;
+    let meta: Value = serde_json::from_slice(&std::fs::read(format!("{dir}/subagents/agent-{id}.meta.json")).ok()?).ok()?;
+    s(&meta, "description").map(|d| first_line(d, 60)).filter(|d| !d.is_empty())
 }
 
 /// Apply one hook event to the subagent list. Returns true when the event was
@@ -183,7 +197,7 @@ fn track_agents_inner(agents: &mut Vec<SubAgent>, v: &Value, event: &str, now: u
                 agents.push(SubAgent {
                     id: Some(id.to_string()),
                     kind: kind.to_string(),
-                    desc: kind.to_string(),
+                    desc: given_name(v, id).unwrap_or_else(|| kind.to_string()),
                     started: now,
                     activity: "Thinking…".into(),
                     ts: now,
@@ -208,7 +222,7 @@ fn track_agents_inner(agents: &mut Vec<SubAgent>, v: &Value, event: &str, now: u
                 Some(i) => i,
                 None => {
                     // Its start was missed (hook added mid-run): list it by type.
-                    let desc = if kind.is_empty() { "agent".to_string() } else { kind.to_string() };
+                    let desc = given_name(v, id).unwrap_or_else(|| if kind.is_empty() { "agent".to_string() } else { kind.to_string() });
                     agents.push(SubAgent { id: Some(id.to_string()), kind: kind.to_string(), desc, started: now, ..Default::default() });
                     agents.len() - 1
                 }
@@ -329,11 +343,25 @@ pub fn run_hook(agy: bool) {
     jobs::look(&mut rec.jobs, &rec.pids, now_ms());
     let ask_icon = !agy && !rec.icon_asked && real_prompt(&v) && !has_icon(&name, &rec.pids);
     rec.icon_asked |= ask_icon;
+    let more = (!agy && real_prompt(&v)).then(|| [ask_icon.then(icon_request), Some(crate::doing::request(rec.doing.as_deref()))].into_iter().flatten().collect::<Vec<_>>().join("\n\n"));
     let _ = write_atomic(&dir, &name, &rec);
     drop(_lock);
     if !agy {
-        deliver_mail(&v, &name, ask_icon.then(icon_request));
+        if let Some(yes) = crate::doing::allow(&v) {
+            return println!("{yes}");
+        }
+        deliver_mail(&v, &name, more);
     }
+}
+
+/// `marigold doing "…"`, inside a session: note it where its hook writes.
+#[cfg(unix)]
+pub fn set_doing(name: &str, text: &str) -> std::io::Result<()> {
+    let dir = status_dir();
+    let _lock = lock_session(&dir, name);
+    let mut rec: HookRecord = serde_json::from_slice(&std::fs::read(dir.join(format!("{name}.json")))?)?;
+    rec.doing = crate::doing::clean(text);
+    write_atomic(&dir, name, &rec)
 }
 
 /// A person's own words, not a slash command: only then does the session know what it is about.
@@ -498,6 +526,8 @@ pub fn record_from_hook(v: &Value, prev: Option<&HookRecord>, now: u64) -> Optio
         icon_asked: prev.is_some_and(|p| p.icon_asked),
         ..Default::default()
     };
+    // Another conversation is about something else.
+    rec.doing = prev.filter(|p| p.session_id == rec.session_id || rec.session_id.is_none()).and_then(|p| p.doing.clone());
     match event.as_str() {
         // agy has no prompt event: its PreInvocation fires before every model
         // call, so it starts a turn but must not restart the turn's clock.
@@ -897,6 +927,7 @@ pub fn apply(sessions: &mut [SessionInfo], records: &HashMap<String, HookRecord>
         s.status = d.status;
         s.activity = d.activity;
         s.note = d.note;
+        s.doing = rec.and_then(|r| r.doing.clone());
         s.since_ms = d.since_ms;
         s.live = d.live;
         s.tool = d.tool;
@@ -1027,6 +1058,7 @@ mod tests {
             exit_code: None,
             attached: 0,
             note: String::new(),
+            doing: None,
             since_ms: None,
             live: false,
             tool: None,

@@ -9,6 +9,8 @@ export interface Row {
   status: Status;
   activity: string;
   note: string;
+  /** What it is doing, in its own few words (`marigold doing`). */
+  doing?: string | null;
   tool: string | null;
   since_ms: number | null;
   agents: number;

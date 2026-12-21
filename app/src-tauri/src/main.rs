@@ -41,6 +41,8 @@ struct Row {
     status: Status,
     activity: String,
     note: String,
+    /// What it is doing, in its own words.
+    doing: Option<String>,
     tool: Option<String>,
     since_ms: Option<u64>,
     agents: usize,
@@ -92,6 +94,7 @@ fn row(s: &SessionInfo, p: &SessionPrefs) -> Row {
         status: work::shown_status(s),
         activity: s.activity.clone(),
         note: s.note.clone(),
+        doing: s.doing.clone(),
         tool: s.tool.clone(),
         since_ms: s.since_ms,
         agents: s.all_agents().filter(|a| a.ended.is_none()).count(),

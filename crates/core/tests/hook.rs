@@ -89,3 +89,40 @@ fn hook_is_fast() {
     assert!(best < Duration::from_millis(100), "hook took {best:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_session_says_what_it_is_doing() {
+    let dir = tmp("doing");
+    let exe = env!("CARGO_BIN_EXE_marigold");
+    let said = |out: Output| String::from_utf8(out.stdout).unwrap();
+    let doing = || serde_json::from_slice::<HookRecord>(&std::fs::read(dir.join("beam.json")).unwrap()).unwrap().doing;
+    let set = |text: &str| Command::new(exe).args(["doing", text]).env("MARIGOLD_STATUS_DIR", &dir).env("MARIGOLD_SESSION", "beam").output().unwrap();
+    assert!(!set("Too early").status.success(), "no conversation yet");
+    let prompt = r#"{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"fix the login page"}"#;
+    assert!(said(run(Some("beam"), &dir, prompt).0).contains(" doing "), "a prompt asks for it");
+    // Claude Code asks before it runs that command, and gets a yes for exactly it.
+    let ask = |command: String| said(run(Some("beam"), &dir, &serde_json::json!({"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":command}}).to_string()).0);
+    assert!(ask(format!("{exe} doing \"Fixing the login page\"")).contains("\"allow\""));
+    assert_eq!(ask(format!("{exe} doing \"x\"; ls")), "");
+    assert!(set("Fixing the login page.").status.success());
+    assert_eq!(doing().as_deref(), Some("Fixing the login page"));
+    // It stays through the turn, is named in the next prompt, and goes with the conversation.
+    run(Some("beam"), &dir, r#"{"session_id":"s1","hook_event_name":"Stop"}"#);
+    assert_eq!(doing().as_deref(), Some("Fixing the login page"));
+    assert!(said(run(Some("beam"), &dir, prompt).0).contains("Fixing the login page"));
+    run(Some("beam"), &dir, r#"{"session_id":"s2","hook_event_name":"SessionStart","source":"clear"}"#);
+    assert_eq!(doing(), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_subagent_that_goes_on_keeps_its_name() {
+    let dir = tmp("name");
+    std::fs::create_dir_all(dir.join("p/s1/subagents")).unwrap();
+    std::fs::write(dir.join("p/s1/subagents/agent-a1.meta.json"), r#"{"agentType":"general-purpose","description":"Check the plot"}"#).unwrap();
+    let hook = serde_json::json!({"session_id":"s1","transcript_path":dir.join("p/s1.jsonl"),"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"general-purpose"});
+    run(Some("beam"), &dir, &hook.to_string());
+    let rec: HookRecord = serde_json::from_slice(&std::fs::read(dir.join("beam.json")).unwrap()).unwrap();
+    assert_eq!(rec.agents[0].desc, "Check the plot");
+    let _ = std::fs::remove_dir_all(&dir);
+}

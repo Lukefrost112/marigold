@@ -456,6 +456,18 @@
   .label { font-size: 13px; color: var(--dim); }
   .field { min-height: 40px; padding: 8px 14px; border-radius: 14px; background: var(--lift); color: var(--text); outline: none; }
   .field:focus-within, input.field:focus { box-shadow: inset 0 0 0 2px var(--focus); }
+  /* The heading is the choice between the two ways to start. */
+  .head-tab { min-height: 40px; font-size: 16px; font-weight: 600; color: var(--dim); }
+  .head-tab:hover, .head-tab[aria-selected="true"] { color: var(--text); }
+  .head-tab[aria-selected="true"] { box-shadow: inset 0 -2px 0 var(--text); }
+  .pick-folder { display: flex; flex-direction: column; gap: 2px; align-items: stretch; text-align: start; flex: 0 1 auto; min-height: 80px; overflow-y: auto; margin-inline: -8px; }
+  .pick-folder li { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 4px 12px; border-radius: 12px; }
+  .pick-folder li > svg { flex: none; color: var(--dim); }
+  .pick-folder li > .cut:not(small) { flex: 0 1 auto; }
+  .pick-folder li:not(.none):hover { background: color-mix(in srgb, var(--lift) 55%, transparent); }
+  .pick-folder li[aria-selected="true"], .pick-folder li[aria-selected="true"]:hover { background: var(--lift); }
+  .pick-folder .none { color: var(--dim); }
+  .either { flex: none; display: flex; gap: 2px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 4px 12px 4px 10px; border-radius: 12px; color: var(--dim); background: color-mix(in srgb, var(--lift) 55%, transparent); }
   .chip:hover { color: var(--text); background: var(--lift); }
   .chip.on { color: var(--text); background: var(--lift); box-shadow: inset 0 0 0 1px var(--outline-strong); }
@@ -499,13 +511,15 @@
   .limits { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px 0; }
   .limit-words { display: flex; gap: 10px; font-size: 13px; line-height: 20px; color: var(--dim); font-variant-numeric: tabular-nums; }
   .limit-words > :first-child { color: var(--text); }
-  .claude-limit .bar { position: relative; height: 4px; margin: 4px 0 2px; border-radius: 2px; background: var(--lift); }
-  .claude-limit .bar > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 2px; background: var(--dim); transition: width var(--l) var(--spring); }
+  /* The same bar as a workflow's phases (.phases): one kind of "how far" in the whole window. */
+  .claude-limit .bar { position: relative; height: 5px; margin: 5px 0 4px; border-radius: 3px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+  .claude-limit .bar > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 3px; background: var(--focus); transition: width var(--l) var(--spring); }
   .claude-limit .bar > b { position: absolute; top: -3px; width: 2px; height: 10px; margin-inline-start: -1px; border-radius: 1px; background: var(--text); }
   .claude-limit[data-over] .bar > i, .claude-limit[data-level="high"] .bar > i { background: var(--danger); }
   .claude-limit[data-over] small > :first-child { color: var(--danger); }
 }
 @media (forced-colors: active) {
+  .pick-folder li[aria-selected="true"], .head-tab[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .dialog, .field, .chip.on { outline: 1px solid; outline-offset: -1px; }
   .bot { border: 1px solid; }
 }
@@ -744,9 +758,13 @@
   .menu-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 14px; }
 
   /* Sent, and not read yet. */
-  .queue { padding: 10px 12px 4px 22px; border-bottom: 1px solid var(--outline-strong); }
-  .queue header { display: flex; align-items: center; min-height: 32px; }
+  /* Its words start where the message box's do (20 px in), and each message is a little one of yours, waiting. */
+  .queue { padding: 8px 8px 0; border-bottom: 1px solid var(--outline-strong); }
+  .queue header { display: flex; align-items: center; gap: 8px; min-height: 36px; padding-inline-start: 14px; color: var(--dim); }
+  .queue header .dots { width: 16px; gap: 2px; }
+  .queue header .dots i { width: 4px; height: 4px; }
   .queue header .btn { gap: 10px; }
-  .queue ul { max-height: 132px; overflow-y: auto; padding-bottom: 8px; }
-  .queue li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 4px; padding-inline-start: 12px; border-inline-start: 2px solid var(--outline-strong); overflow-wrap: anywhere; }
+  .queue ul { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-height: 148px; overflow-y: auto; padding: 4px 0 12px; }
+  .queue li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; padding: 6px 14px; border-radius: 16px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow-wrap: anywhere; }
+  .queue li.text-dim { background: none; }
 }

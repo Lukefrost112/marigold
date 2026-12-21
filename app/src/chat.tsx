@@ -432,7 +432,7 @@ export function Ask({ name, question, items, locked, onError }: { name: string; 
 export function Queue({ title = t.queue, messages, wordless = 0, onNow }: { title?: string; messages: string[]; wordless?: number; onNow?: () => void }) {
   return (
     <section className="queue" aria-label={title}>
-      <header><small className="flex-1">{title}</small>{onNow && <Button onClick={onNow}>{t.sendNow}<small><kbd dir="ltr">Ctrl+Enter</kbd></small></Button>}</header>
+      <header><small className="flex flex-1 items-center gap-2"><Dots />{title}</small>{onNow && <Button onClick={onNow}>{t.sendNow}<small><kbd dir="ltr">Ctrl+Enter</kbd></small></Button>}</header>
       <ul className="scroller">{messages.map((m, i) => <li key={i} dir="auto">{m}</li>)}{wordless > 0 && <li key="wordless" className="text-dim">{t.wordless(wordless)}</li>}</ul>
     </section>
   );

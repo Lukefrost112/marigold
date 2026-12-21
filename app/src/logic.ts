@@ -86,8 +86,10 @@ export const shortPath = (p: string) => p.replace(/^\/home\/[^/]+/, "~");
 
 export function statusLine(r: Row): string {
   if (r.status === "waiting") return r.activity || words.needsYou;
-  if (r.status === "working") return r.activity || words.working;
   if (r.status === "exited") return words.exited;
+  // Its own words say more than the command that runs right now: that one is in the chat.
+  if (r.doing) return r.doing;
+  if (r.status === "working") return r.activity || words.working;
   // Its heading already says it is ready: its folder says more, unless it has the same name.
   const at = shortPath(r.cwd);
   return r.note || (at === "~" ? words.home : baseName(at) === r.name ? "" : at);

@@ -22,9 +22,9 @@ const busyWork = (): Work => {
   };
 };
 const rows: Row[] = [
-  row({ name: "footbridge", status: "working", activity: "Running cargo test", tool: "Bash", agents: 2, since_ms: now - 23_000, work: location.search.includes("busy") ? busyWork() : { ...busyWork(), helpers: busyWork().helpers.slice(0, 2), flows: [], jobs: busyWork().jobs.slice(0, 1) } }),
+  row({ name: "footbridge", status: "working", activity: "Running cargo test", doing: "Fixing the support in the plot", tool: "Bash", agents: 2, since_ms: now - 23_000, work: location.search.includes("busy") ? busyWork() : { ...busyWork(), helpers: busyWork().helpers.slice(0, 2), flows: [], jobs: busyWork().jobs.slice(0, 1) } }),
   row({ name: "shopfront", status: "waiting", activity: "Run git push origin fix-support?" }),
-  row({ name: "notes", status: "idle", note: "All 12 tests pass; README updated.", since_ms: now - 130_000 }),
+  row({ name: "notes", status: "idle", note: "All 12 tests pass; README updated.", doing: "Tidying up the README", since_ms: now - 130_000 }),
   row({ name: "research", status: "idle", agent: "gemini", note: "Three sources compared", since_ms: now - 900_000 }),
   row({ name: "old-run", status: "exited", since_ms: now - 9_000_000 }),
 ];

@@ -21,6 +21,7 @@ pub mod helpers;
 pub mod history;
 #[cfg(unix)]
 pub mod hub;
+pub mod doing;
 #[cfg(unix)]
 pub mod keeper;
 pub mod jobs;

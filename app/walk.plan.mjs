@@ -30,7 +30,7 @@ export default {
     "talk-by-mouse": { need: "The same, without knowing the key", best: 2, steps: [["the microphone", "click", button(/^(Talk|Dictate|Speak)/)], ["and again", "click", button(/^Stop listening/)]], done: async (p) => (await box(p).inputValue()).trim().length > 3 },
     "find-a-command": { need: "I know there is something to rename this", best: 3, steps: [["search everything", "key", "Control+k"], ["a word", "type", "rename"], ["take it", "key", "Enter"]], done: (p) => p.getByRole("dialog").isVisible() },
     "stop-by-its-other-name": { need: "There must be a way to end this session", best: 3, steps: [["search everything", "key", "Control+k"], ["my word for it", "type", "kill"], ["take it", "key", "Enter"]], done: (p) => p.getByRole("dialog", { name: /Stop footbridge/ }).isVisible() },
-    "start-where-one-runs": { need: "Start one more in the folder of this one", best: 3, steps: [["new", "key", "Control+Shift+N"], ["the folder", "click", (p) => p.getByRole("dialog").getByRole("button", { name: /footbridge/ })]], done: (p) => p.getByRole("dialog").getByText(/open in this folder already/).isVisible() },
+    "start-where-one-runs": { need: "Start one more in the folder of this one", best: 3, steps: [["new", "key", "Control+Shift+N"], ["the folder", "click", (p) => p.getByRole("dialog").getByRole("option", { name: /^footbridge/ })]], done: (p) => p.getByRole("dialog").getByText(/open in this folder already/).isVisible() },
     "get-out": { need: "I opened the wrong thing", url: "?busy", best: 2, steps: [["settings", "key", "Control+,"], ["out again", "key", "Escape"], ["and write", "type", "still here"]], done: async (p) => (await box(p).inputValue()).includes("still here") },
   },
 };

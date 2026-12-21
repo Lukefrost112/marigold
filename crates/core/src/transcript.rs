@@ -280,6 +280,10 @@ impl Transcript {
                     let id = b.get("id").and_then(Value::as_str).unwrap_or("").to_string();
                     let name = b.get("name").and_then(Value::as_str).unwrap_or("tool").to_string();
                     let input = b.get("input").unwrap_or(&Value::Null);
+                    // Its line in the sidebar is there already: not one more step to read.
+                    if name == "Bash" && input.get("command").and_then(Value::as_str).is_some_and(crate::doing::only) {
+                        continue;
+                    }
                     let summary = summarize(&name, input);
                     let detail = Text::new(&detail(input));
                     // The same block twice (a record written again): keep one.

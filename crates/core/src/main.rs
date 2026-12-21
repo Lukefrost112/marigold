@@ -27,6 +27,7 @@ USAGE:
   marigold forget <name>        remove an exited session from the list
   marigold rename <name> <new>  give a session a new name
   marigold icon [name|none]     inside a session: the picture it goes by in Marigold (no name: list them)
+  marigold doing <words>        inside a session: the tiny line under its name, what it is doing
   marigold hook                 (for Claude Code hooks) record live status; silent
   marigold setup [--remove]  let Claude Code tell Marigold when it needs you (its hooks), or take that out
   marigold setup --limits    also show how much of the week is used (through Claude Code's status line)
@@ -105,6 +106,11 @@ fn run(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         "icon" => cmd_icon(rest.first().map(String::as_str)),
+        "doing" => {
+            let name = marigold_core::before::session().and_then(|n| n.into_string().ok()).filter(|n| proto::valid_name(n)).context("marigold doing works inside a session (this terminal isn't one)")?;
+            marigold_core::live::set_doing(&name, &rest.join(" ")).context("this session has said nothing to Marigold yet")?;
+            Ok(0)
+        }
         "peek" => {
             let r = client::request(&Request::Peek { name: need(rest, 0, "name")?.into() })?;
             print!("{}", r.text.unwrap_or_default());
@@ -604,6 +610,7 @@ mod tests {
             quiet_secs: 0,
             exit_code: None,
             attached: 0,
+            doing: None,
             note: String::new(),
             since_ms: None,
             live: false,

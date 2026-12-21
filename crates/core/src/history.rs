@@ -594,6 +594,7 @@ mod tests {
             exit_code: None,
             attached: 0,
             note: String::new(),
+            doing: None,
             since_ms: None,
             live: false,
             tool: None,

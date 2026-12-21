@@ -72,6 +72,7 @@ impl Session {
             exit_code: self.exit_code,
             attached: self.clients.len(),
             note: String::new(),
+            doing: None,
             since_ms: None,
             live: false,
             tool: None,

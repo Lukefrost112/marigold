@@ -132,6 +132,9 @@ pub struct SessionInfo {
     /// Extra detail, e.g. the first line of Claude's last reply.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// What it is doing, in its own words ([`crate::doing`]; client-filled).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<String>,
     /// Unix ms when the current state began, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since_ms: Option<u64>,
