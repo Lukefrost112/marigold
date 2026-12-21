@@ -28,7 +28,7 @@ pub struct Claude {
     pub line: Option<i64>,
     /// Over today's line (the number the pace is checked against is above it).
     pub over: bool,
-    /// the user's own share and everyone else's, when claude-split knows it.
+    /// the user's own share and everyone else's, when [`clawd::usage::split_path`] says it.
     pub mine: Option<f64>,
     pub others: Option<f64>,
     /// "calm" | "warn" | "high"
@@ -1083,7 +1083,7 @@ mod tests {
         assert_eq!(s.waiting, 1);
         assert_eq!(s.messages[1].reply, "Here they are");
         assert_eq!(s.messages[1].by.as_deref(), Some("laptop"));
-        assert_eq!(s.bots.len(), 1, "only the ClaudeBot sessions");
+        assert_eq!(s.bots.len(), 1, "only the sessions that answer");
         assert_eq!((s.bots[0].name.as_str(), s.bots[0].context.as_deref()), ("main", Some("25k")));
         assert_eq!(synapse_from(&FeedState::default()).state, "loading");
         assert_eq!(synapse_from(&FeedState { tried: true, failed: true, ..Default::default() }).state, "offline");

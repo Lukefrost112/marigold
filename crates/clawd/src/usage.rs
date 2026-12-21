@@ -15,8 +15,7 @@ pub fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// A session's model line, written by the wallband mod for sessions run by
-/// Clawd Desk: `~/.local/state/claude-line/<session>.json` =
+/// A session's model line, if something on this computer (a hook, a status line) writes one: `~/.local/state/claude-line/<session>.json` =
 /// `{"model": "Opus 5.5", "effort": "medium"}`. `(model, effort)`.
 pub fn read_model_line(session: &str) -> Option<(String, String)> {
     let safe: String = session.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' }).collect();
@@ -37,10 +36,10 @@ pub struct Usage {
     pub percent: f64,
     /// Unix seconds of the weekly reset, when known.
     pub resets_at: Option<i64>,
-    /// the user's own estimated share (from `claude-split`, ~/.local/state/claude-split.json) when fresh;
-    /// the rest of `percent` is everyone else on the account. The daily pace uses this when known.
+    /// Your own share, for a plan that a team shares, if something writes it ([`split_path`]) and it is fresh.
+    /// The daily pace uses this when known.
     pub mine: Option<f64>,
-    /// Low end of claude-split's range (`mine_low`); `mine` is the high end. Shown as "you 32–41%".
+    /// Low end of that share, when it is only known as a range; `mine` is the high end. Shown as "you 32–41%".
     pub mine_low: Option<f64>,
 }
 
@@ -66,10 +65,9 @@ impl Usage {
         }
     }
 
-    /// the user's daily pace (19 Nov): day N of the weekly window allows N x 10%
+    /// A daily pace (off unless `~/.config/clawd/pace` is there): day N of the weekly window allows N x 10%
     /// (day 1 = 10%, day 7 = 70%). `(day, line)`, or `None` when the reset time
-    /// is unknown or `now` is outside the window (stale file). Same rule as the
-    /// usage-guard mod's reminder (~/.claude/mods/usage-guard).
+    /// is unknown or `now` is outside the window (stale file).
     pub fn daily_line(&self, now: i64) -> Option<(i64, i64)> {
         let reset = self.resets_at?;
         let start = reset - 7 * 86_400;
@@ -130,7 +128,7 @@ pub fn split_path() -> PathBuf {
     crate::paths::home().join(".local/state/claude-split.json")
 }
 
-/// the user's share from claude-split.json: only when it is under 20 minutes old and for the same weekly window.
+/// Your share: only when it is under 20 minutes old and for the same weekly window.
 pub fn parse_split(bytes: &[u8], resets_at: Option<i64>, now: i64) -> Option<f64> {
     let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     let updated = parse_rfc3339(v.get("updated")?.as_str()?)?;
@@ -141,7 +139,7 @@ pub fn parse_split(bytes: &[u8], resets_at: Option<i64>, now: i64) -> Option<f64
     v.get("mine")?.as_f64()
 }
 
-/// The low end of the share range (`mine_low`, claude-split v3), under the same freshness rules as `parse_split`.
+/// The low end of the share range (`mine_low`), under the same freshness rules as `parse_split`.
 pub fn parse_split_low(bytes: &[u8], resets_at: Option<i64>, now: i64) -> Option<f64> {
     parse_split(bytes, resets_at, now)?;
     let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;

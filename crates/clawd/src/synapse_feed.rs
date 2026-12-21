@@ -1,7 +1,6 @@
 //! The live Synapse feed: recent messages, their status pipeline, who answered
-//! and what the reply was, plus each ClaudeBot session's state. Drawn by
-//! Marigold's `synapse_panel` and Marigold's sidebar. Whichever window polls
-//! leaves the answer in [`shared_path`], and the other one reads it.
+//! and what the reply was, plus the state of the sessions that answer them. Drawn in
+//! Marigold's sidebar. Whichever window polls leaves the answer in [`shared_path`], and the other one reads it.
 //!
 //! It is off unless you have one: a shell command that prints one JSON snapshot, in `~/.config/clawd/feed`
 //! (or `CLAWD_SYNAPSE_FEED`). A background thread runs it inside Linux, killed after 12 s: every [`FAST`]
@@ -50,7 +49,7 @@ pub struct AgentState {
     pub age_s: u64,
     #[serde(deserialize_with = "nullable")]
     pub online: bool,
-    /// A ClaudeBot session (the fields below are set).
+    /// A session that answers messages (the fields below are set).
     #[serde(deserialize_with = "nullable")]
     pub session: bool,
     pub connected: Option<bool>,
@@ -123,7 +122,7 @@ impl Snapshot {
         }
     }
 
-    /// The ClaudeBot sessions (helper, -team, -public), in that order.
+    /// The sessions that answer, `helper` first.
     pub fn bots(&self) -> Vec<&AgentState> {
         let mut v: Vec<&AgentState> = self.agents.iter().filter(|a| a.session || a.agent.starts_with("helper")).collect();
         v.sort_by_key(|a| (bot_rank(&a.agent), a.agent.clone()));
@@ -132,12 +131,7 @@ impl Snapshot {
 }
 
 fn bot_rank(agent: &str) -> u8 {
-    match agent {
-        "helper" => 0,
-        "helper-team" => 1,
-        "helper-public" => 2,
-        _ => 3,
-    }
+    if agent == "helper" { 0 } else { 1 }
 }
 
 // ---------------------------------------------------------------------------
@@ -275,13 +269,13 @@ pub fn source_label(source: &str) -> &str {
     }
 }
 
-/// Plain words for an agent name: the helper* sessions are "ClaudeBot".
+/// Plain words for an agent name.
 pub fn agent_label(agent: &str) -> String {
     match agent {
-        "helper" => "ClaudeBot".into(),
+        "helper" => "Helper".into(),
         "server" => "server (fallback)".into(),
         a => match a.strip_prefix("helper-") {
-            Some(rest) => format!("ClaudeBot · {rest}"),
+            Some(rest) => format!("Helper · {rest}"),
             None => a.to_string(),
         },
     }
@@ -567,8 +561,8 @@ mod tests {
         let answered = Message { status: "answered".into(), source: "whatsapp".into(), replies: vec!["".into(), "  On it.\nmore".into()], ..Default::default() };
         assert_eq!(answered.reply_line(), "On it.");
         assert_eq!(discord.status_since(), 931.0, "newest event");
-        assert_eq!(agent_label("helper"), "ClaudeBot");
-        assert_eq!(agent_label("helper-team"), "ClaudeBot · team");
+        assert_eq!(agent_label("helper"), "Helper");
+        assert_eq!(agent_label("helper-team"), "Helper · team");
         assert_eq!(agent_label("server"), "server (fallback)");
         assert_eq!(agent_label("laptop"), "laptop");
         assert_eq!(bot_short("helper"), "main");

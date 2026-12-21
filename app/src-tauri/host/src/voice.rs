@@ -198,15 +198,19 @@ fn random() -> u64 {
 /// Runs `whisper-server`, says `ready` once it answers, then waits for its input to close.
 const START: &str = r#"
 m=$1 port=$2 path=$3
+# Kept as 3, because the sh of Debian and Ubuntu gives what runs in the background an empty input.
+exec 3<&0
+# What Windows starts here has a short PATH: the guide puts Whisper in ~/.local/bin.
+PATH=$PATH:$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin
 command -v whisper-server >/dev/null || { echo "Talking needs whisper-server, and it is not installed. The guide says how, under Talk."; exit 1; }
 # Another model in that folder is as good: whoever speaks another language has one without ".en".
 [ -f "$m" ] || for f in "${m%/*}"/ggml-*.bin; do [ -f "$f" ] && m=$f; done
 case ${m##*/} in *.en*) l=en ;; *) l=auto ;; esac
 [ -f "$m" ] || { echo "Talking needs the Whisper model $m, and it is not there. The guide says how, under Talk."; exit 1; }
-whisper-server -m "$m" --host 127.0.0.1 --port "$port" --request-path "/$path" -l $l -nt -sns >/dev/null 2>&1 &
+whisper-server -m "$m" --host 127.0.0.1 --port "$port" --request-path "/$path" -l $l -nt -sns >/dev/null 2>&1 3<&- &
 p=$!
 # This ends Whisper when our pipe closes, even when this shell is killed first.
-( cat >/dev/null; kill $p 2>/dev/null ) <&0 &
+( cat <&3 >/dev/null; kill $p 2>/dev/null ) &
 until curl -s -o /dev/null "http://127.0.0.1:$port/$path/"; do kill -0 $p 2>/dev/null || { echo "whisper-server ended"; exit 1; }; sleep 0.1; done
 echo ready
 wait $p

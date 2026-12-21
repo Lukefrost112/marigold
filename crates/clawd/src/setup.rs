@@ -130,15 +130,18 @@ pub fn remove(settings: &mut Map<String, Value>) -> usize {
     gone
 }
 
-/// Replace the file in one step, with a copy of the old one beside it.
+/// Is anything of ours in there?
+fn touched(settings: &Map<String, Value>) -> bool {
+    let mut s = settings.clone();
+    remove(&mut s) > 0 || remove_statusline(&mut s)
+}
+
+/// Replace the file in one step, with a copy beside it of how it was without Marigold. Later changes leave that copy alone.
 fn write(path: &Path, before: &Map<String, Value>, settings: Map<String, Value>) -> Result<()> {
     // A link (dotfiles kept elsewhere) stays a link.
     let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir = path.parent().context("no folder for the settings")?;
     std::fs::create_dir_all(dir)?;
-    if path.exists() {
-        std::fs::copy(path, path.with_extension("json.before-marigold")).context("copying the settings first")?;
-    }
     let tmp = path.with_extension(format!("json.marigold-{}", std::process::id()));
     std::fs::write(&tmp, serde_json::to_string_pretty(&Value::Object(settings))? + "\n")?;
     if let Ok(m) = std::fs::metadata(path) {
@@ -148,6 +151,10 @@ fn write(path: &Path, before: &Map<String, Value>, settings: Map<String, Value>)
     if read(path)? != *before {
         std::fs::remove_file(&tmp)?;
         bail!("{} changed at the same moment, so nothing was written; run it again", path.display());
+    }
+    let copy = path.with_extension("json.before-marigold");
+    if path.exists() && (!copy.exists() || !touched(before)) {
+        std::fs::copy(path, copy).context("copying the settings first")?;
     }
     std::fs::rename(&tmp, path).context("replacing the settings")
 }
@@ -228,7 +235,7 @@ pub fn run(args: &[String]) -> Result<String> {
             return Ok(format!("Claude Code wasn't reporting to Marigold ({}).\n", path.display()));
         }
         write(&path, &before, settings)?;
-        return Ok(format!("Taken out of {} ({n} hooks). The file as it was: settings.json.before-marigold\n", path.display()));
+        return Ok(format!("Taken out of {} ({n} hooks). The file from before Marigold: settings.json.before-marigold\n", path.display()));
     }
     let exe = std::env::current_exe()?;
     let exe = exe.to_str().context("the path of this program can't be written down")?;
@@ -237,14 +244,14 @@ pub fn run(args: &[String]) -> Result<String> {
     let line = args.iter().any(|a| a == "--limits") && add_statusline(&mut settings, command.trim_end_matches(" hook"));
     if n == 0 && line {
         write(&path, &before, settings)?;
-        return Ok("The week's use shows in Marigold after the next answer. The file as it was: settings.json.before-marigold\n".into());
+        return Ok("The week's use shows in Marigold after the next answer. The file from before Marigold: settings.json.before-marigold\n".into());
     }
     if n == 0 {
         return Ok("Claude Code reports to Marigold already.\n".into());
     }
     let copy = path.exists();
     write(&path, &before, settings)?;
-    Ok(format!("Claude Code reports to Marigold now ({n} hooks in {}).{}\nSessions that run already begin to do so when they are started again.\n", path.display(), if copy { " The file as it was: settings.json.before-marigold" } else { "" }))
+    Ok(format!("Claude Code reports to Marigold now ({n} hooks in {}).{}\nSessions that run already begin to do so when they are started again.\n", path.display(), if copy { " The file from before Marigold: settings.json.before-marigold" } else { "" }))
 }
 
 #[cfg(test)]
@@ -320,6 +327,19 @@ mod tests {
         assert!(text.find("\"b\"").unwrap() < text.find("\"a\"").unwrap(), "in the order they were: {text}");
         assert_eq!(std::fs::read_to_string(dir.join("settings.json.before-marigold")).unwrap(), "{\"b\":1,\"a\":2}");
         assert!(write(&p, &before, Map::new()).is_err(), "changed meanwhile");
+        // Taking it out again, or a second change, keeps the first copy.
+        let with = read(&p).unwrap();
+        let mut out = with.clone();
+        assert!(remove(&mut out) > 0);
+        write(&p, &with, out).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("settings.json.before-marigold")).unwrap(), "{\"b\":1,\"a\":2}");
+        // From a file without anything of ours it's made anew.
+        let clean = read(&p).unwrap();
+        let mut again = clean.clone();
+        again.insert("c".into(), json!(3));
+        add(&mut again, "marigold hook").unwrap();
+        write(&p, &clean, again).unwrap();
+        assert!(!std::fs::read_to_string(dir.join("settings.json.before-marigold")).unwrap().contains("hook"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

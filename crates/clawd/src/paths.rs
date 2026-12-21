@@ -127,8 +127,8 @@ pub fn linux_command(program: &str) -> std::process::Command {
     {
         use std::os::windows::process::CommandExt;
         let mut c = std::process::Command::new("wsl.exe");
-        // --exec, not --: with `--` WSL hands the line to the login shell (fish),
-        // which re-parses it and breaks on sh syntax like ${d#/proc/} (5 Dec).
+        // --exec, not --: with `--` WSL hands the line to the login shell,
+        // which re-parses it and breaks on sh syntax like ${d#/proc/} when that isn't sh.
         c.args(["-d", &wsl_distro(), "--exec", program]).creation_flags(0x0800_0000);
         c
     }

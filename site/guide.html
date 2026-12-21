@@ -42,9 +42,9 @@
 <h2>Before you install</h2>
 <p>Marigold is a window in Windows for Claude Code sessions that run in Linux, inside Windows. So there are three things under it. If you use Claude Code in WSL already, you have all of them: go on to <a href="#install">installing</a>.</p>
 <h3>WSL and a Linux</h3>
-<p>In PowerShell or Windows’ Terminal:</p>
+<p>You need Windows 11, or Windows 10 version 2004 or newer. In PowerShell, opened as administrator:</p>
 <div class="cmd"><code>wsl --install -d Debian</code><button type="button" class="copy" hidden>Copy</button></div>
-<p>It may ask you to restart. The first time you open Debian from the Start menu, you choose a name and a password for it. Ubuntu is just as good. On Debian, also do this once, because the next steps need it:</p>
+<p>It may ask you to restart. The first time you open Debian from the Start menu, you choose a name and a password for it. Any other Linux in WSL 2, such as Ubuntu, is just as good. On Debian, also do this once, because the next steps need it:</p>
 <div class="cmd"><code>sudo apt update &amp;&amp; sudo apt install -y curl</code><button type="button" class="copy" hidden>Copy</button></div>
 <h3>Claude Code</h3>
 <p>In that Linux, not in PowerShell:</p>
@@ -59,11 +59,11 @@
 <div class="cmd"><code>curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh</code><button type="button" class="copy" hidden>Copy</button></div>
 <p>It downloads the newest release, compares it with its checksums, puts two programs in <code>~/.local/bin</code> and the window in your Windows Programs folder, and adds it to the Start menu. No administrator, no <code>sudo</code>. Then it asks one question:</p>
 <blockquote>Let Claude Code tell Marigold when it needs you? This adds hooks to ~/.claude/settings.json (a copy is kept).</blockquote>
-<p>Say yes, or Marigold can’t know who’s waiting. A hook is a small command that Claude Code runs when something happens; these only write down “working”, “waiting” or “done”. You can switch it later in Settings.</p>
+<p>Say yes, or Marigold can’t know who’s waiting. A hook is a small command that Claude Code runs when something happens; these write down whether it’s working, waiting or done, and with what: the command or file, a subagent’s task, the first line of the answer. That stays on your computer, in <code>~/.local/state</code> and a folder that is emptied when Linux stops. You can switch it later in Settings.</p>
 <p><b>Update:</b> the same line again. Sessions that run stay. They go on with the old service until you end them; Marigold says so if that matters.</p>
 <p><b>Remove:</b></p>
 <div class="cmd"><code>curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh -s -- --remove</code><button type="button" class="copy" hidden>Copy</button></div>
-<p>It takes the programs and the hooks out. Your conversations belong to Claude Code and stay.</p>
+<p>It takes out the programs, the hooks and what you had written but not sent. Your conversations belong to Claude Code and stay. At the end it says what else it left, such as the order of your list.</p>
 <h3>If Windows warns you</h3>
 <p>Marigold isn’t signed, because a certificate costs money every year. Windows may say “unknown publisher”: choose More info, then Run anyway. If your PC has Smart App Control on, it blocks unsigned programs without a way round, and Marigold won’t start there.</p>
 </section>
@@ -114,13 +114,13 @@
 
 <section id="runs">
 <h2>What runs, and stopping it</h2>
-<p>On top of the message box one line counts the subagents, workflows and commands of this session. Press it for the list. In a wide window the list stands beside the chat, together with changed files and what you asked: <kbd>Ctrl</kbd>+<kbd>I</kbd>.</p>
+<p>On top of the message box one line counts the subagents (helpers that Claude starts for a part of the work), workflows (many of them, in steps) and commands of this session. Press it for the list. In a wide window the list stands beside the chat, together with changed files and what you asked: <kbd>Ctrl</kbd>+<kbd>I</kbd>.</p>
 <p>Click a line to open it. A subagent has a message box of its own when Claude Code can still deliver to it. Each thing has its own Stop, and says what stops: “Stop” at the message box ends what the session is doing now, not what it left running in the background.</p>
 </section>
 
 <section id="beside">
 <h2>Files and the terminal</h2>
-<p><b>Files</b> (<kbd>Ctrl</kbd>+<kbd>.</kbd>) shows what Claude changed or made in this session: code, differences, pictures, documents and web pages. A page runs in a closed box, away from Marigold and your sessions.</p>
+<p><b>Files</b> (<kbd>Ctrl</kbd>+<kbd>.</kbd>) shows what Claude changed or made in this session: code, differences, pictures, documents and web pages. A page runs in a closed box, away from Marigold and your sessions. From the internet it can only load fonts and scripts from cdnjs, jsDelivr, unpkg, esm.sh, Tailwind’s CDN and Google Fonts.</p>
 <picture><source media="(prefers-color-scheme: dark)" srcset="shots/files-dark.webp"><img src="shots/files-light.webp" width="2720" height="1700" loading="lazy" alt="Files beside the chat: two changed files, with the lines that went in red and the new ones in green"></picture>
 <p><b>Terminal</b> (<kbd>Ctrl</kbd>+<kbd>`</kbd>) is your own shell, in the session’s folder. In its menu you can also look at the session’s real Claude Code screen.</p>
 </section>
@@ -150,7 +150,7 @@
 <h2>Talk</h2>
 <p>Hold <kbd>Space</kbd> in the message box, speak, and let go: the words appear where the cursor is, and are never sent by themselves. The microphone button does the same with a click.</p>
 <p>The words are written down on your own computer by <a href="https://github.com/ggml-org/whisper.cpp">whisper.cpp</a>, and no sound is kept or sent anywhere. Marigold shows the microphone only when it finds it. Setting it up takes a few minutes, once, in Linux:</p>
-<div class="cmd block"><code>sudo apt install -y git cmake build-essential
+<div class="cmd block"><code>sudo apt update &amp;&amp; sudo apt install -y git cmake build-essential
 git clone --depth 1 https://github.com/ggml-org/whisper.cpp ~/whisper.cpp
 cmake -S ~/whisper.cpp -B ~/whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
 cmake --build ~/whisper.cpp/build -j 4 --target whisper-server
@@ -165,7 +165,7 @@ curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co
 <p><b>How much of the week is used</b> can stand at the foot of the sidebar. Claude Code only tells its own status line, so Marigold has to sit in it. Your status line, if you have one, stays as it is:</p>
 <div class="cmd"><code>marigold setup --limits</code><button type="button" class="copy" hidden>Copy</button></div>
 <p><b>Skills:</b> Settings has a page with every skill Claude Code can load, and a switch for each of yours and each plugin.</p>
-<p><b>Gemini:</b> if Google’s <code>agy</code> is installed in the same Linux, New session offers it too. You see its terminal, not a chat, and can ask one agent about what the other said.</p>
+<p><b>Gemini:</b> if <code>agy</code>, Google’s Antigravity in the terminal, is installed in the same Linux, New session offers it too. You see its terminal, not a chat, and can ask one agent about what the other said.</p>
 </section>
 
 <section id="terminal">

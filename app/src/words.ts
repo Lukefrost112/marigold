@@ -75,9 +75,9 @@ export const t = {
   guide: "Open the guide",
   guideUrl: "https://lukefrost112.github.io/marigold/guide.html",
   parts: {
-    "no-wsl": { name: "Linux in Windows (WSL)", where: () => "In PowerShell, opened as administrator:", command: "wsl --install", then: "Windows asks for a restart afterwards. Then come back here." },
+    "no-wsl": { name: "Linux in Windows (WSL)", where: () => "In PowerShell, opened as administrator:", command: "wsl --install -d Debian", then: "Windows may ask for a restart. Then open Debian from the Start menu once, and come back here." },
     "no-linux": { name: "A Linux system", where: () => "In PowerShell:", command: "wsl --install -d Debian", then: "It asks for a user name and a password. Any other Linux of WSL 2 is fine too." },
-    "no-helper": { name: "Marigold's service", where: (distro: string) => `In ${distro}, opened from the Start menu:`, command: "curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh", then: "This keeps your sessions running when the window is closed. If curl isn't found: sudo apt install curl" },
+    "no-helper": { name: "Marigold's service", where: (distro: string) => `In ${distro}, opened from the Start menu:`, command: "curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh", then: "This keeps your sessions running when the window is closed. If curl isn't found: sudo apt update && sudo apt install -y curl" },
     "no-claude": { name: "Claude Code", where: (distro: string) => `In ${distro}:`, command: "curl -fsSL https://claude.ai/install.sh | bash", then: "Anthropic's own installer." },
     "no-sign-in": { name: "Signed in to Claude", where: (distro: string) => `In ${distro}. It asks for a look, then opens your browser:`, command: "claude", then: "You need a Claude plan or an API key. Leave it with /exit when it is done." },
   } as Record<string, { name: string; where: (distro: string) => string; command: string; then: string }>,

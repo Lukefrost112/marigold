@@ -50,6 +50,10 @@ GitHub runs all of these for a pull request.
 - **It never connects.** The app makes no requests of its own, and its content policy keeps it that way.
 - One change per pull request, with the reason in its text. A picture if something looks different.
 
+## Off unless you make a file for it
+
+In `~/.config/clawd`: `pace` (an empty file) shows a daily pace next to the week's use. `feed` holds a shell command that prints messages and who answers them as JSON; the window then runs it every 5 to 30 seconds and shows them in the sidebar. What the JSON looks like is at the top of [synapse_feed.rs](crates/clawd/src/synapse_feed.rs).
+
 ## A release
 
 Raise the version in `Cargo.toml`, `app/package.json`, `app/src-tauri/Cargo.toml` and `app/src-tauri/tauri.conf.json`, then push a tag such as `v0.2.0`. GitHub builds it with `scripts/release.sh` and makes the release.

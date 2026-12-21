@@ -19,7 +19,7 @@ USAGE:
         in <search>) and start `claude --resume <id>` in its folder
   marigold ls [--json]          list sessions with their status
   marigold attach <name>        attach this terminal; detach with Ctrl+\\
-  marigold hub                  open one kitty window with a tab per session
+  marigold hub                  all sessions as tabs of one kitty window (needs the terminal kitty)
   marigold peek <name>          print the session's screen as plain text
   marigold send <name> <text>   type a message into a session (queued while it is busy)
   marigold mcp                  let sessions write to each other: an MCP server for Claude Code

@@ -20,7 +20,7 @@ BIN=${HOME:?}/.local/bin
 
 say() { printf '%s\n' "$*"; }
 stop() { printf 'Marigold: %s\n' "$*" >&2; exit 1; }
-need() { command -v "$1" >/dev/null 2>&1 || stop "$1 is missing. On Debian and Ubuntu: sudo apt install $1"; }
+need() { command -v "$1" >/dev/null 2>&1 || stop "$1 is missing. On Debian and Ubuntu: sudo apt update && sudo apt install -y ${2:-$1}"; }
 # A yes or no from the person, also when this script comes through a pipe. No terminal: no.
 ask() {
   { true </dev/tty; } 2>/dev/null || return 1
@@ -44,7 +44,7 @@ main() {
 
 # Where Windows keeps programs. The full paths work also when Windows' own PATH isn't passed on to Linux.
 windows_places() {
-  need wslpath
+  command -v wslpath >/dev/null 2>&1 || stop "wslpath is missing, so this WSL is very old. In PowerShell: wsl --update"
   SYS=
   for d in /mnt/c /c "$(wslpath 'C:\' 2>/dev/null || true)"; do
     [ -x "$d/Windows/System32/cmd.exe" ] && { SYS=$d/Windows/System32; break; }
@@ -58,7 +58,7 @@ powershell() { (cd "$SYS" && ./WindowsPowerShell/v1.0/powershell.exe -NoProfile 
 
 install() {
   [ "$(uname -m)" = x86_64 ] || stop "there are only programs for x86_64 so far, and this is $(uname -m)."
-  need curl; need tar; need sha256sum
+  need curl; need tar; need sha256sum coreutils
   tmp=$(mktemp -d)
   trap 'rm -rf "${tmp:?}"' EXIT
   say "Downloading Marigold"
@@ -125,7 +125,8 @@ remove() {
       "$BIN/marigold" ls
       ask "These sessions end now (their conversations stay with Claude Code). Go on?" || stop "nothing was removed."
     fi
-    "$BIN/marigold" setup --remove || true
+    # The hooks first: Claude Code would go on calling a program that is gone.
+    "$BIN/marigold" setup --remove || stop "the hooks are still in Claude Code's settings, so nothing was removed. Take them out of ~/.claude/settings.json, then run this again."
     "$BIN/marigold" keeper stop >/dev/null 2>&1 || true
     rm -f "${BIN:?}/marigold" "${BIN:?}/marigold-keeper"
   fi
@@ -136,7 +137,12 @@ remove() {
     # What its web view kept: the size of the text, drafts, which hints were shown.
     rm -rf "${APP%/Programs/*}/io.github.lukefrost112.marigold"
   fi
-  say "Marigold is gone. Left where they are: your conversations (they are Claude Code's), and ~/.config/clawd with how the list was arranged."
+  say "Marigold is gone, also what you had written and not sent. Left where they are:"
+  say "  your conversations (they are Claude Code's) and ~/.claude/settings.json.before-marigold"
+  say "  ~/.config/clawd (how the list was arranged) and ~/.local/state/clawd (the service's notes)"
+  [ -d "$HOME/Pictures/clipboard" ] && say "  ~/Pictures/clipboard (pictures you pasted)"
+  if grep -qs '"marigold"' "$HOME/.claude.json"; then say "If you gave Claude Code Marigold's tools:  claude mcp remove marigold"; fi
+  return 0
 }
 
 main "$@"
