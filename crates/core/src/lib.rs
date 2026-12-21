@@ -24,6 +24,8 @@ pub mod hub;
 #[cfg(unix)]
 pub mod keeper;
 pub mod jobs;
+#[cfg(unix)]
+pub mod limits;
 pub mod live;
 #[cfg(unix)]
 pub mod mcp;

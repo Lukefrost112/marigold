@@ -428,8 +428,9 @@ impl Keeper {
 
         let size = PtySize { rows: rows.clamp(3, 500), cols: cols.clamp(10, 1000), pixel_width: 0, pixel_height: 0 };
         let pair = native_pty_system().openpty(size).context("could not open a PTY")?;
+        let (program, args) = crate::limits::inside(program, &argv[1..]);
         let mut cmd = CommandBuilder::new(&program);
-        cmd.args(&argv[1..]);
+        cmd.args(&args);
         cmd.cwd(&cwd);
         if let Some(path) = path {
             cmd.env("PATH", path);
