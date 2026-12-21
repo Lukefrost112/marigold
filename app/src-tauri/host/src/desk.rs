@@ -88,11 +88,14 @@ pub fn gemini_from(g: &gemini_usage::GeminiUsage, now: i64) -> Option<Gemini> {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Setup {
-    /// What is missing first: `ready`, `no-wsl`, `no-linux`, `no-helper`, `no-claude`, `no-sign-in`.
+    /// What is missing first: `ready`, `no-wsl`, `no-linux`, `no-helper`, `no-agent` (neither Claude Code nor agy), `no-sign-in`.
+    /// Either agent is enough: Claude Code signed in, or Antigravity's `agy` (Gemini, which signs in in its own terminal).
     pub state: &'static str,
     pub distro: String,
-    /// Claude Code reports to Marigold (its hooks).
+    /// Every agent that is here reports to Marigold (their hooks).
     pub hooks: bool,
+    /// Claude Code is here and signed in.
+    pub claude: bool,
     /// Antigravity's `agy` is there too.
     pub gemini: bool,
     /// Whisper is there, to talk instead of typing.
@@ -103,11 +106,15 @@ pub struct Setup {
 pub fn setup_from(json: &str) -> Option<Setup> {
     let v: serde_json::Value = serde_json::from_str(json.trim()).ok()?;
     let there = |k: &str| v.get(k).is_some_and(|p| p.is_string());
+    let claude = there("claude") && !v.get("signed_in").is_some_and(|s| s == false);
+    let gemini = there("agy");
     Some(Setup {
-        state: if !there("claude") { "no-claude" } else if v.get("signed_in").is_some_and(|s| s == false) { "no-sign-in" } else { "ready" },
+        state: if claude || gemini { "ready" } else if there("claude") { "no-sign-in" } else { "no-agent" },
         distro: v.get("distro").and_then(|d| d.as_str()).filter(|d| !d.is_empty()).unwrap_or("Linux").to_string(),
-        hooks: v.get("hooks")?.as_bool()?,
-        gemini: there("agy"),
+        // An older helper doesn't say agy_hooks: then it isn't asked about.
+        hooks: (!there("claude") || v.get("hooks")?.as_bool()?) && (!gemini || v.get("agy_hooks").and_then(|h| h.as_bool()).unwrap_or(true)),
+        claude,
+        gemini,
         voice: v.get("voice").and_then(|v| v.as_bool()).unwrap_or(false),
     })
 }
@@ -120,7 +127,7 @@ pub fn setup() -> Setup {
     if let Some(s) = said.ok().and_then(|s| setup_from(&s)) {
         return s;
     }
-    let none = |state, distro| Setup { state, distro, hooks: false, gemini: false, voice: false };
+    let none = |state, distro| Setup { state, distro, hooks: false, claude: false, gemini: false, voice: false };
     #[cfg(not(unix))]
     {
         use std::os::windows::process::CommandExt;
@@ -1013,11 +1020,18 @@ mod tests {
     #[test]
     fn what_is_missing_first() {
         let s = setup_from(r#"{"distro":"Debian","claude":"/home/ana/.local/bin/claude","agy":null,"hooks":true,"voice":true}"#).unwrap();
-        assert_eq!(s, Setup { state: "ready", distro: "Debian".into(), hooks: true, gemini: false, voice: true });
-        assert_eq!(setup_from(r#"{"distro":"","claude":null,"hooks":false}"#).unwrap().state, "no-claude");
+        assert_eq!(s, Setup { state: "ready", distro: "Debian".into(), hooks: true, claude: true, gemini: false, voice: true });
+        assert_eq!(setup_from(r#"{"distro":"","claude":null,"hooks":false}"#).unwrap().state, "no-agent");
         assert_eq!(setup_from(r#"{"distro":"D","claude":"/c","signed_in":false,"hooks":false}"#).unwrap().state, "no-sign-in");
+        // Gemini alone is enough, and then only agy's hooks count.
+        let g = setup_from(r#"{"distro":"D","claude":null,"agy":"/a","hooks":false,"agy_hooks":true}"#).unwrap();
+        assert_eq!((g.state, g.claude, g.gemini, g.hooks), ("ready", false, true, true));
+        assert!(!setup_from(r#"{"distro":"D","claude":null,"agy":"/a","hooks":false,"agy_hooks":false}"#).unwrap().hooks);
+        assert!(!setup_from(r#"{"distro":"D","claude":"/c","agy":"/a","hooks":false,"agy_hooks":true}"#).unwrap().hooks, "both, Claude's missing");
+        let half = setup_from(r#"{"distro":"D","claude":"/c","signed_in":false,"agy":"/a","hooks":true}"#).unwrap();
+        assert_eq!((half.state, half.claude), ("ready", false), "agy works while Claude Code waits for its sign-in");
         assert_eq!(setup_from("command not found"), None);
-        assert!(["ready", "no-claude", "no-sign-in"].contains(&setup().state));
+        assert!(["ready", "no-agent", "no-sign-in"].contains(&setup().state));
     }
 
     #[test]

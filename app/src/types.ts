@@ -114,7 +114,7 @@ export interface Output { path: string; title: string; url: string | null; made:
 export interface Claude { percent: number; resets: string | null; day: number | null; line: number | null; over: boolean; mine: number | null; others: number | null; level: "calm" | "warn" | "high" }
 export interface LimitWindow { percent: number; resets: string | null }
 /** What is missing first, on this machine. */
-export interface Setup { state: "ready" | "no-wsl" | "no-linux" | "no-helper" | "no-claude" | "no-sign-in"; distro: string; hooks: boolean; gemini: boolean; voice: boolean }
+export interface Setup { state: "ready" | "no-wsl" | "no-linux" | "no-helper" | "no-agent" | "no-sign-in"; distro: string; hooks: boolean; claude: boolean; gemini: boolean; voice: boolean }
 
 export interface Limits { claude: Claude | null; gemini: { five_hour: LimitWindow | null; week: LimitWindow | null } | null }
 /** The folders in one folder; `more` aren't shown. */

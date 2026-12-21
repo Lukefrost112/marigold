@@ -427,8 +427,8 @@ export const fake: Bridge = {
     gemini: { five_hour: { percent: 12, resets: "Sat 03:10" }, week: { percent: 30, resets: "Tue 09:00" } },
   },
   onLimits: () => () => {},
-  // ?setup=no-wsl (no-linux, no-helper, no-claude): what is missing. ?nohooks: Claude Code doesn't report. ?first: no sessions yet.
-  setup: async () => ({ state: (new URLSearchParams(location.search).get("setup") ?? "ready") as Setup["state"], distro: "Debian", hooks: hooks_, gemini: !location.search.includes("nogemini"), voice: !location.search.includes("novoice") }),
+  // ?setup=no-wsl (no-linux, no-helper, no-agent): what is missing. ?nohooks: the agents don't report. ?noclaude: Gemini only. ?first: no sessions yet.
+  setup: async () => ({ state: (new URLSearchParams(location.search).get("setup") ?? "ready") as Setup["state"], distro: "Debian", hooks: hooks_, claude: !location.search.includes("noclaude"), gemini: !location.search.includes("nogemini"), voice: !location.search.includes("novoice") }),
   setHooks: async (on) => {
     calls.push(`hooks ${on}`);
     await new Promise((r) => setTimeout(r, 300));

@@ -27,13 +27,13 @@ export function useSetup(): Setup | null {
 
 export const hasGemini = () => known?.gemini ?? false;
 
-/** Let Claude Code say when it needs you, or stop that. */
+/** Let the agents here (Claude Code, agy) say when they need you, or stop that. */
 export async function setHooks(on: boolean) {
   await bridge.setHooks(on);
   await ask();
 }
 
-const PARTS = ["no-wsl", "no-linux", "no-helper", "no-claude", "no-sign-in"] as const;
+const PARTS = ["no-wsl", "no-linux", "no-helper", "no-agent", "no-sign-in"] as const;
 
 /** One command to copy. Always left to right. */
 export const Command = ({ children }: { children: string }) => (
@@ -65,6 +65,11 @@ export function SetUp({ setup }: { setup: Setup }) {
                       <p className="mt-1">{part.where(setup.distro)}</p>
                       <Command>{part.command}</Command>
                       <small className="block">{part.then}</small>
+                      {part.also && <>
+                        <p className="mt-4">{part.also.say}</p>
+                        <Command>{part.also.command}</Command>
+                        <small className="block">{part.also.then}</small>
+                      </>}
                     </>
                   )}
                 </div>
@@ -87,7 +92,7 @@ export function NoSessions({ setup, onStart }: { setup: Setup | null; onStart: (
         <p className="mt-2 text-dim">{t.noSessionsText}</p>
         <div className="mt-6 flex flex-wrap gap-2">
           <Button className="main" onClick={() => onStart("new")}><Icon i={Add01Icon} />{t.newSession}</Button>
-          <Button className="soft" onClick={() => onStart("resume")}><Icon i={WorkHistoryIcon} />{t.resume}</Button>
+          {setup?.claude !== false && <Button className="soft" onClick={() => onStart("resume")}><Icon i={WorkHistoryIcon} />{t.resume}</Button>}
         </div>
         {setup && !setup.hooks && <HooksAsk />}
       </div>

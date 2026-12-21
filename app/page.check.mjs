@@ -944,13 +944,23 @@ try {
     ["first", async () => {
     // The first start: one thing to do at a time, its command to copy, and it goes on by itself.
     const f = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
-    for (const [state, command, done] of [["no-wsl", "wsl --install", 0], ["no-linux", "wsl --install -d Debian", 1], ["no-helper", "marigold/install.sh | sh", 2], ["no-claude", "claude.ai/install.sh | bash", 3], ["no-sign-in", "claude", 4]]) {
+    for (const [state, command, done] of [["no-wsl", "wsl --install", 0], ["no-linux", "wsl --install -d Debian", 1], ["no-helper", "marigold/install.sh | sh", 2], ["no-agent", "claude.ai/install.sh | bash", 3], ["no-sign-in", "claude", 4]]) {
       await f.goto(`${at}?setup=${state}`);
       const step = f.locator('[aria-current="step"]');
       await step.waitFor();
-      assert.ok((await step.locator("code").textContent()).includes(command), state);
+      assert.ok((await step.locator("code").first().textContent()).includes(command), state);
       assert.equal(await f.locator(".first-part.had").count(), done);
+      if (state === "no-agent") assert.ok((await step.locator("code").nth(1).textContent()).includes("antigravity.google/cli/install.sh"), "Gemini offered too");
     }
+    // Gemini alone: no Claude conversations to resume, and no agent to choose.
+    await f.goto(`${at}?first&noclaude`);
+    await f.locator("main").getByRole("button", { name: "New session" }).waitFor();
+    assert.equal(await f.locator("main").getByRole("button", { name: "Resume" }).count(), 0, "nothing to resume with Gemini alone");
+    await f.locator("main").getByRole("button", { name: "New session" }).click();
+    await f.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
+    assert.equal(await f.getByRole("dialog").getByRole("tab").count(), 1, "no Resume tab");
+    assert.equal(await f.getByRole("radiogroup", { name: "Agent" }).count(), 0, "Gemini without a choice");
+    await f.keyboard.press("Escape");
     await f.goto(`${at}?first&nohooks&nogemini`);
     await f.getByRole("button", { name: "Yes, add them" }).click();
     await f.getByRole("button", { name: "Yes, add them" }).waitFor({ state: "detached" });

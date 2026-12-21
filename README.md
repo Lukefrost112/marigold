@@ -21,7 +21,7 @@ Marigold is a window for Windows. The sessions run in Linux, in WSL, and go on w
 
 ## Install
 
-You need Windows 11, or 10 from version 2004 (64-bit Intel or AMD), with WSL 2, and [Claude Code](https://code.claude.com/docs/en/setup) in that Linux. Open your Linux and paste:
+You need Windows 11, or 10 from version 2004 (64-bit Intel or AMD), with WSL 2, and [Claude Code](https://code.claude.com/docs/en/setup) or Google's [Antigravity CLI](https://antigravity.google/docs/cli/install) (`agy`, Gemini) in that Linux, or both. Open your Linux and paste:
 
 ```sh
 curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh
@@ -42,6 +42,7 @@ curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh -s -- --remov
 | Linux | `marigold` and `marigold-keeper` in `~/.local/bin` |
 | Windows | the window in `%LOCALAPPDATA%\Programs\Marigold`, and a line in the Start menu. No administrator |
 | Claude Code | hooks in `~/.claude/settings.json`, after it asked you. The file from before Marigold is kept beside it |
+| Antigravity (Gemini) | one entry, `marigold-status`, in `~/.gemini/config/hooks.json`, after it asked you. The file from before Marigold is kept beside it |
 | Internet | the installer downloads the release and compares it with its checksums. Marigold itself never connects, has no account and reports nothing. Claude Code connects as it always does; a web page Claude made for you may load fonts or scripts from a few known addresses when you open it |
 
 The window isn't signed, so Windows may call the publisher unknown, and a PC with Smart App Control on won't start it.
@@ -70,4 +71,4 @@ How it looks and behaves, and why, is in [app/DESIGN.md](app/DESIGN.md). The gen
 
 ## Licence
 
-[MIT](LICENSE). Every release has the licences of what's in it. Marigold is a student project; it isn't made by or connected to Anthropic, who make Claude and Claude Code.
+[MIT](LICENSE). Every release has the licences of what's in it. Marigold is a student project; it isn't made by or connected to Anthropic, who make Claude and Claude Code, or to Google, who make Gemini and Antigravity.

@@ -14,6 +14,9 @@ import { Button, Icon, IconButton, searchFirst } from "./ui";
  *  `onStarted` gets its name, to show it. What was typed stays when starting fails. */
 export function Start({ open, tab, onTab, onClose, onStarted, folder, rows }: { open: boolean; rows: Row[]; folder?: string | null; tab: "new" | "resume"; onTab: (t: "new" | "resume") => void; onClose: () => void; onStarted: (name: string) => void }) {
   const back = useBack(open);
+  // Resuming reads Claude Code's own conversations: with Gemini alone there is nothing to resume.
+  const resumable = useSetup()?.claude !== false;
+  if (!resumable) tab = "new";
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
@@ -22,7 +25,7 @@ export function Start({ open, tab, onTab, onClose, onStarted, folder, rows }: { 
           <Dialog.Title className="sr-only">{tab === "new" ? t.newSession : t.resume}</Dialog.Title>
           <header className="flex items-center gap-2">
             <div role="tablist" aria-label={t.howToStart} className="flex flex-1 gap-5">
-              {(["new", "resume"] as const).map((k) => <button key={k} type="button" role="tab" className="head-tab" aria-selected={tab === k} onClick={() => onTab(k)}>{k === "new" ? t.newSession : t.resumeTab}</button>)}
+              {(resumable ? ["new", "resume"] as const : ["new"] as const).map((k) => <button key={k} type="button" role="tab" className="head-tab" aria-selected={tab === k} onClick={() => onTab(k)}>{k === "new" ? t.newSession : t.resumeTab}</button>)}
             </div>
             <Dialog.Close asChild><IconButton label={t.close} i={Cancel01Icon} /></Dialog.Close>
           </header>
@@ -47,6 +50,8 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
   const [named, setNamed] = useState(false); // typed by you: no longer follows the folder
   const setup = useSetup();
   const [agent, setAgent] = useState<"claude" | "gemini">("claude");
+  // Gemini only (no Claude Code here, or not signed in): Gemini, without a choice to make.
+  useEffect(() => void (setup && !setup.claude && setup.gemini && setAgent("gemini")), [setup]);
   const [latest, setLatest] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -123,7 +128,7 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
           <span className="text-dim">{t.name}</span>
           <input className="min-w-0 flex-1 bg-transparent outline-none" dir="auto" spellCheck={false} value={name} onChange={(e) => (setName(e.target.value), setNamed(true), setError(null))} />
         </label>
-        {setup?.gemini && <div role="radiogroup" aria-label={t.agent} className="either">
+        {setup?.gemini && setup.claude && <div role="radiogroup" aria-label={t.agent} className="either">
           {(["claude", "gemini"] as const).map((a) => <Button key={a} role="radio" aria-checked={agent === a} onClick={() => setAgent(a)}>{t.agents[a]}</Button>)}
         </div>}
       </div>

@@ -29,7 +29,7 @@ USAGE:
   marigold icon [name|none]     inside a session: the picture it goes by in Marigold (no name: list them)
   marigold doing <words>        inside a session: the tiny line under its name, what it is doing
   marigold hook                 (for Claude Code hooks) record live status; silent
-  marigold setup [--remove]  let Claude Code tell Marigold when it needs you (its hooks), or take that out
+  marigold setup [--remove]  let Claude Code and agy (Gemini) tell Marigold when they need you (their hooks), or take that out
   marigold setup --limits    also show how much of the week is used (through Claude Code's status line)
   marigold version           which version this is
   marigold where             what Marigold finds on this machine (JSON)

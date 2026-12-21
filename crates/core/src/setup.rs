@@ -1,6 +1,8 @@
 //! `marigold setup`: Claude Code reports to Marigold through its hooks (`~/.claude/settings.json`, or
-//! `$CLAUDE_CONFIG_DIR`). They are added next to what is there, with a copy of the file first, and
-//! `marigold setup --remove` takes out exactly these. `marigold where` says what is on this machine.
+//! `$CLAUDE_CONFIG_DIR`), and Antigravity's `agy` (Gemini) through one entry of its own in
+//! `~/.gemini/config/hooks.json`. Only an agent that is here (or whose file is) gets them. They are added
+//! next to what is there, with a copy of the file first, and `marigold setup --remove` takes out exactly
+//! these. `marigold where` says what is on this machine.
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -26,6 +28,8 @@ pub struct Here {
     pub signed_in: bool,
     /// Claude Code reports to Marigold.
     pub hooks: bool,
+    /// agy (Gemini) reports to Marigold.
+    pub agy_hooks: bool,
     /// Something to write down what you say (Whisper).
     pub voice: bool,
 }
@@ -41,6 +45,7 @@ pub fn here() -> Here {
         agy: find("agy"),
         signed_in: signed_in(&home),
         hooks: read(&settings_path()).is_ok_and(|s| reports(&s)),
+        agy_hooks: read(&agy_hooks_path()).is_ok_and(|s| agy_reports(&s)),
         voice: crate::paths::find_program("whisper-server").is_some(),
         home,
     }
@@ -57,6 +62,46 @@ pub fn settings_path() -> PathBuf {
         return p.into();
     }
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| crate::paths::home().join(".claude")).join("settings.json")
+}
+
+/// agy's hooks: `~/.gemini/config/hooks.json`.
+pub fn agy_hooks_path() -> PathBuf {
+    if let Some(p) = std::env::var_os("MARIGOLD_AGY_HOOKS") {
+        return p.into();
+    }
+    crate::paths::home().join(".gemini/config/hooks.json")
+}
+
+/// Marigold's one entry in agy's hooks: what is said, never a permission (so no PreToolUse, see `live::from_antigravity`).
+const AGY_ENTRY: &str = "marigold-status";
+
+fn agy_entry(command: &str) -> Value {
+    let hook = json!({ "type": "command", "command": command, "timeout": 5 });
+    json!({
+        "SessionStart": [hook],
+        "PreInvocation": [hook],
+        "PostToolUse": [{ "matcher": "*", "hooks": [hook] }],
+        "Stop": [hook],
+    })
+}
+
+/// agy says enough to show who works and who is done.
+pub fn agy_reports(hooks: &Map<String, Value>) -> bool {
+    hooks.get(AGY_ENTRY).and_then(Value::as_object).is_some_and(|e| ["PreInvocation", "Stop"].iter().all(|k| e.contains_key(*k)))
+}
+
+/// Ours in, by the name of today. false: it was there already.
+pub fn agy_add(hooks: &mut Map<String, Value>, command: &str) -> bool {
+    let entry = agy_entry(command);
+    if hooks.get(AGY_ENTRY) == Some(&entry) {
+        return false;
+    }
+    hooks.insert(AGY_ENTRY.into(), entry);
+    true
+}
+
+pub fn agy_remove(hooks: &mut Map<String, Value>) -> bool {
+    hooks.shift_remove(AGY_ENTRY).is_some()
 }
 
 fn read(path: &Path) -> Result<Map<String, Value>> {
@@ -150,7 +195,7 @@ fn touched(settings: &Map<String, Value>) -> bool {
 }
 
 /// Replace the file in one step, with a copy beside it of how it was without Marigold. Later changes leave that copy alone.
-fn write(path: &Path, before: &Map<String, Value>, settings: Map<String, Value>) -> Result<()> {
+fn write(path: &Path, before: &Map<String, Value>, settings: Map<String, Value>, ours_before: bool) -> Result<()> {
     // A link (dotfiles kept elsewhere) stays a link.
     let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir = path.parent().context("no folder for the settings")?;
@@ -160,13 +205,13 @@ fn write(path: &Path, before: &Map<String, Value>, settings: Map<String, Value>)
     if let Ok(m) = std::fs::metadata(path) {
         std::fs::set_permissions(&tmp, m.permissions())?;
     }
-    // Claude Code writes this file too.
+    // The agent writes this file too.
     if read(path)? != *before {
         std::fs::remove_file(&tmp)?;
         bail!("{} changed at the same moment, so nothing was written; run it again", path.display());
     }
     let copy = path.with_extension("json.before-marigold");
-    if path.exists() && (!copy.exists() || !touched(before)) {
+    if path.exists() && (!copy.exists() || !ours_before) {
         std::fs::copy(path, copy).context("copying the settings first")?;
     }
     std::fs::rename(&tmp, path).context("replacing the settings")
@@ -238,32 +283,75 @@ pub fn run(args: &[String]) -> Result<String> {
     if let Some(a) = args.iter().find(|a| !["--remove", "--limits"].contains(&a.as_str())) {
         bail!("marigold setup doesn't know {a}");
     }
+    let remove = args.iter().any(|a| a == "--remove");
+    let find = |name| crate::paths::find_program_as_you(name).is_some();
+    let (claude, agy) = (settings_path(), agy_hooks_path());
+    // Only for an agent that is here, or whose settings are: a Gemini-only computer gets no Claude settings.
+    let mut said = String::new();
+    if remove || find("claude") || claude.exists() {
+        said += &run_claude(args, remove)?;
+    }
+    if remove || find("agy") || agy.exists() {
+        said += &run_agy(&agy, remove)?;
+    }
+    if said.is_empty() {
+        said = "Neither Claude Code nor Antigravity (agy) is here yet, so nothing was changed. Install one, then run marigold setup again.\n".into();
+    }
+    Ok(said)
+}
+
+fn command(then: &str) -> Result<String> {
+    let exe = std::env::current_exe()?;
+    let exe = exe.to_str().context("the path of this program can't be written down")?;
+    Ok(if exe.contains(' ') { format!("\"{exe}\" {then}") } else { format!("{exe} {then}") })
+}
+
+fn run_agy(path: &Path, out: bool) -> Result<String> {
+    let before = read(path)?;
+    let mut hooks = before.clone();
+    let had = before.contains_key(AGY_ENTRY);
+    if out {
+        if !agy_remove(&mut hooks) {
+            return Ok(String::new());
+        }
+        write(path, &before, hooks, had)?;
+        let copy = path.with_extension("json.before-marigold").exists();
+        return Ok(format!("Taken out of {} (agy).{}\n", path.display(), if copy { " The file from before Marigold: hooks.json.before-marigold" } else { "" }));
+    }
+    if !agy_add(&mut hooks, &command("hook --agy")?) {
+        return Ok("Antigravity (agy) reports to Marigold already.\n".into());
+    }
+    let copy = path.exists();
+    write(path, &before, hooks, had)?;
+    Ok(format!("Antigravity (agy) reports to Marigold now ({}).{}\n", path.display(), if copy { " The file from before Marigold: hooks.json.before-marigold" } else { "" }))
+}
+
+fn run_claude(args: &[String], out: bool) -> Result<String> {
     let path = settings_path();
     let before = read(&path)?;
     let mut settings = before.clone();
-    if args.iter().any(|a| a == "--remove") {
+    let had = touched(&before);
+    if out {
         let line = remove_statusline(&mut settings);
         let n = remove(&mut settings);
         if n == 0 && !line {
-            return Ok(format!("Claude Code wasn't reporting to Marigold ({}).\n", path.display()));
+            return Ok(if path.exists() { format!("Claude Code wasn't reporting to Marigold ({}).\n", path.display()) } else { String::new() });
         }
-        write(&path, &before, settings)?;
+        write(&path, &before, settings, had)?;
         return Ok(format!("Taken out of {} ({n} hooks). The file from before Marigold: settings.json.before-marigold\n", path.display()));
     }
-    let exe = std::env::current_exe()?;
-    let exe = exe.to_str().context("the path of this program can't be written down")?;
-    let command = if exe.contains(' ') { format!("\"{exe}\" hook") } else { format!("{exe} hook") };
+    let command = command("hook")?;
     let n = add(&mut settings, &command)?;
     let line = args.iter().any(|a| a == "--limits") && add_statusline(&mut settings, command.trim_end_matches(" hook"));
     if n == 0 && line {
-        write(&path, &before, settings)?;
+        write(&path, &before, settings, had)?;
         return Ok("The week's use shows in Marigold after the next answer. The file from before Marigold: settings.json.before-marigold\n".into());
     }
     if n == 0 {
         return Ok("Claude Code reports to Marigold already.\n".into());
     }
     let copy = path.exists();
-    write(&path, &before, settings)?;
+    write(&path, &before, settings, had)?;
     Ok(format!("Claude Code reports to Marigold now ({n} hooks in {}).{}\nSessions that run already begin to do so when they are started again.\n", path.display(), if copy { " The file from before Marigold: settings.json.before-marigold" } else { "" }))
 }
 
@@ -338,24 +426,42 @@ mod tests {
         let before = read(&p).unwrap();
         let mut now = before.clone();
         add(&mut now, "marigold hook").unwrap();
-        write(&p, &before, now).unwrap();
+        write(&p, &before, now, false).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(text.find("\"b\"").unwrap() < text.find("\"a\"").unwrap(), "in the order they were: {text}");
         assert_eq!(std::fs::read_to_string(dir.join("settings.json.before-marigold")).unwrap(), "{\"b\":1,\"a\":2}");
-        assert!(write(&p, &before, Map::new()).is_err(), "changed meanwhile");
+        assert!(write(&p, &before, Map::new(), false).is_err(), "changed meanwhile");
         // Taking it out again, or a second change, keeps the first copy.
         let with = read(&p).unwrap();
         let mut out = with.clone();
         assert!(remove(&mut out) > 0);
-        write(&p, &with, out).unwrap();
+        write(&p, &with, out, true).unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("settings.json.before-marigold")).unwrap(), "{\"b\":1,\"a\":2}");
         // From a file without anything of ours it's made anew.
         let clean = read(&p).unwrap();
         let mut again = clean.clone();
         again.insert("c".into(), json!(3));
         add(&mut again, "marigold hook").unwrap();
-        write(&p, &clean, again).unwrap();
+        write(&p, &clean, again, false).unwrap();
         assert!(!std::fs::read_to_string(dir.join("settings.json.before-marigold")).unwrap().contains("hook"));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn agy_gets_one_entry_beside_the_others_and_loses_it_again() {
+        let theirs = json!({ "SessionStart": [{ "type": "command", "command": "notify-send hi" }] });
+        let start = map(json!({ "mine": theirs }));
+        let mut h = start.clone();
+        assert!(!agy_reports(&h));
+        assert!(agy_add(&mut h, "/home/ana/.local/bin/marigold hook --agy"));
+        assert!(agy_reports(&h) && !agy_add(&mut h, "/home/ana/.local/bin/marigold hook --agy"), "a second time adds nothing");
+        assert_eq!(h["mine"], theirs);
+        let e = &h[AGY_ENTRY];
+        assert!(e.get("PreToolUse").is_none(), "never a permission hook");
+        assert_eq!(e["PostToolUse"][0]["hooks"][0]["command"], "/home/ana/.local/bin/marigold hook --agy");
+        assert_eq!(e["Stop"][0]["command"], "/home/ana/.local/bin/marigold hook --agy");
+        assert!(agy_add(&mut h, "/opt/marigold hook --agy"), "a moved program is called by its new name");
+        assert!(agy_remove(&mut h) && !agy_remove(&mut h));
+        assert_eq!(h, start);
     }
 }
