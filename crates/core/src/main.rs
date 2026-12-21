@@ -34,7 +34,7 @@ USAGE:
   marigold where             what Marigold finds on this machine (JSON)
   marigold restore              open again what ran before the computer or the keeper was restarted
   marigold keeper restart       after an update: close every session, start the new keeper, open them again
-  marigold keeper stop          stop the keeper (closes every session!)
+  marigold keeper stop          stop the keeper (closes every session! marigold restore opens them again)
 
 The keeper starts by itself the first time you run marigold.
 ";
@@ -129,10 +129,10 @@ fn run(args: &[String]) -> Result<i32> {
         "keeper" if rest.first().map(String::as_str) == Some("restart") => keeper_restart(rest.iter().any(|a| a == "--yes")),
         "keeper" if rest.first().map(String::as_str) == Some("stop") => {
             match client::connect_existing() {
-                Ok(s) => {
-                    client::request_on(s, &Request::Shutdown)?;
-                    println!("keeper stopped");
-                }
+                Ok(s) => match close(client::request_on(s, &Request::List)?)? {
+                    0 => println!("keeper stopped"),
+                    n => println!("keeper stopped, with {n} sessions. To open them again: marigold restore"),
+                },
                 Err(_) => println!("keeper was not running"),
             }
             Ok(0)
@@ -157,30 +157,10 @@ fn restore() -> Result<i32> {
     Ok(if failed == 0 { 0 } else { 1 })
 }
 
-/// The keeper of today, with the sessions of the one that runs. That one may be older than this list: it is written here too.
-fn keeper_restart(yes: bool) -> Result<i32> {
+/// End the keeper that runs, and write down what it had: it may be older than that list. How many there are to open again.
+fn close(list: marigold_core::proto::Response) -> Result<usize> {
     use marigold_core::again;
-    if marigold_core::before::session().is_some() {
-        bail!("this terminal is inside a session, and that would close too. Open a plain terminal and run it there");
-    }
-    let Ok(old) = client::connect_existing() else {
-        client::connect()?;
-        println!("No keeper ran. One does now.");
-        return restore();
-    };
-    let list = client::request_on(old, &Request::List)?;
     let runs: Vec<_> = list.sessions.into_iter().filter(|s| s.status != Status::Exited).collect();
-    if !runs.is_empty() && !yes {
-        cmd_ls(false)?;
-        print!("\nThese close, and open again in their conversations. One that works stops in the middle of it.\nGo on? [y/N] ");
-        std::io::Write::flush(&mut std::io::stdout())?;
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer)?;
-        if !answer.trim().to_lowercase().starts_with('y') {
-            println!("Nothing was changed.");
-            return Ok(1);
-        }
-    }
     let file = again::path();
     let mut all: Vec<_> = list.left.into_iter().filter(|l| runs.iter().all(|s| s.name != l.name)).collect();
     all.extend(again::note(&runs, &marigold_core::live::read_all(&marigold_core::live::status_dir()), &again::load(&file)));
@@ -201,9 +181,35 @@ fn keeper_restart(yes: bool) -> Result<i32> {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     again::save(&file, &all).context("could not write down what ran")?;
+    Ok(all.len())
+}
+
+/// The keeper of today, with the sessions of the one that runs.
+fn keeper_restart(yes: bool) -> Result<i32> {
+    if marigold_core::before::session().is_some() {
+        bail!("this terminal is inside a session, and that would close too. Open a plain terminal and run it there");
+    }
+    let Ok(old) = client::connect_existing() else {
+        client::connect()?;
+        println!("No keeper ran. One does now.");
+        return restore();
+    };
+    let list = client::request_on(old, &Request::List)?;
+    if !yes && list.sessions.iter().any(|s| s.status != Status::Exited) {
+        cmd_ls(false)?;
+        print!("\nThese close, and open again in their conversations. One that works stops in the middle of it.\nGo on? [y/N] ");
+        std::io::Write::flush(&mut std::io::stdout())?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if !answer.trim().to_lowercase().starts_with('y') {
+            println!("Nothing was changed.");
+            return Ok(1);
+        }
+    }
+    let n = close(list)?;
     client::connect()?;
     println!("The keeper is {} now.", env!("CARGO_PKG_VERSION"));
-    if all.is_empty() { Ok(0) } else { restore() }
+    if n == 0 { Ok(0) } else { restore() }
 }
 
 fn need<'a>(args: &'a [String], i: usize, what: &str) -> Result<&'a str> {

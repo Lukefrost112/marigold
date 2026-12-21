@@ -181,7 +181,7 @@ curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co
 <tr><td><code>marigold kill bridge</code></td><td>Stop it</td></tr>
 <tr><td><code>marigold restore</code></td><td>Open again what ran before the computer was restarted. The window offers it too</td></tr>
 <tr><td><code>marigold keeper restart</code></td><td>After an update: close every session, start the new service, open them again</td></tr>
-<tr><td><code>marigold keeper stop</code></td><td>Stop the service, and with it every session</td></tr>
+<tr><td><code>marigold keeper stop</code></td><td>Stop the service, and with it every session. <code>marigold restore</code> opens them again</td></tr>
 </tbody></table>
 <p><b>Let sessions write to each other:</b> this gives Claude Code the tools to list the others, write to them and read their screen. What arrives is marked as coming from another session, never as from you.</p>
 <div class="cmd"><code>claude mcp add --scope user marigold -- marigold mcp</code><button type="button" class="copy" hidden>Copy</button></div>

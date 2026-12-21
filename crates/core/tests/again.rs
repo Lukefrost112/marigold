@@ -113,4 +113,11 @@ fn sessions_come_back_after_a_power_cut_and_after_a_restart() {
     names.sort();
     assert_eq!(names, ["new", "one"]);
     assert!(r.sessions.iter().any(|s| s.argv.join(" ") == "claude --name one --resume c-one"));
+
+    // Stopped by hand: the next one has them too.
+    let said = h.run(&["keeper", "stop"]);
+    assert!(said.contains("marigold restore"), "{said}");
+    let said = h.run(&["restore"]);
+    assert!(said.contains("opened again"), "{said}");
+    assert!(h.ask(&Request::List).unwrap().sessions.iter().any(|s| s.name == "one"));
 }
