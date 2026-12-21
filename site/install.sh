@@ -88,7 +88,8 @@ install() {
     rm -f "$APP"/marigold.exe.old* 2>/dev/null || true
     aside=$APP/marigold.exe.old; [ -e "$aside" ] && aside=$aside-$(date +%s)
     [ -f "$APP/marigold.exe" ] && mv -f "$APP/marigold.exe" "$aside"
-    rm -f "$aside" 2>/dev/null || true; [ -e "$aside" ] && OPEN=yes   # Windows keeps the file of a window that is open
+    rm -f "$aside" 2>/dev/null || true
+    ls "$APP"/marigold.exe.old* >/dev/null 2>&1 && OPEN=yes   # Windows keeps the file of a window that is open
     cp "$tmp/marigold.exe" "$APP/marigold.exe"
     cp "$tmp/WebView2Loader.dll" "$APP/WebView2Loader.dll" 2>/dev/null || [ -f "$APP/WebView2Loader.dll" ] || stop "could not write to $APP"
     # Which Linux it belongs to: there may be more than one.
