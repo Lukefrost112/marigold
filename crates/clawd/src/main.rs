@@ -1,0 +1,546 @@
+//! `clawd`: command-line front end for marigold-keeper.
+
+use anyhow::{Context, Result, bail};
+use clawd::client;
+use clawd::proto::{self, Request, Status};
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::time::Duration;
+
+const HELP: &str = "\
+marigold - keep Claude Code sessions alive after you close the terminal
+
+USAGE:
+  marigold new <name> [folder] [--resume <id>] [-d] [-- <program> <args>...]
+        start a session (default program: claude --name <name>) and attach to it;
+        -d = start it but do not attach
+  marigold resume [search] [-d] [--all]
+        pick a past Claude conversation (newest first, filtered by the words
+        in <search>) and start `claude --resume <id>` in its folder
+  marigold ls [--json]          list sessions with their status
+  marigold attach <name>        attach this terminal; detach with Ctrl+\\
+  marigold hub                  open one kitty window with a tab per session
+  marigold peek <name>          print the session's screen as plain text
+  marigold send <name> <text>   type a message into a session (queued while it is busy)
+  marigold mcp                  let sessions write to each other: an MCP server for Claude Code
+  marigold kill <name>          stop a session (its program is closed)
+  marigold forget <name>        remove an exited session from the list
+  marigold rename <name> <new>  give a session a new name
+  marigold icon [name|none]     inside a session: the picture it goes by in Marigold (no name: list them)
+  marigold hook                 (for Claude Code hooks) record live status; silent
+  marigold setup [--remove]  let Claude Code tell Marigold when it needs you (its hooks), or take that out
+  marigold setup --limits    also show how much of the week is used (through Claude Code's status line)
+  marigold version           which version this is
+  marigold where             what Marigold finds on this machine (JSON)
+  marigold keeper stop          stop the keeper (kills every session!)
+
+The keeper starts by itself the first time you run marigold.
+";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Hook mode first and alone: silent, fast, always exit 0 (see live.rs).
+    if args.first().map(String::as_str) == Some("hook") {
+        // `marigold hook --agy`: called by Antigravity CLI (see live::from_antigravity).
+        clawd::live::run_hook(args.get(1).map(String::as_str) == Some("--agy"));
+        std::process::exit(0);
+    }
+    // `marigold statusline --agy`: agy's status line (see gemini_usage.rs).
+    if args.first().map(String::as_str) == Some("statusline") && args.get(1).map(String::as_str) != Some("--agy") {
+        clawd::setup::statusline(&args[1..]);
+        std::process::exit(0);
+    }
+    if args.first().map(String::as_str) == Some("statusline") {
+        clawd::gemini_usage::run();
+        std::process::exit(0);
+    }
+    let code = match run(&args) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("marigold: {e:#}");
+            1
+        }
+    };
+    std::process::exit(code);
+}
+
+fn run(args: &[String]) -> Result<i32> {
+    let Some(cmd) = args.first() else {
+        print!("{HELP}");
+        return Ok(0);
+    };
+    let rest = &args[1..];
+    match cmd.as_str() {
+        "new" => cmd_new(rest),
+        "resume" | "r" => cmd_resume(rest),
+        "ls" | "list" => cmd_ls(rest.iter().any(|a| a == "--json")),
+        "attach" | "a" => attach(need(rest, 0, "name")?),
+        "hub" => cmd_hub(),
+        // Hidden: relays for Marigold's Windows window (see bridge.rs).
+        "bridge" => clawd::bridge::run_bridge().map(|_| 0),
+        "pipe" => clawd::bridge::run_pipe().map(|_| 0),
+        "version" | "--version" | "-V" => {
+            println!("marigold {}", env!("CARGO_PKG_VERSION"));
+            Ok(0)
+        }
+        "where" => {
+            println!("{}", serde_json::to_string(&clawd::setup::here())?);
+            Ok(0)
+        }
+        "setup" => {
+            print!("{}", clawd::setup::run(rest)?);
+            Ok(0)
+        }
+        "mcp" => clawd::mcp::run().map(|_| 0),
+        "send" => {
+            // From inside a session it is that session; from a plain terminal, "terminal".
+            let from = std::env::var("CLAWD_SESSION").unwrap_or_else(|_| "terminal".into());
+            let to = need(rest, 0, "name")?;
+            let text = rest[1..].join(" ");
+            let r = client::request(&Request::Send { name: to.into(), from, text })?;
+            println!("{}", r.text.unwrap_or_default());
+            Ok(0)
+        }
+        "icon" => cmd_icon(rest.first().map(String::as_str)),
+        "peek" => {
+            let r = client::request(&Request::Peek { name: need(rest, 0, "name")?.into() })?;
+            print!("{}", r.text.unwrap_or_default());
+            Ok(0)
+        }
+        "kill" => {
+            client::request(&Request::Kill { name: need(rest, 0, "name")?.into() })?;
+            Ok(0)
+        }
+        "rename" => {
+            client::request(&Request::Rename {
+                name: need(rest, 0, "name")?.into(),
+                to: need(rest, 1, "new name")?.into(),
+            })?;
+            Ok(0)
+        }
+        "forget" => {
+            client::request(&Request::Forget { name: need(rest, 0, "name")?.into() })?;
+            Ok(0)
+        }
+        "keeper" if rest.first().map(String::as_str) == Some("stop") => {
+            match client::connect_existing() {
+                Ok(s) => {
+                    client::request_on(s, &Request::Shutdown)?;
+                    println!("keeper stopped");
+                }
+                Err(_) => println!("keeper was not running"),
+            }
+            Ok(0)
+        }
+        "-h" | "--help" | "help" => {
+            print!("{HELP}");
+            Ok(0)
+        }
+        other => bail!("unknown command {other:?} (try marigold --help)"),
+    }
+}
+
+fn need<'a>(args: &'a [String], i: usize, what: &str) -> Result<&'a str> {
+    args.get(i).map(String::as_str).with_context(|| format!("missing <{what}> (try marigold --help)"))
+}
+
+/// `marigold icon NAME`, run inside a session: the picture it goes by in Marigold. `none` takes it away.
+fn cmd_icon(icon: Option<&str>) -> Result<i32> {
+    use clawd::prefs::{Change, ICONS, SessionPrefs};
+    let Some(icon) = icon else {
+        println!("{}", ICONS.join(" "));
+        return Ok(0);
+    };
+    let started_as = std::env::var("CLAWD_SESSION").map_err(|_| anyhow::anyhow!("marigold icon works inside a session (this terminal isn't one)"))?;
+    let pids = clawd::live::ancestors();
+    let mut why = None;
+    SessionPrefs::edit(&SessionPrefs::path(), |p| {
+        let name = p.name_by_pid(&pids).unwrap_or(&started_as).to_string();
+        let icon = (icon != "none").then(|| icon.to_string());
+        p.apply(Change::Icon { name, icon }, &[]).unwrap_or_else(|e| (why = Some(e), false).1)
+    })?;
+    match why {
+        Some(e) => bail!(e),
+        None => Ok(0),
+    }
+}
+
+fn cmd_new(args: &[String]) -> Result<i32> {
+    let mut name = None;
+    let mut folder = None;
+    let mut resume = None;
+    let mut detached = false;
+    let mut argv = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--" => {
+                argv = it.by_ref().cloned().collect();
+            }
+            "--resume" | "-r" => resume = Some(it.next().context("--resume needs a session id")?.clone()),
+            "-d" | "--detached" => detached = true,
+            _ if name.is_none() => name = Some(a.clone()),
+            _ if folder.is_none() => folder = Some(a.clone()),
+            other => bail!("unexpected argument {other:?}"),
+        }
+    }
+    let name = name.context("missing <name>")?;
+    let folder = match folder {
+        Some(f) => PathBuf::from(f),
+        None => std::env::current_dir()?,
+    };
+    let cwd = std::fs::canonicalize(&folder).with_context(|| format!("folder not found: {}", folder.display()))?;
+    let (cols, rows) = term_size().unwrap_or((120, 36));
+    client::request(&Request::Create {
+        name: name.clone(),
+        cwd: cwd.to_string_lossy().into_owned(),
+        argv,
+        resume,
+        cols,
+        rows,
+    })?;
+    if detached || !is_tty() {
+        println!("started {name} in {}", cwd.display());
+        return Ok(0);
+    }
+    attach(&name)
+}
+
+/// `marigold resume [search] [-d] [--all]`: numbered list of past conversations,
+/// read a number, start (or switch to) the session.
+fn cmd_resume(args: &[String]) -> Result<i32> {
+    use clawd::history;
+    let detached = args.iter().any(|a| a == "-d" || a == "--detached");
+    let show_all = args.iter().any(|a| a == "--all");
+    let query: Vec<&str> = args.iter().map(String::as_str).filter(|a| !a.starts_with('-')).collect();
+    let query = query.join(" ");
+    let all = history::scan(&history::projects_dir());
+    let found: Vec<&history::Conversation> = all.iter().filter(|c| c.matches(&query)).collect();
+    if found.is_empty() {
+        println!("No past conversations match {query:?} (looked in {}).", history::projects_dir().display());
+        return Ok(1);
+    }
+    let sessions = match client::connect_existing() {
+        Ok(s) => client::request_on(s, &Request::List)?.sessions,
+        Err(_) => Vec::new(),
+    };
+    let limit = if show_all { found.len() } else { found.len().min(20) };
+    let home = std::env::var("HOME").unwrap_or_default();
+    for (i, c) in found.iter().take(limit).enumerate() {
+        let folder = if !home.is_empty() && c.cwd.starts_with(&home) { format!("~{}", &c.cwd[home.len()..]) } else { c.cwd.clone() };
+        let live = match c.live_in(&sessions) {
+            Some(s) => format!("  [open: {}]", s.name),
+            None => String::new(),
+        };
+        let label: String = c.label().chars().take(70).collect();
+        println!("{:>3}. {label}{live}", i + 1);
+        println!("     {folder} · {}", history::relative_time(history::ago(c.modified)));
+    }
+    if found.len() > limit {
+        println!("     … {} more (add search words, or --all)", found.len() - limit);
+    }
+    if !is_tty() {
+        return Ok(0);
+    }
+    print!("Resume which? [1-{limit}, Enter = cancel] ");
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    let Ok(n) = line.trim().parse::<usize>() else { return Ok(0) };
+    let Some(c) = found.get(n.wrapping_sub(1)).filter(|_| n >= 1 && n <= limit) else {
+        bail!("no conversation number {n}");
+    };
+    if let Some(s) = c.live_in(&sessions) {
+        println!("Already open as {}; attaching.", s.name);
+        return if detached { Ok(0) } else { attach(&s.name) };
+    }
+    if !std::path::Path::new(&c.cwd).is_dir() {
+        bail!("its folder no longer exists: {}", c.cwd);
+    }
+    let taken: Vec<&str> = sessions.iter().map(|s| s.name.as_str()).collect();
+    let name = history::session_name_for(&c.cwd, &taken);
+    let (cols, rows) = term_size().unwrap_or((120, 36));
+    client::request(&Request::Create {
+        name: name.clone(),
+        cwd: c.cwd.clone(),
+        argv: vec![],
+        resume: Some(c.id.clone()),
+        cols,
+        rows,
+    })?;
+    if detached {
+        println!("started {name} in {}", c.cwd);
+        return Ok(0);
+    }
+    attach(&name)
+}
+
+fn cmd_ls(json: bool) -> Result<i32> {
+    let sessions = match client::connect_existing() {
+        Ok(s) => client::request_on(s, &Request::List)?.sessions,
+        Err(_) => Vec::new(),
+    };
+    let mut sessions = sessions;
+    clawd::live::apply_from_disk(&mut sessions);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&sessions)?);
+        return Ok(0);
+    }
+    if sessions.is_empty() {
+        println!("No sessions. Start one with: marigold new <name> <folder>");
+        return Ok(0);
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    println!("{:<18} {:<10} {:<34} NOW", "NAME", "STATUS", "FOLDER");
+    for s in sessions {
+        let mark = match s.status {
+            Status::Working => "●",
+            Status::Waiting => "!",
+            Status::Idle => "○",
+            Status::Exited => "×",
+        };
+        let folder = if !home.is_empty() && s.cwd.starts_with(&home) {
+            format!("~{}", &s.cwd[home.len()..])
+        } else {
+            s.cwd.clone()
+        };
+        let now = clawd::live::now_ms();
+        let mut what = s.activity.clone();
+        if let Some(since) = s.since_ms {
+            let secs = now.saturating_sub(since) / 1000;
+            let t = clawd::live::elapsed(secs);
+            what = match s.status {
+                Status::Working | Status::Waiting => format!("{what} · {t}"),
+                _ => format!("{what} · {t} ago"),
+            };
+        }
+        if !s.note.is_empty() {
+            what = format!("{what} · {}", s.note);
+        }
+        println!("{:<18} {} {:<8} {:<34} {}", s.name, mark, s.status.label(), folder, what);
+    }
+    Ok(0)
+}
+
+/// Write a kitty session file with one tab per running session and open it.
+fn cmd_hub() -> Result<i32> {
+    let sessions: Vec<_> = client::request(&Request::List)?
+        .sessions
+        .into_iter()
+        .filter(|s| s.status != Status::Exited)
+        .collect();
+    if sessions.is_empty() {
+        println!("No running sessions. Start one with: marigold new <name> <folder>");
+        return Ok(1);
+    }
+    let me = std::env::current_exe()?;
+    let file = clawd::paths::runtime_dir().join("hub.kitty-session");
+    std::fs::create_dir_all(file.parent().unwrap())?;
+    std::fs::write(&file, kitty_session(&me.to_string_lossy(), &sessions))?;
+    let kitty = clawd::paths::find_program("kitty").context("kitty not found")?;
+    std::process::Command::new(kitty)
+        .args(["--detach", "--class", "marigold-hub", "--title", "Marigold", "--session"])
+        .arg(&file)
+        .stdin(std::process::Stdio::null())
+        .spawn()
+        .context("could not start kitty")?
+        .wait()?;
+    println!("opened kitty with {} tab(s)", sessions.len());
+    Ok(0)
+}
+
+/// Build the kitty session file (see `kitty --session` in kitty's docs:
+/// `new_tab <title>`, `cd <dir>`, `launch <cmd>`).
+pub fn kitty_session(clawd_bin: &str, sessions: &[proto::SessionInfo]) -> String {
+    let mut out = String::from("# written by `marigold hub`\n");
+    for s in sessions {
+        out.push_str(&format!("new_tab {}\n", s.name));
+        out.push_str(&format!("cd {}\n", s.cwd));
+        out.push_str(&format!("launch --title {} {} attach {}\n", s.name, shell_quote(clawd_bin), s.name));
+    }
+    out
+}
+
+fn shell_quote(s: &str) -> String {
+    if s.chars().all(|c| c.is_ascii_alphanumeric() || "/-_.".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Raw terminal attach
+// ---------------------------------------------------------------------------
+
+fn is_tty() -> bool {
+    unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 }
+}
+
+fn term_size() -> Option<(u16, u16)> {
+    let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
+    if unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut ws) } == 0 && ws.ws_col > 0 {
+        Some((ws.ws_col, ws.ws_row))
+    } else {
+        None
+    }
+}
+
+/// Puts the terminal in raw mode and restores it when dropped.
+struct RawMode(libc::termios);
+
+impl RawMode {
+    fn enable() -> Result<Self> {
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(0, &mut t) != 0 {
+                bail!("stdin is not a terminal");
+            }
+            let saved = t;
+            libc::cfmakeraw(&mut t);
+            libc::tcsetattr(0, libc::TCSANOW, &t);
+            Ok(RawMode(saved))
+        }
+    }
+}
+
+impl Drop for RawMode {
+    fn drop(&mut self) {
+        unsafe {
+            libc::tcsetattr(0, libc::TCSANOW, &self.0);
+        }
+        // Undo modes the program may have turned on: mouse reporting, bracketed
+        // paste, focus events, kitty keyboard protocol, alternate screen, hidden cursor.
+        let reset = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[<10u\x1b[?1049l\x1b[?25h\x1b[0m";
+        let _ = std::io::stdout().write_all(reset);
+        let _ = std::io::stdout().flush();
+    }
+}
+
+/// Ctrl+\ arrives as 0x1c, or as `ESC [ 92 ; 5 u` when the kitty keyboard
+/// protocol is on.
+pub fn find_detach(buf: &[u8]) -> Option<usize> {
+    if let Some(i) = buf.iter().position(|&b| b == 0x1c) {
+        return Some(i);
+    }
+    let pat = b"\x1b[92;5u";
+    buf.windows(pat.len()).position(|w| w == pat)
+}
+
+fn attach(name: &str) -> Result<i32> {
+    if !is_tty() {
+        bail!("attach needs a terminal");
+    }
+    let (cols, rows) = term_size().unwrap_or((120, 36));
+    let mut conn = client::attach(name, cols, rows)?;
+    let mut writer = conn.writer()?;
+    let raw = RawMode::enable()?;
+
+    // Input + resize thread. Polls the terminal size every 250 ms (simpler than a
+    // SIGWINCH handler and good enough for a human dragging a window).
+    let mut input_writer = conn.writer()?;
+    std::thread::spawn(move || {
+        let mut stdin = std::io::stdin();
+        let mut buf = [0u8; 4096];
+        let mut last = (cols, rows);
+        loop {
+            // poll(2) with a timeout so we can also check for resizes.
+            let mut pfd = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+            let ready = unsafe { libc::poll(&mut pfd, 1, 250) };
+            if let Some(size) = term_size()
+                && size != last
+            {
+                last = size;
+                if input_writer.resize(size.0, size.1).is_err() {
+                    break;
+                }
+            }
+            if ready <= 0 {
+                continue;
+            }
+            let n = match stdin.read(&mut buf) {
+                Ok(0) | Err(_) => {
+                    input_writer.detach();
+                    break;
+                }
+                Ok(n) => n,
+            };
+            if let Some(i) = find_detach(&buf[..n]) {
+                if i > 0 {
+                    let _ = input_writer.send_input(&buf[..i]);
+                }
+                input_writer.detach();
+                break;
+            }
+            if input_writer.send_input(&buf[..n]).is_err() {
+                break;
+            }
+        }
+    });
+
+    // Output: frames -> stdout, until EXIT or the connection closes (detach).
+    let mut stdout = std::io::stdout();
+    let mut exit = None;
+    loop {
+        match proto::read_frame(&mut conn.reader) {
+            Ok((proto::OUTPUT, data)) => {
+                stdout.write_all(&data)?;
+                stdout.flush()?;
+            }
+            Ok((proto::EXIT, data)) if data.len() == 4 => {
+                exit = Some(i32::from_be_bytes([data[0], data[1], data[2], data[3]]));
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    writer.detach();
+    drop(raw);
+    match exit {
+        Some(code) => {
+            println!("\r\n[{name} exited with code {code}; `marigold forget {name}` removes it]");
+            // Give the user a moment to read the message when this runs in a hub tab.
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        None => println!("\r\n[detached from {name}; it keeps running. `marigold attach {name}` to come back]"),
+    }
+    Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detach_keys() {
+        assert_eq!(find_detach(b"abc\x1cdef"), Some(3));
+        assert_eq!(find_detach(b"ab\x1b[92;5u"), Some(2));
+        assert_eq!(find_detach(b"plain"), None);
+    }
+
+    #[test]
+    fn kitty_session_file() {
+        let s = proto::SessionInfo {
+            name: "beam".into(),
+            cwd: "/home/a/Projects/beam".into(),
+            argv: vec![],
+            pid: None,
+            status: Status::Idle,
+            activity: String::new(),
+            created: 0,
+            quiet_secs: 0,
+            exit_code: None,
+            attached: 0,
+            note: String::new(),
+            since_ms: None,
+            live: false,
+            tool: None,
+            agents: Vec::new(),
+            workflows: Vec::new(),
+            jobs: Vec::new(),
+        };
+        let out = kitty_session("/usr/bin/marigold", &[s]);
+        assert!(out.contains("new_tab beam\ncd /home/a/Projects/beam\nlaunch --title beam /usr/bin/marigold attach beam\n"));
+    }
+}

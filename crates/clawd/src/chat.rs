@@ -1,0 +1,1279 @@
+//! A session as a chat: its conversation followed from the transcript file, and
+//! the question on its screen as buttons. The session itself is untouched: it is
+//! still Claude Code in its terminal, this only reads.
+
+use crate::transcript::{Item, LineBuf, Text, ToolCall, Transcript};
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+/// Only this much of a long conversation's end is read (some files are over a GB).
+const WINDOW: u64 = 3 * 1024 * 1024;
+/// Pictures fill a file quickly: with fewer than `ENOUGH` messages in the window
+/// it is read again from further back, but never from more than `FURTHEST`.
+const FURTHEST: u64 = 48 * 1024 * 1024;
+const ENOUGH: usize = 40;
+/// At most this much is read in one go, so one poll never stalls.
+const CHUNK: u64 = 4 * 1024 * 1024;
+
+/// One thing in the chat.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ChatItem {
+    /// A message to Claude; `from` = the agent that sent it through the hub.
+    You { text: String, cut: bool, from: Option<String> },
+    Reply(Text),
+    Tool(ToolCall),
+    Advice(crate::transcript::Advice),
+    /// A quiet line: an interruption, a summary.
+    Note { text: String },
+    /// "/model opus" or "! ls", and what it said (Claude Code writes a "!" down only when it has ended).
+    Command { input: String, output: Option<String>, cut: bool },
+}
+
+/// What a command said: `<bash-stdout>`, `<bash-stderr>` and `<local-command-stdout>`, without the terminal's colours.
+/// Which of the two a line came in says nothing: a failed command has all of it in stderr.
+fn said(s: &str) -> Option<String> {
+    let s = s.trim();
+    if !["<bash-stdout>", "<bash-stderr>", "<local-command-stdout>", "<local-command-stderr>"].iter().any(|t| s.starts_with(t)) {
+        return None;
+    }
+    let parts = ["bash-stdout", "bash-stderr", "local-command-stdout", "local-command-stderr"].iter().filter_map(|tag| {
+        let rest = &s[s.find(&format!("<{tag}>"))? + tag.len() + 2..];
+        // A long one was cut before its end.
+        Some(plain_text(&rest[..rest.find(&format!("</{tag}>")).unwrap_or(rest.len())]))
+    });
+    let text = parts.filter(|p| !p.trim().is_empty()).collect::<Vec<_>>().join("\n");
+    let text = text.trim_matches('\n').trim_end();
+    Some(if matches!(text.trim(), "(Bash completed with no output)" | "(no content)") { String::new() } else { text.to_string() })
+}
+
+/// Without escape sequences (colours, links).
+pub fn plain_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '\x1b' => match it.next() {
+                Some('[') => while it.next().is_some_and(|c| !('@'..='~').contains(&c)) {},
+                Some(']') => while let Some(c) = it.next() {
+                    if c == '\x07' || (c == '\x1b' && it.next_if_eq(&'\\').is_some()) {
+                        break;
+                    }
+                },
+                _ => {}
+            },
+            '\r' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The whole conversation as it is shown: what a command said belongs to the command.
+fn chat_items(items: &[Item]) -> Vec<ChatItem> {
+    let mut out: Vec<ChatItem> = Vec::new();
+    // "/tasks" only opens a list, and is how a message gets to a subagent ([`crate::helpers`]): not part of the talk.
+    let mut list = false;
+    for i in items {
+        if let Item::Prompt(t) | Item::Message(t) = i
+            && let Some(text) = said(&t.text)
+        {
+            if std::mem::take(&mut list) {
+                continue;
+            }
+            if let Some(ChatItem::Command { output, cut, .. }) = out.last_mut()
+                && output.as_ref().is_none_or(String::is_empty)
+            {
+                *output = Some(text);
+                *cut = t.cut;
+            }
+            continue;
+        }
+        let item = chat_item(i);
+        list = matches!(&item, Some(ChatItem::Command { input, .. }) if input == "/tasks");
+        out.extend(item.filter(|_| !list));
+    }
+    out
+}
+
+/// `<tag>inside</tag>` → inside.
+fn between<'a>(s: &'a str, tag: &str) -> Option<&'a str> {
+    let rest = &s[s.find(&format!("<{tag}>"))? + tag.len() + 2..];
+    Some(rest[..rest.find(&format!("</{tag}>"))?].trim())
+}
+
+/// Claude Code also records its own notes to the model as user messages.
+fn user_item(t: &Text) -> Option<ChatItem> {
+    let mut text = t.text.clone();
+    for (open, close) in [("<system-reminder>", "</system-reminder>"), ("<artifact-view-context", "</artifact-view-context>")] {
+        while let Some(i) = text.find(open) {
+            let end = text[i..].find(close).map_or(text.len(), |e| i + e + close.len());
+            text.replace_range(i..end, "");
+        }
+    }
+    // A long paste comes wrapped in a tag with a number in it: only what was pasted is shown.
+    while let Some(i) = text.find("<pasted_content id=")
+        && let Some(e) = text[i..].find('>')
+    {
+        text.replace_range(i..=i + e, "");
+        // The closing tag may carry the number too.
+        if let Some(i) = text.find("</pasted_content")
+            && let Some(e) = text[i..].find('>')
+        {
+            text.replace_range(i..=i + e, "");
+        }
+    }
+    let s = text.trim();
+    let note = |text: String| Some(ChatItem::Note { text });
+    let command = |input: String| Some(ChatItem::Command { input, output: None, cut: false });
+    if let Some(cmd) = between(s, "command-name") {
+        return command(format!("{cmd} {}", between(s, "command-args").unwrap_or("")).trim().to_string());
+    }
+    if let Some(cmd) = between(s, "bash-input") {
+        return command(format!("! {cmd}"));
+    }
+    if s.is_empty() || s.starts_with("<bash-stdout") || s.starts_with("<bash-stderr") || s.starts_with("<local-command") || s.starts_with("Base directory for this skill:") || s.starts_with("Caveat: ") {
+        return None;
+    }
+    if s.starts_with("<task-notification>") || s.starts_with("[SYSTEM NOTIFICATION") {
+        return note(between(s, "summary").unwrap_or("A background task finished").to_string());
+    }
+    if s.starts_with("This session is being continued from a previous conversation") {
+        return note("Earlier conversation summarised".into());
+    }
+    if let Some((head, body)) = s.strip_prefix("[Marigold hub: message ").or_else(|| s.strip_prefix("[Omni hub: message ")).and_then(|r| r.split_once('\n')) {
+        // The sender's name is the first quoted word (none: sent from a terminal).
+        let who = head.split('"').nth(1).unwrap_or("a terminal").to_string();
+        return Some(ChatItem::You { text: body.trim().to_string(), cut: t.cut, from: Some(who) });
+    }
+    Some(ChatItem::You { text: s.to_string(), cut: t.cut, from: None })
+}
+
+pub fn chat_item(i: &Item) -> Option<ChatItem> {
+    match i {
+        Item::Prompt(t) | Item::Message(t) => user_item(t),
+        Item::Reply(t) => Some(ChatItem::Reply(t.clone())),
+        Item::Tool(c) => Some(ChatItem::Tool(c.clone())),
+        Item::Note(t) => Some(ChatItem::Note { text: t.text.clone() }),
+        Item::Advice(a) => Some(ChatItem::Advice(a.clone())),
+    }
+}
+
+/// What changed: the items from index `from` on replace everything after it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Update {
+    pub from: usize,
+    pub items: Vec<ChatItem>,
+    /// The file is longer than what is shown.
+    pub earlier: bool,
+    /// Sent while Claude works, and not read by it yet; the first goes first.
+    pub queue: Vec<String>,
+    /// Waiting too, but its words are nowhere before Claude reads it: sent by another agent, or by remote control and
+    /// not on the screen ([`queued_on_screen`]).
+    pub wordless: usize,
+    /// Who answered last ("claude-opus-5-5").
+    pub model: Option<String>,
+}
+
+/// What waits in Claude Code's queue, followed from its `queue-operation` records. A file can start in the middle, and
+/// a program that crashed leaves entries behind, so a record that doesn't fit is no error.
+#[derive(Default)]
+struct Queue {
+    waiting: Vec<Waiting>,
+}
+
+struct Waiting {
+    /// What the file says; nothing for what came by remote control.
+    text: Option<String>,
+    at: u64,
+    /// Then what the terminal shows.
+    seen: Option<String>,
+}
+
+/// The messages in the queue as Claude Code's screen shows them, for those the file has no words for:
+/// "❯ the message", the rest of it indented, and "⎿  Queued" under it. Its line breaks are the screen's.
+pub fn queued_on_screen(screen: &str) -> Vec<String> {
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut read = 0; // each line once, also when every message has its own "Queued"
+    for (end, _) in lines.iter().enumerate().filter(|(_, l)| l.trim_start().strip_prefix('⎿').is_some_and(|r| r.trim_start().starts_with("Queued"))) {
+        let block = lines[read..end].rsplit(|l| l.is_empty()).next().unwrap_or_default();
+        read = end + 1;
+        let mut open = false;
+        for l in block {
+            if let Some(first) = l.strip_prefix("❯ ").or_else(|| l.starts_with("! ").then_some(*l)) {
+                out.push(first.trim().to_string());
+                open = true;
+            } else if open && l.starts_with("  ") && !l.trim_start().starts_with('⎿') {
+                let last = out.last_mut().unwrap();
+                last.push(' ');
+                last.push_str(l.trim());
+            } else {
+                open = false;
+            }
+        }
+    }
+    out.retain(|m| !m.is_empty());
+    out
+}
+
+fn same_words(a: &str, b: &str) -> bool {
+    a.split_whitespace().eq(b.split_whitespace())
+}
+
+impl Queue {
+    fn line(&mut self, line: &str) {
+        if !line.contains("\"queue-operation\"") {
+            return;
+        }
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { return };
+        let field = |k: &str| v.get(k).and_then(serde_json::Value::as_str);
+        if field("type") != Some("queue-operation") {
+            return;
+        }
+        let text = field("content");
+        match field("operation") {
+            Some("enqueue") => self.waiting.push(Waiting { text: text.map(str::to_string), at: field("timestamp").and_then(crate::transcript::parse_iso_ms).unwrap_or(0), seen: None }),
+            Some("dequeue") if !self.waiting.is_empty() => drop(self.waiting.remove(0)),
+            // By its text; an entry that came without one is taken out by the text it had after all.
+            Some("remove") => {
+                let find = |is: &dyn Fn(&Waiting) -> bool| self.waiting.iter().position(is);
+                let at = find(&|w| w.text.as_deref() == text && text.is_some())
+                    .or_else(|| find(&|w| w.text.is_none() && w.seen.as_deref().zip(text).is_some_and(|(s, t)| same_words(s, t))))
+                    .or_else(|| find(&|w| w.text.is_none() && w.seen.is_none()))
+                    .or_else(|| find(&|w| w.text.is_none()));
+                at.map(|i| self.waiting.remove(i));
+            }
+            // Taken back into the prompt with the up key.
+            Some("popAll") => self.waiting.clear(),
+            _ => {}
+        }
+    }
+
+    fn wordless(&self, now: u64) -> usize {
+        self.waiting.iter().filter(|w| w.text.is_none() && w.seen.is_none() && w.at + SETTLED_MS <= now).count()
+    }
+
+    /// What the screen shows goes to the entries without words, in order; what another entry already says is not theirs.
+    fn see(&mut self, screen: &str) {
+        let mut found = queued_on_screen(screen);
+        for said in self.waiting.iter().filter_map(|w| w.text.as_deref().or(w.seen.as_deref())) {
+            if let Some(i) = found.iter().position(|f| same_words(f, said)) {
+                found.remove(i);
+            }
+        }
+        for (w, f) in self.waiting.iter_mut().filter(|w| w.text.is_none() && w.seen.is_none()).zip(found) {
+            w.seen = Some(f);
+        }
+    }
+
+    /// What a person sent: not the notes Claude Code queues for itself, nor other agents' messages.
+    fn shown(&self) -> Vec<String> {
+        let said = self.waiting.iter().filter_map(|w| w.text.as_deref().or(w.seen.as_deref())).filter(|t| !["<agent-message", "<cross-session-message"].iter().any(|s| t.starts_with(s)));
+        said.filter_map(|t| match user_item(&Text::new(t))? {
+            ChatItem::You { text, from: None, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+    }
+}
+
+/// A prompt that starts at once also passes through the queue, without words, for some 10 ms.
+const SETTLED_MS: u64 = 1000;
+
+/// Follows one transcript file.
+pub struct Tail {
+    path: PathBuf,
+    offset: u64,
+    earlier: bool,
+    /// Started in the middle of the file: the first line is half a line.
+    drop_first: bool,
+    lines: LineBuf,
+    transcript: Transcript,
+    sent: Vec<ChatItem>,
+    first: bool,
+    /// How many updates it has given: with this, a reader knows whether it has them all.
+    given: u64,
+    /// Only the end was read ([`Tail::quick`]), and there is too little in it.
+    short: bool,
+    /// A subagent's own transcript: every line is a sidechain one, and they are its words.
+    side: bool,
+    queue: Queue,
+    sent_queue: (Vec<String>, usize),
+}
+
+impl Tail {
+    /// From far enough back to be worth reading; the next [`Tail::poll`] gives all of it.
+    pub fn recent(path: PathBuf) -> Self {
+        Tail::recent_with(path, false)
+    }
+
+    /// A subagent's transcript (`subagents/agent-<id>.jsonl`), whose lines are all marked as a sidechain.
+    pub fn agent(path: PathBuf) -> Self {
+        Tail::recent_with(path, true)
+    }
+
+    /// Only its last part, so it is there at once. When that is too little ([`Tail::is_short`]), `recent` is to follow.
+    pub fn quick(path: PathBuf) -> Self {
+        let mut tail = Tail::new(path, WINDOW);
+        tail.catch_up();
+        tail.short = tail.earlier && tail.said() < ENOUGH;
+        tail
+    }
+
+    pub fn is_short(&self) -> bool {
+        self.short
+    }
+
+    fn recent_with(path: PathBuf, side: bool) -> Self {
+        let mut window = WINDOW;
+        loop {
+            let mut tail = Tail::new(path.clone(), window);
+            tail.side = side;
+            tail.catch_up();
+            if !tail.earlier || window >= FURTHEST || tail.said() >= ENOUGH {
+                return tail;
+            }
+            window *= 4;
+        }
+    }
+
+    /// How much was said in it.
+    fn said(&self) -> usize {
+        chat_items(&self.transcript.items).iter().filter(|i| matches!(i, ChatItem::You { .. } | ChatItem::Reply(_))).count()
+    }
+
+    /// Reads all that was written since the last look, also when that is a lot.
+    pub fn catch_up(&mut self) {
+        while self.take_in().is_some() {}
+    }
+
+    /// Somebody who has seen nothing yet: the next [`Tail::poll`] gives all of it.
+    pub fn again(&mut self) {
+        self.sent.clear();
+        self.first = true;
+    }
+
+    /// Somebody who has everything up to here: the next [`Tail::poll`] answers in any case, with what is new.
+    pub fn resume(&mut self) {
+        self.first = true;
+    }
+
+    pub fn given(&self) -> u64 {
+        self.given
+    }
+
+    fn new(path: PathBuf, window: u64) -> Self {
+        let len = std::fs::metadata(&path).map_or(0, |m| m.len());
+        let offset = len.saturating_sub(window);
+        Tail { path, offset, earlier: offset > 0, drop_first: offset > 0, lines: LineBuf::default(), transcript: Transcript::default(), sent: Vec::new(), first: true, given: 0, short: false, side: false, queue: Queue::default(), sent_queue: Default::default() }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Whatever was queued before `ms` waits no more: that program has ended, or its turn has.
+    pub fn forget_queued_before(&mut self, ms: u64) {
+        self.queue.waiting.retain(|w| w.at >= ms);
+    }
+
+    /// Something waits that the file has no words for: [`Tail::see`] may find them.
+    pub fn wants_screen(&self) -> bool {
+        self.queue.wordless(crate::live::now_ms()) > 0
+    }
+
+    pub fn see(&mut self, screen: &str) {
+        self.queue.see(screen);
+    }
+
+    /// New lines since the last call; `None` when nothing shown has changed.
+    /// The first call always answers, so an empty chat is drawn as one.
+    pub fn poll(&mut self) -> Option<Update> {
+        let mut changed = self.take_in() == Some(true);
+        changed |= std::mem::take(&mut self.first);
+        let queue = (self.queue.shown(), self.queue.wordless(crate::live::now_ms()));
+        changed |= queue != self.sent_queue;
+        if !changed {
+            return None;
+        }
+        self.sent_queue = queue.clone();
+        let now: Vec<ChatItem> = chat_items(&self.transcript.items);
+        let from = now.iter().zip(&self.sent).take_while(|(a, b)| a == b).count();
+        let items = now[from..].to_vec();
+        self.sent = now;
+        self.given += 1;
+        Some(Update { from, items, earlier: self.earlier, queue: queue.0, wordless: queue.1, model: self.transcript.model.clone() })
+    }
+
+    /// The next part of the file: whether it changed what is shown; `None` when there is nothing new in it.
+    fn take_in(&mut self) -> Option<bool> {
+        let len = std::fs::metadata(&self.path).map_or(0, |m| m.len());
+        if len < self.offset {
+            // Written anew: start over.
+            let given = self.given;
+            *self = Tail::recent_with(self.path.clone(), self.side);
+            self.given = given;
+            return Some(true);
+        }
+        if len == self.offset {
+            return None;
+        }
+        let bytes = self.read().ok().filter(|b| !b.is_empty())?;
+        self.offset += bytes.len() as u64;
+        let mut changed = false;
+        for line in self.lines.push(&bytes) {
+            // A subagent's records belong to its own panel (unless this is that panel).
+            if std::mem::take(&mut self.drop_first) || (!self.side && line.contains("\"isSidechain\":true")) {
+                continue;
+            }
+            self.queue.line(&line);
+            changed |= self.transcript.push_line(&line);
+        }
+        Some(changed)
+    }
+
+    fn read(&self) -> std::io::Result<Vec<u8>> {
+        let mut f = std::fs::File::open(&self.path)?;
+        f.seek(SeekFrom::Start(self.offset))?;
+        let mut out = Vec::new();
+        f.take(CHUNK).read_to_end(&mut out)?;
+        Ok(out)
+    }
+}
+
+/// A choice in a question on the session's screen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Choice {
+    /// The key that picks it ("1"); empty in a menu without numbers.
+    pub key: String,
+    pub label: String,
+    pub detail: String,
+}
+
+/// The question on the screen (a permission prompt, Claude's own question).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Question {
+    pub text: String,
+    pub choices: Vec<Choice>,
+    /// The choice the "❯" is on: Enter would pick it.
+    pub pointer: usize,
+    /// Exactly as on the screen: an answer goes with it, and the keeper refuses
+    /// the answer once this is no longer there ([`crate::proto::Request::Input`]).
+    pub anchor: String,
+}
+
+/// Is this line only a border or a rule?
+fn rule(line: &str) -> bool {
+    let t = line.trim();
+    !t.is_empty() && t.chars().all(|c| matches!(c, '\u{2500}'..='\u{257f}' | ' ' | '-' | '▔' | '▁'))
+}
+
+fn plain(line: &str) -> &str {
+    line.trim().trim_matches(['│', '┃']).trim()
+}
+
+/// "❯ 2. No, keep it" → (2, "No, keep it").
+fn numbered(line: &str) -> Option<(u32, &str)> {
+    let (n, rest) = plain(line).trim_start_matches(['❯', '>']).trim_start().split_once('.')?;
+    let n: u32 = n.parse().ok().filter(|n| (1..=9).contains(n))?;
+    let rest = rest.strip_prefix(' ')?.trim();
+    (!rest.is_empty()).then_some((n, rest))
+}
+
+/// The menu on `screen`: one of its lines carries the "❯" pointer (a plain list
+/// in a reply is not a question). Only meaningful while the session waits: the
+/// empty prompt line has a "❯" too.
+pub fn question(screen: &str) -> Option<Question> {
+    numbered_menu(screen).or_else(|| plain_menu(screen))
+}
+
+/// The question above line `first` (from the last rule on), and the whole as it
+/// is on the screen up to line `last`.
+fn above(lines: &[&str], first: usize, last: usize) -> (String, String) {
+    let from = first.saturating_sub(24);
+    let top = (from..first).rev().find(|&i| rule(lines[i])).map_or(from, |i| i + 1);
+    let text = lines[top..first].iter().map(|l| plain(l)).collect::<Vec<_>>().join("\n").trim().to_string();
+    (text, lines[top..=last].join("\n"))
+}
+
+/// Choices beside each other, as an MCP server's question has them:
+/// `  Accept  ❯ Decline`. Their labels and the one the pointer is on.
+fn in_a_row(line: &str) -> Option<(Vec<String>, usize)> {
+    let cells: Vec<&str> = plain(line).split("  ").map(str::trim).filter(|c| !c.is_empty()).collect();
+    let on = cells.iter().position(|c| c.starts_with("❯ "))?;
+    let one = cells.iter().filter(|c| c.contains('❯')).count() == 1;
+    (one && (2..=4).contains(&cells.len())).then(|| (cells.iter().map(|c| c.trim_start_matches('❯').trim().to_string()).collect(), on))
+}
+
+/// A menu without numbers ("Trust this folder?"): the "❯" line and the lines
+/// around it whose text starts in the same column, or all on one line.
+fn plain_menu(screen: &str) -> Option<Question> {
+    let lines: Vec<&str> = screen.lines().collect();
+    // Column and text of a line, without a box around it.
+    let cell = |l: &str| {
+        let l: String = l.chars().map(|c| if matches!(c, '│' | '┃') { ' ' } else { c }).collect();
+        l.chars().position(|c| c != ' ').map(|at| (at, l.trim().to_string()))
+    };
+    let on = lines.iter().rposition(|l| plain(l).strip_prefix("❯ ").is_some_and(|r| !r.trim().is_empty()) || in_a_row(l).is_some())?;
+    // Words with wide gaps in a prompt look like a row too; a menu says how to leave it.
+    let hint = lines[on + 1..].iter().take(4).any(|l| l.contains("esc to"));
+    let column = cell(lines[on])?.0 + 2;
+    let same = |i: &usize| !rule(lines[*i]) && cell(lines[*i]).is_some_and(|(at, _)| at == column);
+    let first = (0..on).rev().take_while(same).last().unwrap_or(on);
+    let last = (on + 1..lines.len()).take_while(same).last().unwrap_or(on);
+    let choices: Vec<Choice> = (first..=last)
+        .map(|i| Choice { key: String::new(), label: plain(lines[i]).trim_start_matches('❯').trim().to_string(), detail: String::new() })
+        .collect();
+    let (text, anchor) = above(&lines, first, last);
+    if text.is_empty() {
+        return None;
+    }
+    if choices.len() > 1 && plain(lines[on]).starts_with('❯') {
+        return Some(Question { text, choices, pointer: on - first, anchor });
+    }
+    let (labels, pointer) = in_a_row(lines[on]).filter(|_| hint)?;
+    let (text, anchor) = above(&lines, on, on);
+    let choices = labels.into_iter().map(|label| Choice { key: String::new(), label, detail: String::new() }).collect();
+    (!text.is_empty()).then_some(Question { text, choices, pointer, anchor })
+}
+
+/// A menu that Claude Code opened over its prompt (/model, /config, /usage): the session counts as idle, and keys go to
+/// the menu. A message typed now would choose something in it: that switched off a setting once (21 Dec 2026).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Menu {
+    /// As on the screen, without the part all lines are indented by, and without `hint`.
+    pub text: String,
+    /// Its last line: the keys it takes. As on the screen, so a key can go with it.
+    pub hint: String,
+    /// Choices with numbers. Their keys are left out: here a number may only move the pointer.
+    pub question: Option<Question>,
+}
+
+/// The place where a message is typed: a "❯" between two rules, near the end of the screen.
+pub(crate) fn prompt_box(lines: &[&str]) -> Option<usize> {
+    let line = |l: &str| l.trim_start().starts_with("────");
+    let bottom = lines.iter().rposition(|l| line(l))?;
+    let top = lines[..bottom].iter().rposition(|l| line(l))?;
+    lines[top + 1..bottom].iter().any(|l| l.starts_with(['❯', '!'])).then_some(top)
+}
+
+pub fn menu(screen: &str) -> Option<Menu> {
+    let mut lines: Vec<&str> = screen.lines().collect();
+    while lines.last().is_some_and(|l| l.trim().is_empty()) {
+        lines.pop();
+    }
+    let hinted = |l: &str| l.contains("esc to ") && !l.contains("esc to interrupt");
+    let edge = |l: &str| l.trim_start().starts_with("▔▔▔▔");
+    let prompt = prompt_box(&lines);
+    // Under a tall one the upper edge of the prompt can be left standing (seen with /config).
+    while prompt.is_none() && lines.last().is_some_and(|l| l.trim().is_empty() || l.trim_start().starts_with("────")) {
+        lines.pop();
+    }
+    let end = match prompt {
+        // Some stand above the prompt, which doesn't take the keys then.
+        Some(top) => {
+            let i = lines[..top].iter().rposition(|l| !l.trim().is_empty())?;
+            (hinted(lines[i]) && lines[i].contains("enter to ")).then_some(i)?
+        }
+        None => {
+            let i = lines.len().checked_sub(1)?;
+            // With its pointer: Gemini has "esc to cancel" in its last line while it works.
+            (lines.iter().any(|l| edge(l)) || hinted(lines[i]) && lines.iter().any(|l| l.trim_start().starts_with('❯'))).then_some(i)?
+        }
+    };
+    let start = lines[..end].iter().rposition(|l| edge(l)).or_else(|| lines[..end].iter().rposition(|l| rule(l) && l.trim().chars().count() > 60)).map_or(0, |i| i + 1);
+    let shown = &lines[start..end];
+    let indent = shown.iter().filter(|l| !l.trim().is_empty()).map(|l| l.chars().take_while(|c| *c == ' ').count()).min().unwrap_or(0);
+    let text = shown.iter().map(|l| l.chars().skip(indent).collect::<String>().trim_end().to_string()).collect::<Vec<_>>().join("\n");
+    // "▸ More models" is not part of the choice above it.
+    let numbered_part = shown.iter().position(|l| l.trim_start().starts_with('▸')).map_or(shown, |i| &shown[..i]);
+    let question = numbered_menu(&numbered_part.join("\n")).filter(|_| lines[end].contains("enter to ")).map(|mut q| {
+        for c in &mut q.choices {
+            c.key.clear();
+            // In columns: "Default (recommended)  Opus 5.5 · For complex work".
+            if let Some((label, more)) = c.label.clone().split_once("  ") {
+                c.label = label.to_string();
+                c.detail = format!("{} {}", more.trim(), c.detail).trim().to_string();
+            }
+        }
+        q
+    });
+    Some(Menu { text: text.trim_matches('\n').to_string(), hint: lines[end].trim().to_string(), question })
+}
+
+/// Why nothing may be typed as a message now, in words.
+pub fn in_the_way(name: &str, screen: &str) -> Option<String> {
+    if shell_line(screen).is_some() {
+        return Some(format!("{name} has a shell command standing in its prompt, and a message would be added to it. Send or delete it in the terminal first."));
+    }
+    if let Some(who) = crate::helpers::in_front(screen) {
+        return Some(format!("{name}'s terminal is showing its subagent \"{who}\", and a message would go to that one. Choose main in the list there first."));
+    }
+    menu(screen).map(|m| format!("{name} has a menu open ({}): choose something in it or close it first.", m.text.lines().next().unwrap_or("").trim()))
+}
+
+/// The "!" command standing in the prompt. (Its "! for shell mode" below is not always drawn.)
+fn shell_line(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let first = lines[prompt_box(&lines)? + 1].trim_end();
+    first.starts_with('!').then(|| first.to_string())
+}
+
+/// Esc for Claude at work. A "!" command that was stopped goes back into the prompt, where the next message would be
+/// added to it and run: it is taken out again.
+pub fn stop(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, Option<&str>) -> Result<()>) -> Result<()> {
+    let own = shell_line(&screen()?).is_some();
+    keys("\x1b", None)?;
+    if own {
+        return Ok(()); // somebody was typing it: theirs
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(800);
+    while shell_line(&screen()?).is_none() {
+        if std::time::Instant::now() > deadline {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    // Ctrl+U empties a line, Backspace joins it to the one before, and leaves the shell mode at the start.
+    for _ in 0..40 {
+        for key in ["\x15", "\x7f"] {
+            let Some(line) = shell_line(&screen()?) else { return Ok(()) };
+            keys(key, Some(&line))?;
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+    }
+    Ok(())
+}
+
+/// Esc until the prompt is back: in some menus the first one only goes back a step.
+pub fn close_menu(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
+    for _ in 0..6 {
+        let Some(now) = menu(&screen()?) else { return Ok(()) };
+        keys("\x1b", &now.hint)?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1200);
+        while menu(&screen()?).as_ref() == Some(&now) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+    }
+    if menu(&screen()?).is_some() { bail!("the menu doesn't close: close it in the terminal") } else { Ok(()) }
+}
+
+/// What a running session shows. The keeper keeps the last screen of a program
+/// that has exited, menu and all: that one is empty here.
+pub fn live_screen(name: &str) -> Result<String> {
+    use crate::proto::Request;
+    let text = crate::client::request(&Request::Peek { name: name.into() })?.text.unwrap_or_default();
+    let running = crate::client::request(&Request::List)?.sessions.iter().any(|s| s.name == name && s.exit_code.is_none());
+    Ok(if running { text } else { String::new() })
+}
+
+/// Pick choice `index` of the question a person saw. `screen` reads the session's
+/// screen; `keys` types, only while the given text is still on it. A numbered
+/// menu takes its number. Without numbers the pointer is moved one line at a
+/// time and read back, and Enter is pressed only once it is on that choice.
+/// A menu ignores keys in its first moments (seen in 2.1.353): then this is an
+/// error, never a second press, which could land on the next question.
+pub fn answer(seen: &Question, index: usize, screen: impl FnMut() -> Result<String>, keys: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
+    answer_in(question, seen, index, "\r", screen, keys)
+}
+
+/// The same for a [`Menu`]'s choices. `once`: with "s", where the menu has "s to use this session only".
+pub fn choose(seen: &Question, index: usize, once: bool, mut screen: impl FnMut() -> Result<String>, keys: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
+    if once && !menu(&screen()?).is_some_and(|m| m.hint.contains("s to use this session only")) {
+        bail!("this menu has no choice for one session");
+    }
+    answer_in(|s| menu(s)?.question, seen, index, if once { "s" } else { "\r" }, screen, keys)
+}
+
+fn answer_in(read: impl Fn(&str) -> Option<Question>, seen: &Question, index: usize, take: &str, mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
+    let Some(choice) = seen.choices.get(index) else { bail!("no such choice") };
+    if !choice.key.is_empty() {
+        if choice.key.len() != 1 || !choice.key.as_bytes()[0].is_ascii_digit() || seen.anchor.trim().is_empty() {
+            bail!("not an answer");
+        }
+        keys(&choice.key, &seen.anchor)?;
+        return taken(&seen.anchor, screen);
+    }
+    let mut moved = None;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match read(&screen()?) {
+            Some(now) if now.text == seen.text && now.choices == seen.choices => {
+                if now.pointer == index {
+                    keys(take, &now.anchor)?;
+                    return taken(&now.anchor, screen);
+                }
+                // One step, then wait until the screen shows it.
+                if moved != Some(now.pointer) {
+                    // Beside each other, "left" goes back (seen in 2.1.353); in a list, "up".
+                    let row = now.anchor.lines().last().is_some_and(|l| in_a_row(l).is_some_and(|(c, _)| c.iter().eq(now.choices.iter().map(|c| &c.label))));
+                    keys(if now.pointer < index { "\x1b[B" } else if row { "\x1b[D" } else { "\x1b[A" }, &now.anchor)?;
+                    moved = Some(now.pointer);
+                }
+            }
+            _ => bail!("the question on the screen has changed"),
+        }
+        if std::time::Instant::now() > deadline {
+            bail!("the menu does not move: answer it in the terminal");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+}
+
+/// Wait until the menu reacted to its answer: it is no longer there as it was.
+fn taken(anchor: &str, mut screen: impl FnMut() -> Result<String>) -> Result<()> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    while screen()?.contains(anchor) {
+        if std::time::Instant::now() > deadline {
+            bail!("Claude did not take the answer yet: try again");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    Ok(())
+}
+
+/// The last menu whose choices are numbered from 1.
+fn numbered_menu(screen: &str) -> Option<Question> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let first = lines.iter().rposition(|l| numbered(l).is_some_and(|(n, _)| n == 1))?;
+    let mut choices: Vec<Choice> = Vec::new();
+    let mut last = first;
+    let mut pointer = None;
+    for (i, l) in lines.iter().enumerate().skip(first) {
+        if rule(l) {
+            break;
+        }
+        match numbered(l) {
+            Some((n, label)) if n as usize == choices.len() + 1 => {
+                choices.push(Choice { key: n.to_string(), label: label.to_string(), detail: String::new() });
+                if plain(l).starts_with('❯') {
+                    pointer = Some(choices.len() - 1);
+                }
+                last = i;
+            }
+            _ if plain(l).is_empty() => {
+                // A blank line ends the menu unless the next number follows.
+                let next = lines[i..].iter().find(|l| !plain(l).is_empty()).and_then(|l| numbered(l));
+                if next.is_none_or(|(n, _)| n as usize != choices.len() + 1) {
+                    break;
+                }
+            }
+            _ => {
+                let c = choices.last_mut()?;
+                if !c.detail.is_empty() {
+                    c.detail.push(' ');
+                }
+                c.detail.push_str(plain(l));
+                last = i;
+            }
+        }
+    }
+    let pointer = pointer.filter(|_| choices.len() > 1)?;
+    let (text, anchor) = above(&lines, first, last);
+    Some(Question { text, choices, pointer, anchor })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    const PERMISSION: &str = "\
+● I'll remove it.
+
+  1. first step
+  2. second step
+────────────────────────────────
+ Bash command
+
+   rm notes.txt
+   Delete the old notes
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for rm commands in
+      /home/a/notes
+   3. No, and tell Claude what to do differently (esc)
+
+ Esc to cancel";
+
+    #[test]
+    fn the_model_is_the_one_that_answered_last() {
+        let says = |m: &str| serde_json::json!({"type":"assistant","message":{"model":m,"content":[{"type":"text","text":"x"}]}}).to_string();
+        let mut t = Transcript::default();
+        for (m, now) in [("claude-opus-5-5", "claude-opus-5-5"), ("<synthetic>", "claude-opus-5-5"), ("claude-haiku-5-5", "claude-haiku-5-5")] {
+            assert!(t.push_line(&says(m)));
+            assert_eq!(t.model.as_deref(), Some(now));
+        }
+    }
+
+    #[test]
+    fn a_permission_prompt_becomes_buttons() {
+        let q = question(PERMISSION).unwrap();
+        assert_eq!(q.text, "Bash command\n\nrm notes.txt\nDelete the old notes\n\nDo you want to proceed?");
+        assert_eq!(q.choices.iter().map(|c| (c.key.as_str(), c.label.as_str())).collect::<Vec<_>>(), [
+            ("1", "Yes"),
+            ("2", "Yes, and don't ask again for rm commands in"),
+            ("3", "No, and tell Claude what to do differently (esc)"),
+        ]);
+        assert_eq!(q.choices[1].detail, "/home/a/notes");
+        assert!(PERMISSION.contains(&q.anchor), "the keeper looks for it on the screen");
+        assert!(q.anchor.contains("rm notes.txt"), "another command is another question");
+    }
+
+    #[test]
+    fn a_boxed_question_reads_the_same_and_a_list_is_no_question() {
+        let q = question("╭─────────────╮\n│ Which one?  │\n│ ❯ 1. Red    │\n│   2. Blue   │\n╰─────────────╯").unwrap();
+        assert_eq!((q.text.as_str(), q.choices.len(), q.choices[1].label.as_str()), ("Which one?", 2, "Blue"));
+        assert_eq!(question("Steps:\n1. Build\n2. Test\n\n❯ "), None);
+        assert_eq!(question(""), None);
+    }
+
+    /// As Claude Code 2.1.353 draws it: no numbers.
+    const TRUST: &str = "\
+────────────────────────────────
+ Trust this folder?
+
+ /home/a/new
+
+ Files here can run code without asking.
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel";
+
+    #[test]
+    fn a_menu_without_numbers_becomes_buttons_too() {
+        let q = question(TRUST).unwrap();
+        assert_eq!(q.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["No, exit", "Yes, I trust this folder"]);
+        assert_eq!((q.pointer, q.text.starts_with("Trust this folder?")), (0, true));
+        assert!(TRUST.contains(&q.anchor) && q.choices.iter().all(|c| c.key.is_empty()));
+        // The prompt with something typed is no menu.
+        assert_eq!(question("● Done.\n\n──────\n❯ fix the plot\n──────\n  ⏵⏵ auto mode on"), None);
+    }
+
+    /// A pretend menu that moves its pointer on arrows and goes on Enter;
+    /// `deaf` is the key it ignores.
+    fn play(index: usize, deaf: &str) -> (Result<()>, Vec<String>) {
+        let at = std::cell::Cell::new(0);
+        let draw = || if at.get() == 9 { "gone".to_string() } else if at.get() == 0 { TRUST.to_string() } else { TRUST.replace("❯ No", "  No").replace("  Yes", "❯ Yes") };
+        let mut typed = Vec::new();
+        let r = answer(&question(TRUST).unwrap(), index, || Ok(draw()), |k, anchor| {
+            assert!(draw().contains(anchor));
+            typed.push(k.to_string());
+            match k {
+                k if k == deaf => {}
+                "\x1b[B" => at.set(1),
+                "\x1b[A" => at.set(0),
+                "\r" => at.set(9),
+                _ => {}
+            }
+            Ok(())
+        });
+        (r, typed)
+    }
+
+    #[test]
+    fn enter_is_pressed_only_on_the_choice_that_was_picked() {
+        assert_eq!(play(0, "").1, ["\r"]);
+        assert_eq!(play(1, "").1, ["\x1b[B", "\r"]);
+        let (r, typed) = play(0, "\r");
+        assert!(r.unwrap_err().to_string().contains("try again"));
+        assert_eq!(typed, ["\r"], "pressed once, never again by itself");
+        let (r, typed) = play(1, "\x1b[B");
+        assert!(r.is_err());
+        assert_eq!(typed, ["\x1b[B"], "never Enter on the wrong choice");
+        let changed = answer(&question(TRUST).unwrap(), 1, || Ok("other".into()), |_, _| panic!("typed"));
+        assert!(changed.is_err());
+        let q = question(PERMISSION).unwrap();
+        let mut typed = Vec::new();
+        answer(&q, 2, || Ok("gone".into()), |k, a| { typed.push((k.to_string(), a.to_string())); Ok(()) }).unwrap();
+        assert_eq!(typed, [("3".to_string(), q.anchor.clone())]);
+    }
+
+    fn user(text: &str) -> String {
+        serde_json::json!({"type":"user","message":{"content":text}}).to_string() + "\n"
+    }
+
+    #[test]
+    fn claude_codes_own_records_are_notes_or_hidden() {
+        let you = |s: &str| user_item(&Text::new(s));
+        assert_eq!(you("hi<system-reminder>x</system-reminder>"), Some(ChatItem::You { text: "hi".into(), cut: false, from: None }));
+        assert_eq!(you("<system-reminder>x</system-reminder>"), None);
+        assert_eq!(you("<command-name>/model</command-name><command-args>opus</command-args>"), Some(ChatItem::Command { input: "/model opus".into(), output: None, cut: false }));
+        assert_eq!(you("<local-command-stdout>ok</local-command-stdout>"), None);
+        // The hub's own wording, so the two cannot drift apart.
+        let from = |s: &str| match you(s) {
+            Some(ChatItem::You { text, from, .. }) => (text, from),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(from(&crate::hub::envelope("research", "Gemini", "Done.")), ("Done.".into(), Some("research".into())));
+    }
+
+    /// `marigold peek <session> > f; CLAWD_SCREEN=f cargo test -p clawd -- --ignored a_real_menu`
+    /// with Claude Code showing a menu, after a Claude Code update.
+    #[test]
+    #[ignore = "needs a real screen"]
+    fn a_real_menu_still_becomes_buttons() {
+        let screen = std::fs::read_to_string(std::env::var("CLAWD_SCREEN").unwrap()).unwrap();
+        let q = question(&screen).expect("no question found");
+        eprintln!("{q:#?}");
+        assert!(screen.contains(&q.anchor));
+    }
+
+    /// `CLAWD_TRANSCRIPT=<file> cargo test -p clawd -- --ignored a_real` after a
+    /// Claude Code update: prints counts only, never what was said.
+    #[test]
+    #[ignore = "needs a real transcript"]
+    fn a_real_conversation_still_parses() {
+        let start = std::time::Instant::now();
+        let u = Tail::recent(std::env::var("CLAWD_TRANSCRIPT").unwrap().into()).poll().unwrap();
+        let n = |f: fn(&ChatItem) -> bool| u.items.iter().filter(|i| f(i)).count();
+        let (you, reply) = (n(|i| matches!(i, ChatItem::You { .. })), n(|i| matches!(i, ChatItem::Reply(_))));
+        let (tool, open) = (n(|i| matches!(i, ChatItem::Tool(_))), n(|i| matches!(i, ChatItem::Tool(c) if c.result.is_none())));
+        let tags = n(|i| matches!(i, ChatItem::You { text, .. } if text.starts_with('<')));
+        eprintln!("you {you}, replies {reply}, tools {tool} ({open} without a result), raw tags {tags}, earlier {}, {:?}", u.earlier, start.elapsed());
+        assert!(reply > 0 && tool > 0);
+    }
+
+    /// As Claude Code 2.1.353 drew it for the marigold-browser server.
+    #[test]
+    fn choices_beside_each_other() {
+        let screen = |row: &str| {
+            format!(
+                "● Earlier answer\n\n❯ Use only the marigold-browser tools. Open it, then\n  instead click the link\n  the tool is refused, stop\n\n● Calling marigold-browser 2 times…\n\n{}\n  MCP server “marigold-browser” requests your input\n  duckduckgo.com: click “Download Browser”?\n\n{row}\n\n  ↑/↓ to navigate · esc to cancel",
+                "─".repeat(60)
+            )
+        };
+        let (no, yes) = (screen("    Accept  ❯ Decline"), screen("  ❯ Accept    Decline"));
+        for (s, on) in [(&no, 1), (&yes, 0)] {
+            let q = question(s).unwrap();
+            assert_eq!(q.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Accept", "Decline"]);
+            assert_eq!((q.pointer, q.text.as_str()), (on, "MCP server “marigold-browser” requests your input\nduckduckgo.com: click “Download Browser”?"));
+        }
+        // Accept: one step left, read back, and only then Enter.
+        let now = std::cell::RefCell::new(no.clone());
+        let typed = std::cell::RefCell::new(Vec::new());
+        answer(&question(&no).unwrap(), 0, || Ok(now.borrow().clone()), |k, _| {
+            typed.borrow_mut().push(k.to_string());
+            *now.borrow_mut() = if k == "\r" { String::new() } else { yes.clone() };
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(*typed.borrow(), ["\x1b[D", "\r"]);
+        // A list whose last line has wide gaps is still a list: up, not left.
+        let list = |on: usize| {
+            let l = |i: usize, t: &str| format!("{} {t}\n", if i == on { " ❯" } else { "  " });
+            format!("What now?\n\n{}{}\n  esc to cancel", l(0, "Keep  leaves it there"), l(1, "Delete  removes it for good"))
+        };
+        assert_eq!(question(&list(1)).unwrap().choices.len(), 2);
+        let now = std::cell::Cell::new(1);
+        typed.borrow_mut().clear();
+        answer(&question(&list(1)).unwrap(), 0, || Ok(if now.get() > 1 { String::new() } else { list(now.get()) }), |k, _| {
+            typed.borrow_mut().push(k.to_string());
+            now.set(if k == "\r" { 2 } else { 0 });
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(*typed.borrow(), ["\x1b[A", "\r"]);
+        // A prompt with wide gaps is no menu.
+        assert_eq!(question(&format!("text above\n{}\n❯ a  b  c\n{}\n  ? for shortcuts", "─".repeat(30), "─".repeat(30))), None);
+    }
+
+    #[test]
+    fn pictures_do_not_push_the_conversation_out() {
+        use serde_json::json;
+        let path = std::env::temp_dir().join(format!("clawd-tail-pictures-{}.jsonl", std::process::id()));
+        let you = |n: usize| json!({"type":"user","message":{"role":"user","content":format!("message {n}")}}).to_string() + "\n";
+        let mut text: String = (0..60).map(you).collect();
+        let picture = json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":[{"type":"image","source":{"data":"A".repeat(5_000_000)}}]}]}});
+        text += &(picture.to_string() + "\n");
+        std::fs::write(&path, &text).unwrap();
+        assert!(Tail::new(path.clone(), WINDOW).poll().unwrap().items.is_empty(), "the old window holds nothing");
+        let mut t = Tail::recent(path.clone());
+        let u = t.poll().unwrap();
+        assert_eq!((u.from, u.items.len(), u.earlier), (0, 60, false));
+        assert_eq!(t.poll(), None, "given once");
+        std::fs::write(&path, text + &you(60)).unwrap();
+        assert_eq!(t.poll().unwrap().from, 60, "and followed from there");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(Tail::recent(path).poll().unwrap().items.len(), 0, "no file yet: an empty chat");
+    }
+
+    #[test]
+    fn the_tail_sends_only_what_changed() {
+        let path = std::env::temp_dir().join(format!("clawd-chat-{}.jsonl", std::process::id()));
+        let mut f = std::fs::File::create(&path).unwrap();
+        let mut t = Tail::new(path.clone(), WINDOW);
+        assert_eq!(t.poll().unwrap().items, [], "an empty chat is drawn too");
+        assert_eq!(t.poll(), None);
+        f.write_all(user("run the tests").as_bytes()).unwrap();
+        let call = serde_json::json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/a/b.rs","old_string":"x","new_string":"y"}}]}});
+        f.write_all(format!("{call}\n").as_bytes()).unwrap();
+        let u = t.poll().unwrap();
+        assert_eq!((u.from, u.items.len(), u.earlier), (0, 2, false));
+        let ChatItem::Tool(c) = &u.items[1] else { panic!("{u:?}") };
+        assert_eq!(c.detail.text, "-x\n+y\n");
+        let side = r#"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"sub"}]}}"#;
+        f.write_all(format!("{side}\n").as_bytes()).unwrap();
+        assert_eq!(t.poll(), None, "a subagent's words are not this chat's");
+        let mut own = Tail::agent(path.clone());
+        let u = own.poll().unwrap();
+        assert!(u.items.iter().any(|i| matches!(i, ChatItem::Reply(r) if r.text == "sub")), "but they are in its own panel: {u:?}");
+        let result = serde_json::json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}});
+        f.write_all(format!("{result}\n").as_bytes()).unwrap();
+        let u = t.poll().unwrap();
+        assert_eq!((u.from, u.items.len()), (1, 1), "the call again, now with its result");
+        // The advisor's answer comes minutes later, behind other lines: the question is sent again with it.
+        let block = |at: &str, b: serde_json::Value| format!("{}\n", serde_json::json!({"type":"assistant","timestamp":at,"message":{"content":[b]}}));
+        f.write_all(block("2026-12-21T10:00:00Z", serde_json::json!({"type":"server_tool_use","id":"s1","name":"advisor","input":{}})).as_bytes()).unwrap();
+        let u = t.poll().unwrap();
+        assert!(u.from == 2 && matches!(&u.items[..], [ChatItem::Advice(a)] if a.until_ms.is_none()), "{u:?}");
+        f.write_all(user("and one more thing").as_bytes()).unwrap();
+        assert_eq!(t.poll().unwrap().from, 3);
+        f.write_all(block("2026-12-21T10:02:00Z", serde_json::json!({"type":"advisor_tool_result","tool_use_id":"s1","content":{"type":"advisor_redacted_result"}})).as_bytes()).unwrap();
+        let u = t.poll().unwrap();
+        assert!(u.from == 2 && matches!(&u.items[0], ChatItem::Advice(a) if a.until_ms.unwrap() - a.since_ms == 120_000), "{u:?}");
+        // A long file: only its end, from a whole line on.
+        let mut t = Tail::new(path.clone(), result.to_string().len() as u64 + call.to_string().len() as u64 + side.len() as u64 + 10);
+        let u = t.poll().unwrap();
+        assert!(u.earlier && u.items.len() == 1, "{u:?}");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_summary_a_paste_and_a_shell_line_are_not_shown_raw() {
+        let t = Transcript::from_text(&[
+            r#"{"type":"user","message":{"content":"first"}}"#,
+            r#"{"type":"user","isCompactSummary":true,"message":{"content":"<artifact-content-authored-by-others/>\nThis session is being continued"}}"#,
+            r#"{"type":"user","message":{"content":"look: <pasted_content id=\"39\">\nline one\n</pasted_content id=\"39\">"}}"#,
+            r#"{"type":"user","message":{"content":"<bash-input>ls</bash-input>"}}"#,
+            r#"{"type":"user","message":{"content":"<bash-stdout>a b</bash-stdout><bash-stderr></bash-stderr>"}}"#,
+        ].join("\n"));
+        let items: Vec<ChatItem> = t.items.iter().filter_map(chat_item).collect();
+        let you = |s: &str| ChatItem::You { text: s.into(), cut: false, from: None };
+        let note = |s: &str| ChatItem::Note { text: s.into() };
+        assert_eq!(items, [you("first"), note("Earlier conversation summarised"), you("look: \nline one"), ChatItem::Command { input: "! ls".into(), output: None, cut: false }]);
+    }
+
+    // As Claude Code 2.1.353 draws them (120 columns).
+    const MODEL: &str = "● Done.
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+  Your pick is the default for new sessions. For other models, use --model.
+
+    1.  Default (recommended)  Opus 5.5 · For complex work and everyday tasks
+    2.  Opus 5.5               For complex work and everyday tasks
+    3.  Fable 5.2              For your toughest challenges
+    4.  Sonnet 5.5             Most efficient for simpler tasks
+  ❯ 5.  Haiku 5.5 ✔            Fastest for quick answers
+    ▸   More models
+
+  ◐ Medium effort (default) ←/→ to adjust
+
+  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel
+";
+    const CONFIG: &str = "❯ /config
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage   Stats
+
+  ⌕ Search settings…
+
+  ❯ Auto-compact                                on
+    Show tips                                   on
+    ↓ 20 more
+
+  ↓ to navigate · ↑ to switch tabs · esc to go back
+";
+    const PROMPT: &str = "● Done.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ Press up to edit queued messages
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 4 agents
+";
+    const WIZARD: &str = "● The ! command ran.
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Teach auto mode about your environment?
+
+  ❯ 1. Yes
+    2. Not now
+
+  enter to confirm · esc to cancel
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on
+";
+
+    #[test]
+    fn a_menu_over_the_prompt_is_seen_and_a_prompt_is_none() {
+        assert_eq!(menu(PROMPT), None, "at work, with 'esc to interrupt'");
+        assert_eq!(menu(&PROMPT.replace("● Done.", "● It ends with\n  enter to save · esc to cancel\n\n  and so on.")), None, "words in a reply");
+        assert_eq!(menu(""), None);
+        let m = menu(MODEL).unwrap();
+        assert!(m.text.starts_with("Select model\nYour pick is the default") && m.text.contains("▸   More models"));
+        assert!(m.hint.ends_with("esc to cancel") && MODEL.contains(&m.hint));
+        let q = m.question.unwrap();
+        assert_eq!((q.choices.len(), q.pointer), (5, 4));
+        assert_eq!((q.choices[0].label.as_str(), q.choices[0].detail.as_str()), ("Default (recommended)", "Opus 5.5 · For complex work and everyday tasks"));
+        assert_eq!(q.choices[4].detail, "Fastest for quick answers");
+        assert!(MODEL.contains(&q.anchor) && q.choices.iter().all(|c| c.key.is_empty()));
+        let m = menu(CONFIG).unwrap();
+        assert!(m.text.starts_with("Settings  Status") && m.question.is_none(), "Enter there switches something");
+        let edge = format!("{CONFIG}{} cmdtest ─\n\n", "─".repeat(110));
+        assert_eq!(menu(&edge), menu(CONFIG), "with the prompt's edge under it");
+        assert_eq!(menu(WIZARD).unwrap().question.unwrap().choices.len(), 2);
+        assert!(menu(TRUST).is_some());
+    }
+
+    /// `for s in …; marigold peek $s > dir/$s; done; MARIGOLD_SCREENS=dir cargo test real_screens -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn real_screens() {
+        for f in std::fs::read_dir(std::env::var("MARIGOLD_SCREENS").unwrap()).unwrap().flatten() {
+            println!("{:?}: {:?}", f.file_name(), menu(&std::fs::read_to_string(f.path()).unwrap()).map(|m| m.text));
+        }
+    }
+
+    #[test]
+    fn a_menu_is_chosen_from_by_its_pointer_and_closed_step_by_step() {
+        let at = std::cell::Cell::new(5);
+        let draw = || if at.get() == 0 { PROMPT.to_string() } else { MODEL.replace("❯ 5.", "  5.").replace(&format!("  {}. ", at.get()), &format!("❯ {}. ", at.get())) };
+        let mut typed = Vec::new();
+        choose(&menu(MODEL).unwrap().question.unwrap(), 3, false, || Ok(draw()), |k, a| {
+            assert!(draw().contains(a));
+            typed.push(k.to_string());
+            at.set(if k == "\r" { 0 } else { at.get() - 1 });
+            Ok(())
+        }).unwrap();
+        assert_eq!(typed, ["\x1b[A", "\r"]);
+        assert!(choose(&menu(WIZARD).unwrap().question.unwrap(), 0, true, || Ok(WIZARD.to_string()), |_, _| panic!("no such key there")).is_err());
+        let step = std::cell::Cell::new(0);
+        let draw = || [CONFIG.to_string(), CONFIG.replace("esc to go back", "esc to close"), PROMPT.to_string()][step.get()].clone();
+        close_menu(|| Ok(draw()), |k, a| {
+            assert!(k == "\x1b" && draw().contains(a));
+            step.set(step.get() + 1);
+            Ok(())
+        }).unwrap();
+        assert_eq!(step.get(), 2, "and not a third time: at the prompt Esc stops Claude");
+    }
+
+    #[test]
+    fn a_stopped_shell_command_is_taken_out_of_the_prompt() {
+        // Its footer says "! for shell mode", or nothing.
+        let shell = PROMPT.replace("❯\u{a0}Press up to edit queued messages", "!  sleep 30\n  and more");
+        assert!(in_the_way("x", &shell).unwrap().contains("shell command") && in_the_way("x", PROMPT).is_none());
+        for (left, own, want) in [(3, false, "\x1b\x15\x7f\x15\x7f"), (0, false, "\x1b"), (3, true, "\x1b")] {
+            let (at, mut typed) = (std::cell::Cell::new(if own { 3i32 } else { 0 }), String::new());
+            stop(|| Ok(if at.get() > 0 { shell.clone() } else { PROMPT.into() }), |k, a| {
+                assert!(a.is_none() || at.get() > 0);
+                at.set(if k == "\x1b" { left } else { at.get() - if k == "\x15" { 0 } else { 2 } });
+                typed.push_str(k);
+                Ok(())
+            }).unwrap();
+            assert_eq!(typed, want);
+        }
+    }
+
+    #[test]
+    fn commands_come_with_what_they_said() {
+        let sys = |sub: &str, c: &str| serde_json::json!({"type": "system", "subtype": sub, "content": c}).to_string();
+        let mut t = Transcript::default();
+        for l in [
+            user("hello"),
+            user("<bash-input> ls</bash-input>"),
+            user("<bash-stdout></bash-stdout><bash-stderr>one\ntwo\n</bash-stderr>"),
+            user("<bash-input>true</bash-input>"),
+            user("<bash-stdout>(Bash completed with no output)</bash-stdout><bash-stderr></bash-stderr>"),
+            sys("local_command", "<command-name>/context</command-name>\n<command-args></command-args>"),
+            sys("local_command", "<local-command-stdout> \u{1b}[1mContext usage\u{1b}[22m\n\u{1b}[38;2;1;2;3m⛁ 9%</local-command-stdout>"),
+            sys("local_command", "<command-name>/remote-control</command-name>"),
+            sys("local_command", "<local-command-stdout></local-command-stdout>"),
+            sys("local_command", "<command-name>/tasks</command-name>\n<command-args></command-args>"),
+            sys("local_command", "<local-command-stdout>Viewing agent</local-command-stdout>"),
+            sys("bridge_status", "/remote-control is active · https://claude.ai/code/x"),
+            sys("informational", "Unknown command: /nope"),
+            sys("informational", "Something else"),
+        ] {
+            t.push_line(&l);
+        }
+        let c = |input: &str, output: &str| ChatItem::Command { input: input.into(), output: Some(output.into()), cut: false };
+        assert_eq!(chat_items(&t.items)[1..], [
+            c("! ls", "one\ntwo"),
+            c("! true", ""),
+            c("/context", " Context usage\n⛁ 9%"),
+            c("/remote-control", "/remote-control is active · https://claude.ai/code/x"),
+            c("/nope", "Unknown command"),
+        ]);
+    }
+
+    #[test]
+    fn the_queue_is_read_from_the_screen() {
+        let two = "● Working\n\n❯ first one\n❯ second one that\n  goes on\n  ⎿  Queued · ctrl+x ctrl+s to send now\n\n✽ Burrowing…\n";
+        assert_eq!(queued_on_screen(two), ["first one", "second one that goes on"]);
+        let each = "❯ first\n  ⎿  Queued\n❯ second\n  ⎿  Queued · ctrl+x ctrl+s to send now\n";
+        assert_eq!(queued_on_screen(each), ["first", "second"]);
+        let mixed = "! echo hi\n❯ /context\n  ⎿  Queued · ctrl+x ctrl+s to send now\n";
+        assert_eq!(queued_on_screen(mixed), ["! echo hi", "/context"]);
+        assert_eq!(queued_on_screen("❯ an old prompt\n  ⎿  Interrupted\n\n❯ \n"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn queued_messages_show_until_claude_takes_them() {
+        let path = std::env::temp_dir().join(format!("clawd-queue-{}.jsonl", std::process::id()));
+        let mut f = std::fs::File::create(&path).unwrap();
+        let q = |op: &str, more: &str| format!(r#"{{"type":"queue-operation","operation":"{op}","timestamp":"2026-12-20T08:00:00.000Z"{more}}}"#);
+        writeln!(f, "{}\n{}", user("go"), q("dequeue", "")).unwrap(); // one from before the file's start: no harm
+        let mut tail = Tail::recent(path.clone());
+        assert_eq!(tail.poll().unwrap().queue, Vec::<String>::new());
+        for line in [q("enqueue", r#","content":"and the tests""#), q("enqueue", r#","content":"<task-notification>\n<summary>x</summary>""#), q("enqueue", ""), q("enqueue", r#","content":"then push""#)] {
+            writeln!(f, "{line}").unwrap();
+        }
+        let u = tail.poll().expect("the queue alone is a change");
+        assert_eq!((u.from, u.items.len(), u.queue, u.wordless), (1, 0, vec!["and the tests".to_string(), "then push".to_string()], 1));
+        // Sent by remote control: the screen has its words.
+        assert!(tail.wants_screen());
+        tail.see("● Done\n\n❯ an old prompt\n\n❯ from my\n  phone          \n  ⎿  Queued · ctrl+x ctrl+s to send now\n\n✽ Burrowing… (6m)\n────\n❯ Press up to edit queued messages\n");
+        assert!(!tail.wants_screen());
+        let u = tail.poll().unwrap();
+        assert_eq!((u.queue, u.wordless), (vec!["and the tests".to_string(), "from my phone".to_string(), "then push".to_string()], 0));
+        writeln!(f, "{}", q("remove", r#","content":"from my phone","reason":"absorbed_mid_turn""#)).unwrap();
+        assert_eq!(tail.poll().unwrap().queue, ["and the tests", "then push"]);
+        // One that starts at once is not worth a word.
+        writeln!(f, r#"{{"type":"queue-operation","operation":"enqueue","timestamp":"2999-12-21T08:00:00.000Z"}}"#).unwrap();
+        assert_eq!(tail.poll(), None);
+        // Taken in between two tool calls: out of the queue, into the conversation.
+        writeln!(f, "{}", q("remove", r#","content":"and the tests","reason":"absorbed_mid_turn""#)).unwrap();
+        writeln!(f, r#"{{"type":"attachment","attachment":{{"type":"queued_command","commandMode":"prompt","origin":{{"kind":"human"}},"prompt":"and the tests"}}}}"#).unwrap();
+        writeln!(f, r#"{{"type":"attachment","attachment":{{"type":"queued_command","commandMode":"prompt","origin":{{"kind":"peer"}},"prompt":"from another agent"}}}}"#).unwrap();
+        writeln!(f, r#"{{"type":"attachment","attachment":{{"type":"queued_command","commandMode":"prompt","origin":{{"kind":"human"}},"prompt":[{{"type":"text","text":"with a picture"}},{{"type":"image"}}]}}}}"#).unwrap();
+        let u = tail.poll().unwrap();
+        let said: Vec<_> = u.items.iter().map(|i| match i { ChatItem::You { text, .. } => text.as_str(), _ => "?" }).collect();
+        assert_eq!((said, u.queue), (vec!["and the tests", "with a picture"], vec!["then push".to_string()]));
+        assert_eq!(tail.poll(), None);
+        // Left behind by a program that ended.
+        tail.forget_queued_before(u64::MAX);
+        assert_eq!(tail.poll().unwrap().queue, Vec::<String>::new());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// How long the real conversations take to open: `CHATS=a.jsonl:b.jsonl cargo test --release -p clawd --lib real_chats -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_chats_open_fast() {
+        for path in std::env::var("CHATS").unwrap().split(':') {
+            let at = std::time::Instant::now();
+            let mut t = Tail::recent(path.into());
+            let first = at.elapsed();
+            let u = t.poll().unwrap();
+            println!("{:?}, all {:?}, {} things, {} KB sent, earlier {}, file {} MB", first, at.elapsed(), u.items.len(), serde_json::to_string(&u).unwrap().len() / 1024, u.earlier, std::fs::metadata(path).unwrap().len() >> 20);
+        }
+    }
+}

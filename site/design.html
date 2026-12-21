@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marigold: the design rules</title>
+<meta name="description" content="Marigold keeps several Claude Code sessions going at once and shows which one needs you. These are the rules it is designed by, with a window you can try.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#d9ddcb" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#070806" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#colour">Skip to the rules</a>
+<header class="wrap"><a class="brand" href="./"><img src="icon.svg" width="28" height="28" alt="">Marigold</a><nav aria-label="Pages"><a href="guide.html">Guide</a><a href="design.html" aria-current="page">Design</a><a href="https://github.com/Lukefrost112/marigold">Code</a></nav></header>
+<main class="wrap">
+<div class="hero">
+  <h1>One colour. It means “this needs you.”</h1>
+  <p>Marigold is a desktop window for several Claude Code sessions at once. While they work, it stays quiet. When one has a question, that one lights up. Everything else about the design follows from this.</p>
+</div>
+
+<div class="switch">
+  <div class="seg" role="group" aria-label="How the window looks"><button type="button" data-look="good" aria-pressed="true">By the rules</button><button type="button" data-look="bad" aria-pressed="false">Without them</button></div>
+  <span id="why">Answer the question, with a click or with 1, 2, 3.</span>
+</div>
+<div class="app" id="app" role="group" aria-label="A window you can try, with made-up sessions">
+  <div class="pane side"><h3>Sessions</h3><p class="only-bad">Seamlessly manage your AI workflow ✨</p><ul id="rows"></ul></div>
+  <div class="pane chat">
+    <div class="top"><span class="only-bad">AI SESSION</span><h3 id="name"></h3></div>
+    <div class="talk">
+      <div class="stats only-bad"><div><b>3</b>Sessions 🚀</div><div><b>12</b>Tests ✅</div><div><b>98%</b>Productivity 📈</div></div>
+      <p class="you" id="you"></p><p id="text"></p><p class="did" id="said" hidden></p>
+    </div>
+    <div class="dock">
+      <div class="ask" id="ask"><h4 id="title"></h4><pre id="command"></pre><div class="choices" id="choices"></div></div>
+      <div class="say"><span id="hint"></span><i class="go" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></i></div>
+    </div>
+  </div>
+</div>
+<p id="live" role="status" class="unseen"></p>
+
+<section id="colour">
+  <h2>Sixty, thirty, ten</h2>
+  <p class="lead">Most of the screen is one neutral. A second surface holds what belongs together. The accent gets a tenth at most, and only two jobs: “do this” and “this needs you”. If two unrelated things are marigold, one of them loses it. Links, code and decoration never get it.</p>
+  <div class="share"><div class="a"><b>60</b><small>the neutral you stop noticing</small></div><div class="b"><b>30</b><small>what belongs together</small></div><div class="c"><b>10</b></div></div>
+</section>
+
+<section class="two">
+  <div><h2>Three sizes, two weights</h2><p class="lead">A quieter colour or a heavier weight shows rank before a new size does. One family, Figtree; code gets JetBrains Mono, because code needs columns that line up.</p></div>
+  <dl class="spec">
+    <div><dt>22</dt><dd class="big">The one heading on a screen</dd></div>
+    <div><dt>16</dt><dd>Everything you read: messages, names, buttons, answers.</dd></div>
+    <div><dt>13</dt><dd><small>Details: how long ago, which folder, what it’s doing.</small></dd></div>
+    <div><dt>400</dt><dd>The normal weight</dd></div>
+    <div><dt>600</dt><dd><b>What you look for first</b></dd></div>
+  </dl>
+</section>
+
+<section class="two">
+  <div><h2>Dark is designed, not inverted</h2><p class="lead">Shadows disappear on black, so depth comes from lighter surfaces. Each step is big enough to see. Large bright areas are turned down: a waiting row is solid marigold in light, and a dark tint of it here.</p></div>
+  <div class="steps"><p><span>Ground</span></p><div><p><span>Pane</span><span>1.33 to 1 against the ground</span></p><div><p><span>Tile</span><span>1.36 to 1 against the pane</span></p></div></div></div>
+</section>
+
+<section>
+  <h2>How it behaves</h2>
+  <div class="rules">
+    <div><h3>The question comes to where you write</h3><p>Your eyes and hands are already there. The answers are rows of one width with one left edge, each clearly a button, and 1, 2, 3 press them. The command stands alone in its own box, so you can copy it and run it yourself.</p></div>
+    <div><h3>Beside, not on top</h3><p>Files, pages and your own terminal open next to the chat. A pop-up is for a real interruption, and there are almost none.</p></div>
+    <div><h3>The frame steps back</h3><p>Lists, bars and buttons are quieter than the conversation. Space separates things first, then a change of surface, then a hairline. No box inside a box, with one exception: the question.</p></div>
+    <div><h3>Say it once</h3><p>No label that repeats its heading, no number in three places. If a word is faster than an icon, it’s a word.</p></div>
+    <div><h3>What can’t work isn’t drawn</h3><p>A button that looks on and does nothing is worse than no button. An error says what happened and what to do, and never loses what you typed.</p></div>
+    <div><h3>Motion has a reason</h3><p>What moves shows where something came from or went, all with one curve. Things you do all day, like switching sessions, don’t move. If your system asks for less motion, there’s none.</p></div>
+  </div>
+</section>
+
+<section class="two">
+  <div><h2>Arabic, where you need it</h2><p class="lead">The interface is English. What you and Claude write can be Arabic anywhere, and every paragraph stands the way its own first letter reads. Code, paths and commands never turn around.</p></div>
+  <div class="sample"><p dir="auto">الخطأ في الملف <code>solver.rs</code>: النقطة الثابتة كانت محسوبة كنقطة حرة.</p><p dir="auto">It’s fixed, and all 12 tests pass.</p><pre dir="ltr">cargo test --release</pre><p dir="auto"><b>هل أرفع التعديل الآن؟</b></p></div>
+</section>
+
+<section>
+  <h2>What gives a generated app away</h2>
+  <p class="lead">Ask for “a nice app” and you get the average of every app. Purple is only the symptom: nobody decided anything. Switch the window at the top to “Without them” to see most of these at once.</p>
+  <table><thead><tr><th>The habit</th><th>What to do</th></tr></thead><tbody>
+    <tr><td>A purple-to-blue gradient</td><td>Choose colours from the subject, and give each a job</td></tr>
+    <tr><td>Cards inside cards</td><td>Space, then a change of surface, then a hairline</td></tr>
+    <tr><td>A coloured stripe down the side of a row</td><td>Change the row’s surface</td></tr>
+    <tr><td>Initials in a circle</td><td>The name</td></tr>
+    <tr><td>A pill that says “Active” on everything</td><td>A word where it matters, or nothing</td></tr>
+    <tr><td>A row of big numbers nobody asked for</td><td>One number, where it’s used</td></tr>
+    <tr><td>A small label in capitals over the heading</td><td>Delete it</td></tr>
+    <tr><td>Emoji as icons</td><td>One drawn set with one line weight</td></tr>
+    <tr><td>Every button shouts</td><td>One main button per screen</td></tr>
+    <tr><td>“Seamlessly manage your workflow”</td><td>Say what happens</td></tr>
+  </tbody></table>
+</section>
+
+<section>
+  <h2>Six looks, one picked</h2>
+  <p class="lead">Nobody can choose from a description. So the same job and the same made-up data were built six times, each with a different idea of the layout. Then two people pointed at one.</p>
+  <div class="looks">
+    <figure class="picked"><img src="looks/4-soft.webp" width="1120" height="700" loading="lazy" alt="Rounded white panes on an olive ground; the waiting session is marigold"><figcaption><b>Soft, the one that won</b>Rounded panes on a tinted ground, large text, few controls. The message box turns into the question.</figcaption></figure>
+    <figure><img src="looks/1-margin.webp" width="1120" height="700" loading="lazy" alt="Sessions as tabs, the chat as a document with notes in its margin"><figcaption><b>Margin.</b> The chat is a document.</figcaption></figure>
+    <figure><img src="looks/2-columns.webp" width="1120" height="700" loading="lazy" alt="Dark, every session in its own column, the waiting one coral"><figcaption><b>Columns.</b> Every session in view.</figcaption></figure>
+    <figure><img src="looks/3-windows.webp" width="1120" height="700" loading="lazy" alt="A light window in the style of Windows 11"><figcaption><b>Windows.</b> As if it came with the computer.</figcaption></figure>
+    <figure><img src="looks/5-workbench.webp" width="1120" height="700" loading="lazy" alt="Dark and dense, with a tree, code and a terminal"><figcaption><b>Workbench.</b> Everything at once.</figcaption></figure>
+    <figure><img src="looks/6-quiet.webp" width="1120" height="700" loading="lazy" alt="Very dark plum, with changes in a sheet beside the chat"><figcaption><b>Quiet.</b> Almost nothing but the chat.</figcaption></figure>
+  </div>
+</section>
+
+</main>
+<footer class="wrap"><p>All the rules, and why each is there: <a href="https://github.com/Lukefrost112/marigold/blob/main/app/DESIGN.md">DESIGN.md</a>. The general ones are two skills for Claude Code: <a href="https://lukefrost112.github.io/not-vibe-coded/">not-vibe-coded</a> and <a href="https://lukefrost112.github.io/ux-that-works/">ux-that-works</a>. Marigold isn’t made by or connected to Anthropic, who make Claude.</p><p>Type: Figtree, JetBrains Mono and IBM Plex Sans Arabic, all under the <a href="fonts/LICENSES.txt">SIL Open Font License</a>.</p></footer>
+<script src="app.js"></script>
+</body>
+</html>

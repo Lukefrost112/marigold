@@ -1,0 +1,5 @@
+target/
+**/tests/snapshots/**/*.diff.png
+**/tests/snapshots/**/*.new.png
+dist/
+_site/

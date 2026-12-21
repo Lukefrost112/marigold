@@ -1,0 +1,18 @@
+name: Something's wrong
+description: It doesn't do what it should
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "And what you expected. A picture helps; look first that nothing private is in it." }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: How to make it happen again, placeholder: "1. Open a session\n2. …" }
+  - type: input
+    id: version
+    attributes: { label: Version, description: "What `marigold version` prints in Linux" }
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes: { label: Windows and Linux, placeholder: "Windows 11, Debian 13" }
+    validations: { required: true }

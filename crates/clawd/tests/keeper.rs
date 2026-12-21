@@ -1,0 +1,512 @@
+//! End-to-end tests: a real keeper on a private socket, running fake programs
+//! (bash one-liners) instead of claude.
+
+use clawd::client;
+use clawd::proto::{self, Request, Status};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+fn keeper() {
+    static INIT: OnceLock<()> = OnceLock::new();
+    INIT.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("clawd-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("keeper.sock");
+        // SAFETY: set once, before any test talks to the keeper.
+        unsafe { std::env::set_var("CLAWD_SOCKET", &sock) };
+        // Hook status files and the hub log of these tests stay in the temp dir.
+        unsafe { std::env::set_var("CLAWD_STATUS_DIR", dir.join("status")) };
+        unsafe { std::env::set_var("XDG_STATE_HOME", dir.join("state")) };
+        std::thread::spawn(move || clawd::keeper::run(&sock).unwrap());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while client::connect_existing().is_err() {
+            assert!(Instant::now() < deadline, "keeper did not start");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+}
+
+fn create(name: &str, script: &str) {
+    client::request(&Request::Create {
+        name: name.into(),
+        cwd: "/tmp".into(),
+        argv: vec!["bash".into(), "-c".into(), script.into()],
+        resume: None,
+        cols: 80,
+        rows: 24,
+    })
+    .unwrap();
+}
+
+/// Read output frames until `pred` holds for everything read so far.
+fn read_until(conn: &mut client::Attached, pred: impl Fn(&str) -> bool) -> (String, Option<i32>) {
+    let mut seen = String::new();
+    loop {
+        let (kind, data) = proto::read_frame(&mut conn.reader).expect("connection closed early");
+        match kind {
+            proto::OUTPUT => seen.push_str(&String::from_utf8_lossy(&data)),
+            proto::EXIT => return (seen, Some(i32::from_be_bytes(data.try_into().unwrap()))),
+            _ => {}
+        }
+        if pred(&seen) {
+            return (seen, None);
+        }
+    }
+}
+
+fn wait_for(mut cond: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !cond() {
+        assert!(Instant::now() < deadline, "timed out");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+fn info(name: &str) -> Option<proto::SessionInfo> {
+    client::request(&Request::List).unwrap().sessions.into_iter().find(|s| s.name == name)
+}
+
+#[test]
+fn session_survives_detach_and_takes_input() {
+    keeper();
+    create("survivor", "echo hello-from-fake; read x; echo got-$x; read y");
+
+    // First client: see the greeting, then just drop the connection (like closing a terminal).
+    {
+        let mut conn = client::attach("survivor", 80, 24).unwrap();
+        read_until(&mut conn, |s| s.contains("hello-from-fake"));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let s = info("survivor").expect("session should still exist");
+    assert_eq!(s.status, Status::Idle);
+    assert_eq!(s.exit_code, None);
+
+    // Second client: the redraw shows the old output; input reaches the program.
+    let mut conn = client::attach("survivor", 80, 24).unwrap();
+    read_until(&mut conn, |s| s.contains("hello-from-fake"));
+    conn.send_input(b"42\r").unwrap();
+    read_until(&mut conn, |s| s.contains("got-42"));
+    conn.send_input(b"\r").unwrap();
+    let (_, code) = read_until(&mut conn, |_| false);
+    assert_eq!(code, Some(0));
+
+    wait_for(|| info("survivor").map(|s| s.status) == Some(Status::Exited));
+    client::request(&Request::Forget { name: "survivor".into() }).unwrap();
+    assert!(info("survivor").is_none());
+}
+
+#[test]
+fn kill_stops_the_program() {
+    keeper();
+    create("victim", "echo $$ > /tmp/clawd-test-victim.pid; sleep 1000");
+    wait_for(|| std::fs::read_to_string("/tmp/clawd-test-victim.pid").map(|s| !s.trim().is_empty()).unwrap_or(false));
+    let pid: i32 = std::fs::read_to_string("/tmp/clawd-test-victim.pid").unwrap().trim().parse().unwrap();
+    client::request(&Request::Kill { name: "victim".into() }).unwrap();
+    assert!(info("victim").is_none());
+    wait_for(|| unsafe { libc::kill(pid, 0) } != 0);
+    let _ = std::fs::remove_file("/tmp/clawd-test-victim.pid");
+}
+
+#[test]
+fn status_heuristics_from_screen() {
+    keeper();
+    create("busy", "printf '✻ Thinking… (3s · esc to interrupt)\\n'; sleep 1000");
+    wait_for(|| info("busy").map(|s| s.status) == Some(Status::Working));
+    assert_eq!(info("busy").unwrap().activity, "Thinking… (3s)");
+
+    create("asking", "printf 'Do you want to proceed?\\n❯ 1. Yes\\n  2. No\\n'; sleep 1000");
+    wait_for(|| info("asking").map(|s| s.status) == Some(Status::Waiting));
+
+    client::request(&Request::Kill { name: "busy".into() }).unwrap();
+    client::request(&Request::Kill { name: "asking".into() }).unwrap();
+}
+
+#[test]
+fn bad_requests_are_refused() {
+    keeper();
+    create("dup", "sleep 1000");
+    let again = client::request(&Request::Create {
+        name: "dup".into(),
+        cwd: "/tmp".into(),
+        argv: vec!["true".into()],
+        resume: None,
+        cols: 80,
+        rows: 24,
+    });
+    assert!(again.unwrap_err().to_string().contains("already exists"));
+    let bad_dir = client::request(&Request::Create {
+        name: "nodir".into(),
+        cwd: "/definitely/not/here".into(),
+        argv: vec!["true".into()],
+        resume: None,
+        cols: 80,
+        rows: 24,
+    });
+    assert!(bad_dir.unwrap_err().to_string().contains("folder does not exist"));
+    assert!(client::attach("nope", 80, 24).is_err());
+    client::request(&Request::Kill { name: "dup".into() }).unwrap();
+}
+
+#[test]
+fn resize_reaches_the_program() {
+    keeper();
+    create("sizer", "read x; stty size; read y");
+    let mut conn = client::attach("sizer", 80, 24).unwrap();
+    std::thread::sleep(Duration::from_millis(200)); // let the attach nudge finish
+    conn.resize(100, 30).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    conn.send_input(b"\r").unwrap();
+    read_until(&mut conn, |s| s.contains("30 100"));
+    client::request(&Request::Kill { name: "sizer".into() }).unwrap();
+}
+
+#[test]
+fn resize_right_after_attach_survives_the_nudge() {
+    // The GUI attaches with a default size and sends its real size at once; the
+    // keeper's redraw nudge must not put the old attach size back (13 Nov bug).
+    keeper();
+    create("sizer2", "read x; stty size; read y");
+    let mut conn = client::attach("sizer2", 80, 24).unwrap();
+    conn.resize(150, 40).unwrap(); // no wait: races the nudge on purpose
+    std::thread::sleep(Duration::from_millis(300));
+    conn.send_input(b"\r").unwrap();
+    read_until(&mut conn, |s| s.contains("40 150"));
+    client::request(&Request::Kill { name: "sizer2".into() }).unwrap();
+}
+
+#[test]
+fn rename_keeps_the_session_running() {
+    keeper();
+    create("old-name", "read x");
+    client::request(&Request::Rename { name: "old-name".into(), to: "new-name".into() }).unwrap();
+    assert!(client::request(&Request::Status { name: "old-name".into() }).is_err());
+    let st = client::request(&Request::Status { name: "new-name".into() }).unwrap();
+    assert_eq!(st.session.unwrap().name, "new-name");
+    // Bad and taken names are refused.
+    assert!(client::request(&Request::Rename { name: "new-name".into(), to: "has space".into() }).is_err());
+    create("other", "read x");
+    assert!(client::request(&Request::Rename { name: "new-name".into(), to: "other".into() }).is_err());
+    client::request(&Request::Kill { name: "new-name".into() }).unwrap();
+    client::request(&Request::Kill { name: "other".into() }).unwrap();
+}
+
+#[test]
+fn attach_replays_history_and_the_mouse_and_alt_screen_modes() {
+    keeper();
+    // 500 lines: everything but the last screenful is history, replayed as text.
+    create("lines500", "for i in $(seq 1 500); do echo line-$i; done; read x");
+    wait_for(|| client::request(&Request::Peek { name: "lines500".into() }).unwrap().text.unwrap().contains("line-500"));
+    let mut conn = client::attach("lines500", 80, 24).unwrap();
+    let (seen, _) = read_until(&mut conn, |s| s.contains("line-500"));
+    assert!(seen.contains("line-1\r\n"), "old lines come back as scrollback");
+    drop(conn);
+
+    // A full-screen program with SGR mouse reporting (like Claude Code's
+    // fullscreen renderer): the redraw must restore all three modes.
+    create("mousey", r"printf '\e[?1049h\e[?1000h\e[?1006hFULLSCREEN'; read x");
+    wait_for(|| client::request(&Request::Peek { name: "mousey".into() }).unwrap().text.unwrap().contains("FULLSCREEN"));
+    let mut conn = client::attach("mousey", 80, 24).unwrap();
+    let (seen, _) = read_until(&mut conn, |s| s.contains("FULLSCREEN") && s.contains("\x1b[?1006h"));
+    assert!(seen.contains("\x1b[?1049h"), "alternate screen restored");
+    assert!(seen.contains("\x1b[?1000h"), "mouse reporting restored");
+    drop(conn);
+    client::request(&Request::Kill { name: "lines500".into() }).unwrap();
+    client::request(&Request::Kill { name: "mousey".into() }).unwrap();
+}
+
+/// Marigold hub: a message waits while the target isn't confirmed idle by its hooks,
+/// then is typed in (bracketed paste + Enter), and the hub log says so.
+#[test]
+fn hub_message_waits_for_idle_then_is_typed_in() {
+    keeper();
+    create("hub-target", "sleep 60");
+    create("hub-sender", "sleep 60");
+    let send = |text: &str| client::request(&Request::Send { name: "hub-target".into(), from: "hub-sender".into(), text: text.into() });
+    // No hook record yet: a screen guess is not enough, so it queues.
+    assert_eq!(send("hello\x1b[Z there").unwrap().text.as_deref(), Some("queued"));
+    std::thread::sleep(Duration::from_millis(2500));
+    let screen = || client::request(&Request::Peek { name: "hub-target".into() }).unwrap().text.unwrap_or_default();
+    assert!(!screen().contains("Marigold hub"), "not typed while unconfirmed: {}", screen());
+    // The hooks say it stopped (idle): the pump types it within a few seconds.
+    let pid = client::request(&Request::Status { name: "hub-target".into() }).unwrap().session.unwrap().pid.unwrap();
+    let dir = clawd::live::status_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let rec = serde_json::json!({"event": "Stop", "ts": clawd::live::now_ms(), "pids": [pid]});
+    std::fs::write(dir.join("hub-target.json"), rec.to_string()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !screen().contains("message from the Program session \"hub-sender\"") {
+        assert!(Instant::now() < deadline, "never delivered: {}", screen());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(screen().contains("hello[Z there"), "control bytes stripped: {}", screen());
+    // Idle now, so the next one goes straight in; then the limit stops a flood.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(send("two").unwrap().text.as_deref(), Some("delivered"));
+    let mut refused = None;
+    for _ in 0..10 {
+        if let Err(e) = send("again") {
+            refused = Some(format!("{e:#}"));
+            break;
+        }
+    }
+    assert!(refused.unwrap().contains("rate limit"));
+    assert!(send("x").is_err(), "still refused");
+    assert!(client::request(&Request::Send { name: "hub-target".into(), from: "hub-target".into(), text: "me".into() }).is_err(), "not to itself");
+    let log = std::fs::read_to_string(clawd::hub::log_path()).unwrap();
+    assert!(log.contains("hub-sender -> hub-target: queued") && log.contains("delivered (from queue)") && log.contains("refused (rate limit)"), "{log}");
+    client::request(&Request::Kill { name: "hub-target".into() }).ok();
+    client::request(&Request::Kill { name: "hub-sender".into() }).ok();
+}
+
+/// Mark a session idle the way its hooks would (a Stop record with its pid).
+fn mark_idle(name: &str) {
+    let pid = client::request(&Request::Status { name: name.into() }).unwrap().session.unwrap().pid.unwrap();
+    let dir = clawd::live::status_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let rec = serde_json::json!({"event": "Stop", "ts": clawd::live::now_ms(), "pids": [pid]});
+    std::fs::write(dir.join(format!("{name}.json")), rec.to_string()).unwrap();
+}
+
+#[test]
+fn hub_never_types_over_a_person_typing() {
+    keeper();
+    create("typ-target", "sleep 60");
+    create("typ-sender", "sleep 60");
+    mark_idle("typ-target");
+    let screen = || client::request(&Request::Peek { name: "typ-target".into() }).unwrap().text.unwrap_or_default();
+    let mut conn = client::attach("typ-target", 100, 30).unwrap();
+    // A focus report alone is not typing.
+    conn.send_input(b"\x1b[I").unwrap();
+    // the user has half a message in the prompt line.
+    conn.send_input(b"ok its downloading").unwrap();
+    // It comes over another connection than the message below: on a slow computer it can still be on its way.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !screen().contains("ok its downloading") {
+        assert!(Instant::now() < deadline, "what was typed never showed: {}", screen());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let send = || client::request(&Request::Send { name: "typ-target".into(), from: "typ-sender".into(), text: "done".into() });
+    assert_eq!(send().unwrap().text.as_deref(), Some("queued"), "held, not typed");
+    std::thread::sleep(Duration::from_millis(4500));
+    assert!(!screen().contains("Marigold hub"), "typed over the user: {}", screen());
+    // He sends his line; a few quiet seconds later the message goes in.
+    conn.send_input(b"\r").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !screen().contains("Marigold hub") {
+        assert!(Instant::now() < deadline, "never delivered after he sent: {}", screen());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let log = std::fs::read_to_string(clawd::hub::log_path()).unwrap();
+    assert!(log.contains("typ-sender -> typ-target: queued (the user is typing there)"), "{log}");
+    conn.detach();
+    client::request(&Request::Kill { name: "typ-target".into() }).ok();
+    client::request(&Request::Kill { name: "typ-sender".into() }).ok();
+}
+
+#[test]
+fn a_renamed_session_still_sends_and_gets_its_mail_by_its_first_name() {
+    keeper();
+    create("first-name", "sleep 60");
+    create("ren-peer", "sleep 60");
+    client::request(&Request::Rename { name: "first-name".into(), to: "Renamed-X".into() }).unwrap();
+    // Its CLAWD_SESSION is still "first-name": sending as it is sending as Renamed-X.
+    let r = client::request(&Request::Send { name: "ren-peer".into(), from: "first-name".into(), text: "hi".into() }).unwrap();
+    assert_eq!(r.text.as_deref(), Some("queued"));
+    // Mail for Renamed-X (not idle-confirmed, so queued) is taken by its hook under the old name.
+    client::request(&Request::Send { name: "Renamed-X".into(), from: "ren-peer".into(), text: "for you".into() }).unwrap();
+    let mail = client::request(&Request::TakeMail { name: "first-name".into() }).unwrap().text.unwrap_or_default();
+    assert!(mail.contains("for you") && mail.contains("\"ren-peer\""), "{mail}");
+    let log = std::fs::read_to_string(clawd::hub::log_path()).unwrap();
+    assert!(log.contains("Renamed-X -> ren-peer: queued"), "sender shown by its current name: {log}");
+    // Nobody else may take the old name.
+    assert!(client::request(&Request::Rename { name: "ren-peer".into(), to: "first-name".into() }).is_err());
+    client::request(&Request::Kill { name: "Renamed-X".into() }).ok();
+    client::request(&Request::Kill { name: "ren-peer".into() }).ok();
+}
+
+fn input(name: &str, text: &str, enter: bool, expect: Option<&str>) -> anyhow::Result<()> {
+    client::request(&Request::Input { name: name.into(), text: text.into(), enter, expect: expect.map(Into::into) }).map(|_| ())
+}
+
+fn screen(name: &str) -> String {
+    client::request(&Request::Peek { name: name.into() }).unwrap().text.unwrap_or_default()
+}
+
+/// The chat window types without attaching: the message is sent, the size stays.
+#[test]
+fn input_from_the_chat_window_sends_a_message_without_resizing() {
+    keeper();
+    create("chat", "trap 'echo RESIZED' WINCH; read x; echo \"got:${x//[^a-z ]/}\"; stty size; sleep 30");
+    input("chat", "hello there", true, None).unwrap();
+    wait_for(|| screen("chat").contains("got:") && screen("chat").contains("24 80"));
+    assert!(screen("chat").contains("hello there"));
+    assert!(!screen("chat").contains("RESIZED"));
+}
+
+/// Keys answer the question the person saw, or nothing at all.
+#[test]
+fn an_answer_is_refused_when_the_question_changed() {
+    keeper();
+    create("menu", "echo 'Run rm notes.txt?'; read -rsn1 k; clear; echo \"answered:$k\"; echo 'Push to main?'; read -rsn1 k; echo \"second:$k\"; sleep 30");
+    wait_for(|| screen("menu").contains("Run rm notes.txt?"));
+    input("menu", "1", false, Some("Run rm notes.txt?")).unwrap();
+    wait_for(|| screen("menu").contains("Push to main?"));
+    let e = input("menu", "1", false, Some("Run rm notes.txt?")).unwrap_err();
+    assert!(format!("{e:#}").contains("changed"), "{e:#}");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!screen("menu").contains("second:"), "nothing was typed");
+}
+
+/// A message never joins a draft someone left in the terminal's prompt.
+#[test]
+fn a_chat_message_is_refused_over_an_unsent_draft() {
+    keeper();
+    create("draft", "read x; echo \"got:$x\"; sleep 30");
+    let mut c = client::attach("draft", 80, 24).unwrap();
+    c.send_input(b"half a thought").unwrap();
+    wait_for(|| screen("draft").contains("half a thought"));
+    let e = input("draft", "hello", true, None).unwrap_err();
+    assert!(format!("{e:#}").contains("unsent text"), "{e:#}");
+    assert!(!screen("draft").contains("got:"));
+}
+
+/// The menus and commands of the Claude Code that is installed, through a real keeper: opened, read, left, and the ticked
+/// choice taken for this session only, so no setting changes. Needs a folder that Claude trusts:
+/// `CLAUDE_FOLDER=~/Projects/x cargo test -p clawd --test keeper -- --ignored real_claude_commands --nocapture`
+#[test]
+#[ignore = "needs Claude Code and a trusted folder"]
+fn real_claude_commands() {
+    use clawd::chat;
+    keeper();
+    let claude = clawd::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
+    let argv = [&claude, "--model", "haiku", "--setting-sources", "project", "--name", "cmdtest"].map(String::from).to_vec();
+    client::request(&Request::Create { name: "cmd".into(), cwd: std::env::var("CLAUDE_FOLDER").unwrap(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
+    let see = || chat::live_screen("cmd");
+    let keys = |k: &str, a: &str| input("cmd", k, false, Some(a)).map(drop);
+    let until = |what: &str, f: &dyn Fn(&str) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while !f(&screen("cmd")) {
+            assert!(Instant::now() < deadline, "{what}:\n{}", screen("cmd"));
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    };
+    until("prompt", &|s| s.contains("❯") && s.contains("auto mode"));
+    let open = |c: &str| {
+        input("cmd", c, true, None).unwrap();
+        until(c, &|s| chat::menu(s).is_some());
+        std::thread::sleep(Duration::from_millis(400));
+        let m = chat::menu(&screen("cmd")).unwrap();
+        println!("== {c}: {} choices, keys: {}\n{}\n", m.question.as_ref().map_or(0, |q| q.choices.len()), m.hint, m.text);
+        assert!(input("cmd", "hello", true, None).unwrap_err().to_string().contains("menu open"), "no message into a menu");
+        m
+    };
+    for c in ["/usage", "/config", "/status", "/help", "/effort", "/advisor", "/mcp", "/permissions"] {
+        open(c);
+        chat::close_menu(see, keys).unwrap();
+        until("prompt again", &|s| chat::in_the_way("cmd", s).is_none() && s.contains("❯"));
+    }
+    let q = open("/model").question.expect("numbered");
+    // Up one and back again, then the ticked one with "s": for this session, where it is already so.
+    keys("\x1b[A", &q.anchor).unwrap();
+    until("moved", &|s| chat::menu(s).and_then(|m| m.question).is_some_and(|n| n.pointer + 1 == q.pointer));
+    chat::choose(&q, q.pointer, true, see, keys).unwrap();
+    until("model", &|s| chat::menu(s).is_none() && s.to_lowercase().contains("model"));
+    println!("{}", screen("cmd"));
+    input("cmd", "! sleep 30", true, None).unwrap();
+    until("running", &|s| s.contains("Running…"));
+    chat::stop(see, |k, a| input("cmd", k, false, a).map(drop)).unwrap();
+    until("clean prompt", &|s| chat::in_the_way("cmd", s).is_none() && !s.contains("Running…"));
+    println!("{}", screen("cmd"));
+    assert!(!screen("cmd").lines().rev().take(6).any(|l| l.contains("sleep")));
+    client::request(&Request::Kill { name: "cmd".into() }).unwrap();
+}
+
+/// Two real subagents and a command (Haiku, about a minute): a message to one of them, one stopped, the command stopped, and
+/// the terminal at its own prompt after each.
+/// `CLAUDE_FOLDER=~/Projects/x cargo test -p clawd --test keeper -- --ignored real_claude_helpers --nocapture`
+#[test]
+#[ignore = "needs Claude Code and a trusted folder; uses a few tokens"]
+fn real_claude_helpers() {
+    use clawd::{chat, helpers};
+    keeper();
+    let claude = clawd::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
+    let argv = [&claude, "--model", "haiku", "--setting-sources", "project", "--strict-mcp-config", "--name", "cmdtest", "--allowedTools", "Bash(sleep *)", "Agent"].map(String::from).to_vec();
+    client::request(&Request::Create { name: "help".into(), cwd: std::env::var("CLAUDE_FOLDER").unwrap(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
+    let until = |what: &str, secs: u64, f: &dyn Fn(&str) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        while !f(&screen("help")) {
+            assert!(Instant::now() < deadline, "{what}:\n{}", screen("help"));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    until("prompt", 15, &|s| s.contains("❯") && s.contains("auto mode"));
+    input("help", "Do three things at once. 1: a background subagent (general-purpose, run_in_background true), description \"Counts slowly\", prompt \"Run the Bash command `sleep 12` five times, one after the other, in the foreground\". 2: another one like it, description \"Waits a while\", prompt \"Run the Bash command `sleep 12` five times, one after the other, in the foreground. If the user writes to you, answer in one line, then go on.\" 3: run the Bash command `sleep 200` yourself, in the background. Then say only OK.", true, None).unwrap();
+    until("both run", 45, &|s| s.contains("Waiting for 2"));
+    let at_rest = |s: &str| chat::in_the_way("help", s).is_none() && s.contains("❯");
+    let took = Instant::now();
+    // A word of this run only: older conversations are in the same folder.
+    let word = format!("PELICAN{}", std::process::id());
+    helpers::say(&mut helpers::Live("help"), "Waits a while", &format!("What is your task? Start your answer with the word {word}.")).unwrap();
+    println!("a message took {:?}\n{}", took.elapsed(), screen("help"));
+    until("its own prompt", 1, &at_rest);
+    assert!(format!("{:#}", helpers::say(&mut helpers::Live("help"), "Nobody", "hello").unwrap_err()).contains("any more"));
+    until("its own prompt", 1, &at_rest);
+    for name in ["sleep 200", "Counts slowly"] {
+        helpers::stop(&mut helpers::Live("help"), name).unwrap();
+        println!("stopped {name}\n{}", screen("help"));
+        until("its own prompt", 1, &at_rest);
+    }
+    // It was the other one that got the message: its own file has it.
+    let project = clawd::paths::home().join(".claude/projects").join(std::env::var("CLAUDE_FOLDER").unwrap().replace(['/', '.'], "-"));
+    let asked = || std::process::Command::new("grep").args(["-rlE", "--include=agent-*.jsonl", "-m1", &format!(r#""text":"{word}"#)]).arg(&project).output().is_ok_and(|o| !o.stdout.is_empty());
+    let deadline = Instant::now() + Duration::from_secs(25);
+    while !asked() {
+        assert!(Instant::now() < deadline, "no answer:\n{}", screen("help"));
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    client::request(&Request::Kill { name: "help".into() }).unwrap();
+}
+
+/// With the real Claude Code and its "trust this folder?" menu (no tokens, and the
+/// folder is not trusted: it answers "No, exit"). Run after a Claude Code update:
+/// `cargo test -p clawd --test keeper -- --ignored real_claude`
+#[test]
+#[ignore = "needs Claude Code"]
+fn real_claude_menu_is_read_and_answered() {
+    use clawd::chat;
+    keeper();
+    let dir = std::env::temp_dir().join(format!("clawd-untrusted-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let claude = clawd::paths::find_program("claude").expect("claude");
+    client::request(&Request::Create { name: "real".into(), cwd: dir.to_string_lossy().into(), argv: vec![claude.to_string_lossy().into()], resume: None, cols: 100, rows: 32 }).unwrap();
+    let menu = || chat::question(&screen("real"));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while menu().is_none() {
+        assert!(Instant::now() < deadline, "no menu on:\n{}", screen("real"));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let seen = menu().unwrap();
+    let no = seen.choices.iter().position(|c| c.label.starts_with("No")).unwrap();
+    // Put the pointer on the other choice first, so the answer has to move it back.
+    let other = if seen.pointer == no { "\x1b[B" } else { "" };
+    input("real", other, false, Some(&seen.anchor)).unwrap();
+    wait_for(|| menu().is_some_and(|q| q.pointer != no));
+    let mut typed = Vec::new();
+    // Like a person: click again when told the answer was not taken.
+    let mut clicks = 0;
+    while let Err(e) = chat::answer(&seen, no, || chat::live_screen("real"), |k, anchor| {
+        typed.push(k.to_string());
+        input("real", k, false, Some(anchor))
+    }) {
+        clicks += 1;
+        assert!(clicks < 5 && e.to_string().contains("try again"), "{e:#}");
+    }
+    assert_eq!(typed[..2], ["\x1b[A", "\r"]);
+    assert!(typed[2..].iter().all(|k| k == "\r"));
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while info("real").is_some_and(|i| i.exit_code.is_none()) {
+        assert!(Instant::now() < deadline, "still running:\n{}", screen("real"));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

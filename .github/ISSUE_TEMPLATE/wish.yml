@@ -1,0 +1,10 @@
+name: A wish
+description: Something Marigold should do
+body:
+  - type: textarea
+    id: job
+    attributes: { label: What are you trying to get done?, description: "The situation, more than the solution." }
+    validations: { required: true }
+  - type: textarea
+    id: now
+    attributes: { label: How do you do it now? }

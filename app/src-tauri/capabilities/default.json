@@ -1,0 +1,13 @@
+{
+  "identifier": "default",
+  "description": "What the page may call: events, and moving its own window by its top bar. Everything else goes through the commands in main.rs.",
+  "windows": [
+    "main",
+    "bar"
+  ],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

@@ -1,0 +1,131 @@
+/** What the Rust side sends (src-tauri/src/main.rs, host/src/files.rs, clawd::chat, clawd::transcript). */
+export type Agent = "claude" | "gemini" | "other";
+export type Status = "idle" | "working" | "waiting" | "exited";
+
+export interface Row {
+  name: string;
+  cwd: string;
+  agent: Agent;
+  status: Status;
+  activity: string;
+  note: string;
+  tool: string | null;
+  since_ms: number | null;
+  agents: number;
+  /** What runs under it, or did a moment ago. */
+  work: Work;
+  /** How it is arranged (crates/clawd/src/prefs.rs); a page without the program behind it may leave these out. */
+  color?: Tag | null;
+  icon?: string | null;
+  pinned?: boolean;
+  project?: string | null;
+}
+export const TAGS = ["slate", "red", "orange", "amber", "green", "teal", "blue", "violet"] as const;
+export type Tag = (typeof TAGS)[number];
+/** Sessions in its folder belong to it by themselves. */
+export interface Project { name: string; folder?: string | null }
+/** One change to how the sessions are arranged. `project` "": in none. */
+export type Change =
+  | { do: "place"; name: string; before: string | null; after: string | null; pinned: boolean | null; project: string | null }
+  | { do: "pin"; name: string; on: boolean }
+  | { do: "color"; name: string; color: Tag | null }
+  | { do: "icon"; name: string; icon: string | null }
+  | { do: "project"; name: string; project: string }
+  | { do: "new_project"; project: string; folder: string | null; name: string | null }
+  | { do: "edit_project"; project: string; to: string; folder: string | null }
+  | { do: "remove_project"; project: string }
+  | { do: "move_project"; project: string; by: 1 | -1 };
+/** What runs under a session (host/src/work.rs): running, and what ended in the last ten minutes. Times in ms. */
+export interface Helper { id: string | null; desc: string; kind: string; activity: string; started: number; ended: number | null }
+/** One part of a workflow. `title` "": its agents name none. */
+export interface Phase { title: string; state: "done" | "now" | "next"; helpers: Helper[] }
+export interface Flow { id: string; name: string; summary: string; started: number; ended: number | null; outcome: string | null; phases: Phase[] }
+/** A command left running in the background. `by`: the subagent that started it. */
+export interface Job { id: string; what: string; command: string; started: number; ended: number | null; by: string | null }
+export interface Work { helpers: Helper[]; flows: Flow[]; jobs: Job[] }
+export interface Which { what: "helper" | "flow" | "job"; id: string }
+/** What a command printed. `cut`: only its end. */
+export interface Printed { text: string; cut: boolean }
+/** A subagent's conversation for its panel. */
+export interface AgentChat { update: { from: number; items: Item[]; earlier: boolean } | null; missing: boolean; running: boolean; /** It takes messages. */ can_say: boolean; desc: string; activity: string; started: number }
+/** `can_type`: the running keeper takes messages from this window. */
+export interface Sessions { rows: Row[]; projects?: Project[]; error: string | null; can_type: boolean }
+
+export interface Text { text: string; cut: boolean }
+export interface ToolItem {
+  kind: "tool";
+  id: string;
+  name: string;
+  summary: string;
+  detail: Text;
+  files: string[];
+  made: { title: string; url: string | null } | null;
+  result: { text: Text; error: boolean; images: number } | null;
+}
+export type Item =
+  /** `going`: only here, for one that was sent and that Claude has not written down yet. */
+  | { kind: "you"; text: string; cut: boolean; from: string | null; going?: boolean }
+  | ({ kind: "reply" } & Text)
+  | ToolItem
+  | { kind: "note"; text: string }
+  /** Claude asked its advisor. `text`: what it said, if Claude Code wrote it down in the clear (mostly it doesn't). */
+  | { kind: "advice"; model: string | null; since_ms: number; until_ms: number | null; failed: boolean; text: Text | null }
+  /** "/context" or "! ls", and what it said. `going`: only here, for one that is on its way. */
+  | { kind: "command"; input: string; output: string | null; cut: boolean; going?: "choose" | "nothing" | "stopped" | "closed" | "chosen" };
+
+export type Stamp = [reading: number, updates: number];
+export interface ChatEvent {
+  session: string;
+  generation: number;
+  /** The first since you turned to it: how it is, not news. */
+  first?: boolean;
+  /** What there is of this chat once this is taken. Given back to `select`, only what is new since then comes. */
+  stamp?: Stamp;
+  missing: boolean;
+  /** `queue`: sent while Claude works, and not read by it yet. `wordless`: how many more there are that Claude Code doesn't give the words of. */
+  update: { from: number; items: Item[]; earlier: boolean; queue?: string[]; wordless?: number; /** Who answered last ("claude-opus-5-5"). */ model?: string | null } | null;
+}
+export interface Choice { key: string; label: string; detail: string }
+export interface Question { text: string; choices: Choice[]; pointer: number; anchor: string }
+/** A menu that a command opened over Claude's prompt: its text, the keys it takes, and its choices if it has numbers. */
+export interface OpenMenu { text: string; hint: string; question: Question | null }
+export interface MenuEvent { session: string; menu: OpenMenu | null }
+export interface QuestionEvent { session: string; question: Question | null }
+
+export type FileKind = "page" | "markdown" | "image" | "pdf" | "text" | "other";
+export interface Shown {
+  path: string;
+  name: string;
+  kind: FileKind;
+  text: string | null;
+  cut: boolean;
+  /** Under the artifact origin, when it can be drawn as it is. */
+  served: string | null;
+  stamp: string;
+}
+/** Something from the conversation that can be shown beside it. */
+export interface Output { path: string; title: string; url: string | null; made: boolean }
+
+/** The sidebar's foot (host/src/desk.rs). */
+export interface Claude { percent: number; resets: string | null; day: number | null; line: number | null; over: boolean; mine: number | null; others: number | null; level: "calm" | "warn" | "high" }
+export interface LimitWindow { percent: number; resets: string | null }
+/** What is missing first, on this machine. */
+export interface Setup { state: "ready" | "no-wsl" | "no-linux" | "no-helper" | "no-claude" | "no-sign-in"; distro: string; hooks: boolean; gemini: boolean; voice: boolean }
+
+export interface Limits { claude: Claude | null; gemini: { five_hour: LimitWindow | null; week: LimitWindow | null } | null }
+/** The folders in one folder; `more` aren't shown. */
+export interface Listing { path: string; folders: string[]; more: number }
+export interface Folders { pinned: string[]; recent: string[] }
+export interface Past { id: string; title: string; project: string; cwd: string; ago: string; prompts: number | null; open_as: string | null }
+export interface Bot { name: string; label: string; online: boolean; turns: number | null; context: string | null; error: string | null; quiet_s: number }
+export interface Step { ago_s: number; kind: string; detail: string }
+export interface Msg { id: number; source: string; chat: string; who: string; text: string; stage: string; open: boolean; late: boolean; by: string | null; reply: string; replies: string[]; ago_s: number; steps: Step[] }
+export interface Synapse { state: "loading" | "ok" | "offline"; age_s: number | null; paused: boolean; waiting: number; bots: Bot[]; messages: Msg[] }
+
+/** The Skills page (host/src/skills.rs). */
+export interface Skill { name: string; description: string; on: boolean; switch: boolean }
+export interface SkillGroup { kind: "yours" | "plugin" | "synced"; title: string; plugin: string | null; on: boolean; skills: Skill[] }
+export interface Skills { groups: SkillGroup[]; problem: string | null }
+
+/** Ask the other agent: what the dialog starts with. `target` null: a new session (`new_name`) in `cwd`. */
+export interface AskPlan { source: string; agent: string; cwd: string; targets: { name: string; status: string }[]; target: string | null; text: string; new_name: string; max_chars: number }

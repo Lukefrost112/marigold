@@ -1,0 +1,280 @@
+import { t as words } from "./words";
+import type { ChatEvent, FileKind, Item, Output, Row, ToolItem } from "./types";
+
+/** A chat as it is drawn: tool calls in a row fold into one line. */
+export type Block = { kind: "item"; item: Exclude<Item, ToolItem>; key: string } | { kind: "tools"; tools: ToolItem[]; key: string };
+
+export function blocks(items: Item[]): Block[] {
+  const out: Block[] = [];
+  items.forEach((item, i) => {
+    const last = out[out.length - 1];
+    // Asked beside other tools it waits for them, and is asked again: the first never gets an answer.
+    if (item.kind === "advice" && !item.until_ms && items.slice(i + 1).some((x) => x.kind !== "you")) return;
+    if (item.kind !== "tool") out.push({ kind: "item", item, key: `i${i}` });
+    else if (last?.kind === "tools") last.tools.push(item);
+    else out.push({ kind: "tools", tools: [item], key: `t${i}` });
+  });
+  return out;
+}
+
+/** "Ran 3 commands, edited 2 files" */
+export function toolsLine(tools: ToolItem[]): string {
+  if (tools.length === 1) return words.didWhat(...toolWords(tools[0]!));
+  const n = { bash: 0, edit: 0, read: 0, search: 0, agent: 0, other: 0 };
+  const files = new Set<string>();
+  for (const t of tools) {
+    const g = group(t.name);
+    if (g === "edit") files.add(t.summary);
+    n[g]++;
+  }
+  return words.didAll({ ...n, edit: files.size });
+}
+
+export function group(name: string): "bash" | "edit" | "read" | "search" | "agent" | "other" {
+  if (name === "Bash" || name === "PowerShell") return "bash";
+  if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(name)) return "edit";
+  if (name === "Read") return "read";
+  if (["Grep", "Glob", "WebSearch", "WebFetch", "ToolSearch"].includes(name)) return "search";
+  if (name === "Agent" || name === "Task") return "agent";
+  return "other";
+}
+
+export function toolVerb(name: string): string {
+  switch (group(name)) {
+    case "bash": return words.did.bash;
+    case "edit": return name === "Write" ? words.did.write : words.did.edit;
+    case "read": return words.did.read;
+    case "search": return words.did.search;
+    case "agent": return words.did.agent;
+    default: return name.startsWith("mcp__") ? name.split("__").pop()! : name;
+  }
+}
+
+/** What it did and to what. A command with a description says it itself: "Run the tests". */
+export function toolWords(t: ToolItem): [verb: string, what: string] {
+  const what = stripVerb(t.summary);
+  const command = what !== t.summary || !what || t.detail.text.includes(what.replace(/…$/, ""));
+  return group(t.name) === "bash" && !command ? ["", what] : [toolVerb(t.name), what];
+}
+
+/** The Rust side describes a running call ("Running cargo test"); here it is past. */
+export function stripVerb(s: string): string {
+  return s.replace(/^(Running|Editing|Writing|Reading|Searching for|Searching|Fetching|Agent:|Looking for)\s+/, "");
+}
+
+/** Put an update into the items shown (it replaces everything from `from` on). */
+export function applyUpdate(items: Item[], u: NonNullable<ChatEvent["update"]>): Item[] {
+  return [...items.slice(0, u.from), ...u.items];
+}
+
+export function since(ms: number | null, now: number): string {
+  if (!ms) return "";
+  const s = Math.max(0, Math.floor((now - ms) / 1000));
+  const { ago } = words;
+  if (s < 60) return ago.s(s);
+  if (s < 3600) return ago.m(Math.floor(s / 60));
+  return s < 86400 ? ago.h(Math.floor(s / 3600)) : ago.d(Math.floor(s / 86400));
+}
+
+export function initials(name: string): string {
+  const w = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const two = w.length > 1 ? w[0]![0]! + w[1]![0]! : (w[0] ?? name).slice(0, 2);
+  return two.toUpperCase();
+}
+
+export const shortPath = (p: string) => p.replace(/^\/home\/[^/]+/, "~");
+
+export function statusLine(r: Row): string {
+  if (r.status === "waiting") return r.activity || words.needsYou;
+  if (r.status === "working") return r.activity || words.working;
+  if (r.status === "exited") return words.exited;
+  // Its heading already says it is ready: its folder says more, unless it has the same name.
+  const at = shortPath(r.cwd);
+  return r.note || (at === "~" ? words.home : baseName(at) === r.name ? "" : at);
+}
+
+/** The key as on a Latin keyboard: with an Arabic layout Ctrl+K types "ن", and is still Ctrl+K. ٣ is 3. */
+export function pressed(e: { key: string; code: string }): string {
+  if (e.code === "Backquote") return "`";
+  if (e.code === "Period" && /[^\x00-\x7f]/.test(e.key)) return "."; // "ز" there
+  if (e.code === "Comma" && /[^\x00-\x7f]/.test(e.key)) return ","; // "و" there
+  if (/^[٠-٩۰-۹]$/.test(e.key)) return String(e.key.charCodeAt(0) & 15);
+  return /^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code[3]!.toLowerCase() : e.key;
+}
+
+export const baseName = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+
+export function fileKind(path: string): FileKind {
+  const ext = baseName(path).split(".").pop()!.toLowerCase();
+  if (["html", "htm"].includes(ext)) return "page";
+  if (["md", "markdown"].includes(ext)) return "markdown";
+  if (["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg"].includes(ext)) return "image";
+  return ext === "pdf" ? "pdf" : "text";
+}
+
+/** What one tool call leaves to look at: published or sent things, pages and pictures it wrote. */
+export function madeBy(t: ToolItem): Output[] {
+  if (!t.result || t.result.error) return [];
+  if (t.made) {
+    const one = t.files.length === 1;
+    return t.files.map((path) => ({ path, title: (one && t.made!.title) || baseName(path), url: t.made!.url, made: true }));
+  }
+  if (t.name !== "Write") return [];
+  return t.files.filter((f) => ["page", "image"].includes(fileKind(f))).map((path) => ({ path, title: baseName(path), url: null, made: false }));
+}
+
+/** The cards under a row of tool calls: each thing once, the last way it was made. */
+export function cards(tools: ToolItem[]): Output[] {
+  const by = new Map<string, Output>();
+  for (const o of tools.flatMap(madeBy)) {
+    const old = by.get(o.path);
+    by.delete(o.path);
+    by.set(o.path, old && !o.made ? old : { ...o, title: o.title === baseName(o.path) && old ? old.title : o.title, url: o.url ?? old?.url ?? null });
+  }
+  return [...by.values()];
+}
+
+/** Everything in the conversation that can be shown beside it, newest first: made things, then changed files. */
+export function outputs(items: Item[]): { made: Output[]; files: Output[] } {
+  const tools = items.filter((i): i is ToolItem => i.kind === "tool");
+  const made = cards(tools).reverse();
+  const seen = new Set(made.map((m) => m.path));
+  const files: Output[] = [];
+  for (const t of tools.toReversed()) {
+    if (group(t.name) !== "edit" || t.result?.error) continue;
+    for (const path of t.files) {
+      if (seen.has(path)) continue;
+      seen.add(path);
+      files.push({ path, title: baseName(path), url: null, made: false });
+    }
+  }
+  return { made, files };
+}
+
+/** `code` in a reply that names a file: `src/x.rs:12`, or one this conversation touched. */
+export function looksLikeFile(code: string, known: ReadonlySet<string>): boolean {
+  if (code.length > 200 || /\s/.test(code) || /^[a-z]+:\/\//i.test(code)) return false;
+  const bare = code.replace(/(:\d+){1,2}$/, "");
+  if (known.has(baseName(bare)) && bare.endsWith(baseName(bare))) return /\.\w+$/.test(bare);
+  return /^(~?\/|\.{1,2}\/|[\w.@-]+\/)([\w.@-]+\/)*[\w.@-]*\.[a-z]\w{0,9}$/i.test(bare);
+}
+
+/** The font size, up to 14, at which the widest line fits into `width` (0.6 = the width of a letter in JetBrains Mono). */
+export function fitFont(text: string, width: number): number {
+  const cols = Math.max(40, ...text.split("\n").map((l) => [...l].length));
+  return Math.max(9, Math.min(14, Math.floor((width / cols / 0.6) * 20) / 20));
+}
+
+/** A long document in parts that start at a heading or paragraph: laying out one
+ *  long text takes far longer than its parts. Code blocks stay whole. */
+export function parts(text: string, size = 8000): string[] {
+  const out: string[] = [];
+  let part = "";
+  let fence = "";
+  let blank = true;
+  for (const line of text.split("\n")) {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (!fence && blank && part.length >= size && /^\S/.test(line) && !/^([-*+>|]|\d+[.)])/.test(line)) {
+      out.push(part);
+      part = "";
+    }
+    if (f && !fence) fence = f;
+    else if (f && f.startsWith(fence) && line.trim() === f) fence = "";
+    part += line + "\n";
+    blank = !line.trim();
+  }
+  out.push(part);
+  return out;
+}
+
+/** Claude's question: what it asks, what kind of thing it is about ("Bash command") and that thing itself.
+ *  The terminal begins with the kind, on a line of its own, and ends with the question. */
+export function asked(text: string): { title: string; kind: string; about: string } {
+  const lines = text.trim().split("\n");
+  const last = lines.at(-1)!.trim();
+  if (!/[?؟]$/.test(last) || last.length > 160) return { title: "", kind: "", about: text.trim() };
+  const about = lines.slice(0, -1).join("\n").trim();
+  const [, kind = "", rest = about] = /^(.{1,60})\n\s*\n([^]+)$/.exec(about) ?? [];
+  return { title: last, kind: kind.trim(), about: rest };
+}
+
+/** "claude-opus-5-5" as people say it: "Opus 5.5". One it doesn't know stays as it is. */
+export function modelName(id: string): string {
+  const [, name, major, minor] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[.*\])?$/.exec(id) ?? [];
+  return name ? `${name[0]!.toUpperCase()}${name.slice(1)} ${[major, minor].filter(Boolean).join(".")}` : id;
+}
+
+/** The command a question is about, exactly as it will run, and what the terminal says about it besides. It comes from
+ *  the chat: the terminal breaks long lines and puts its own words behind the command, so what it shows can't be copied.
+ *  Nothing, unless both are the same command. */
+export function commandIn(about: string, items: Item[]): { command: string; rest: string } | undefined {
+  const bare = (s: string) => s.replace(/\s+/g, "");
+  const shown = bare(about);
+  let best: { command: string; rest: string } | undefined;
+  for (const x of items) {
+    if (x.kind !== "tool" || x.result || x.detail.cut || !/^(Bash|PowerShell)$/.test(x.name)) continue;
+    const command = x.detail.text.trim(), long = bare(command).length;
+    if (!long || !shown.startsWith(bare(command)) || (best && bare(best.command).length >= long)) continue;
+    let at = 0;
+    for (let n = 0; n < long; at++) if (/\S/.test(about[at]!)) n++;
+    // It ends where a line ends, or it is only the beginning of another one.
+    if (/^[^\S\n]*(\n|$)/.test(about.slice(at))) best = { command, rest: about.slice(at).trim() };
+  }
+  return best;
+}
+
+export interface Line { sign: "+" | "-" | " "; text: string }
+/** An edit as the lines it changed. It comes as all the old lines, then all the new ones; what both begin and end with
+ *  did not change. Of a text that was cut the end is not known. */
+export function changed(text: string, cut: boolean): Line[] {
+  const all = text.replace(/\n$/, "").split("\n");
+  if (!/^[-+]/.test(text) || all.some((l) => !/^[-+]/.test(l))) return [];
+  const of = (sign: string) => all.filter((l) => l[0] === sign).map((l) => l.slice(1));
+  const [old, now] = [of("-"), of("+")];
+  const most = Math.min(old.length, now.length);
+  let head = 0;
+  while (head < most && old[head] === now[head]) head++;
+  let tail = 0;
+  while (!cut && tail < most - head && old.at(-1 - tail) === now.at(-1 - tail)) tail++;
+  const as = (sign: Line["sign"]) => (t: string): Line => ({ sign, text: t });
+  return [...old.slice(0, head).map(as(" ")), ...old.slice(head, old.length - tail).map(as("-")), ...now.slice(head, now.length - tail).map(as("+")), ...old.slice(old.length - tail).map(as(" "))];
+}
+
+export interface Change { path: string; edits: { lines: Line[]; cut: boolean }[]; add: number; del: number }
+/** What was changed in each file of this conversation; the file changed last comes first. */
+export function changes(items: Item[]): Change[] {
+  const by = new Map<string, Change>();
+  for (const t of items) {
+    if (t.kind !== "tool" || group(t.name) !== "edit" || !t.result || t.result.error) continue;
+    const lines = changed(t.detail.text, t.detail.cut);
+    for (const path of t.files) {
+      const c = by.get(path) ?? { path, edits: [], add: 0, del: 0 };
+      by.delete(path);
+      by.set(path, c);
+      c.edits.push({ lines, cut: t.detail.cut });
+      for (const l of lines) l.sign === "+" ? c.add++ : l.sign === "-" && c.del++;
+    }
+  }
+  return [...by.values()].reverse();
+}
+
+/** As people type it in a search: no marks over the letters, and the Arabic letters that are often swapped are one. */
+const plain = (s: string) => s.normalize("NFKD").replace(/[\p{M}\u200e-\u200f\u2066-\u2069]/gu, "").replace(/ى/g, "ي").replace(/ة/g, "ه").toLowerCase();
+
+/** Does what was typed find this? Each word has to be in it as it is: 1 at the start of its name, less anywhere else. */
+export function found(typed: string, [name = "", ...more]: string[]): number {
+  const looked = plain(typed).split(/\s+/).filter(Boolean);
+  const all = plain([name, ...more].join("\n"));
+  if (!looked.every((w) => all.includes(w))) return 0;
+  return plain(name).startsWith(looked[0] ?? "") ? 1 : 0.5;
+}
+
+/** A path from the Windows side as Claude (in WSL) sees it: `C:\\Users\\a\\x.png` → `/mnt/c/Users/a/x.png`,
+ *  `\\\\wsl.localhost\\arch\\home\\a` → `/home/a`. */
+export function windowsToWsl(p: string): string {
+  const drive = /^([A-Za-z]):[\\/]?(.*)$/.exec(p);
+  if (drive) return `/mnt/${drive[1]!.toLowerCase()}/${drive[2]!.replaceAll("\\", "/")}`.replace(/\/$/, "") || "/";
+  const wsl = /^\\\\wsl(?:\.localhost|\$)\\[^\\]+(.*)$/i.exec(p);
+  if (wsl) return wsl[1]!.replaceAll("\\", "/") || "/";
+  return p.replaceAll("\\", "/");
+}

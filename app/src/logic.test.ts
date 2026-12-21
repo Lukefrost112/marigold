@@ -1,0 +1,268 @@
+import { expect, test, vi } from "vitest";
+vi.mock("./bridge", () => ({ bridge: {} }));
+vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
+import { applyUpdate, asked, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl } from "./logic";
+import rust from "../../crates/clawd/src/prefs.rs?raw";
+import { drop, ordered, sections, step } from "./arrange";
+import { ICONS } from "./icons";
+import { asCommand, began, came, ended, leave, goingIn as goingOf, menuKeys, suggest, went } from "./commands";
+import { stillOnWay, withPaths, type OnWay } from "./drafts";
+import type { Item, Row, ToolItem } from "./types";
+
+const tool = (name: string, summary = ""): ToolItem => ({ kind: "tool", id: name + summary, name, summary, detail: { text: "", cut: false }, files: [], made: null, result: null });
+const reply = (text: string): Item => ({ kind: "reply", text, cut: false });
+
+test("a message is on its way until it is seen, also when Claude writes the picture in it another way", () => {
+  const way = (text: string, queued = true): OnWay => ({ id: 1, text, at: 1000, after: 1, queued });
+  const you = (text: string): Item => ({ kind: "you", text, cut: false, from: null });
+  const pic = way("Is this right?\n\n/home/me/Pictures/clipboard/paste-17.png");
+  expect(stillOnWay([pic], [you("a")], [], 2000)).toEqual([pic]);
+  expect(stillOnWay([pic], [you("a")], ["[Image #10] Is this  right?"], 2000)).toEqual([]);
+  expect(stillOnWay([way("Look\n\n'/home/me/my pics/a b.png'\n/p/c.jpg")], [], ["[Image #1] [Image #2] Look"], 2000)).toEqual([]);
+  expect(stillOnWay([pic], [you("a")], ["Is that right?"], 2000)).toEqual([pic]);
+  expect(stillOnWay([way("b", false)], [you("a"), you("b")], [], 2000)).toEqual([]);
+  expect(stillOnWay([pic], [you("a")], [], 40_000)).toEqual([]);
+});
+test("what you say while the advisor is asked doesn't hide it; being asked again does", () => {
+  const ask = (until_ms: number | null): Item => ({ kind: "advice", model: null, since_ms: 1, until_ms, failed: false, text: null });
+  const you: Item = { kind: "you", text: "and this", cut: false, from: null };
+  expect(blocks([ask(null), you]).length).toBe(2);
+  expect(blocks([ask(null), tool("Read"), ask(9)]).length).toBe(2);
+});
+test("a model is called what people call it", () => {
+  expect(["claude-opus-5-5", "claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-fable-5-2[1m]", "gemini-4-neon"].map(modelName)).toEqual(["Opus 5.5", "Haiku 4.5", "Sonnet 5", "Fable 5.2", "gemini-4-neon"]);
+});
+test("tool calls in a row fold into one line", () => {
+  const b = blocks([reply("a"), tool("Bash"), tool("Edit", "x.rs"), reply("b"), tool("Read")]);
+  expect(b.map((x) => x.kind)).toEqual(["item", "tools", "item", "tools"]);
+});
+test("the line counts files once and says one call in full", () => {
+  expect(toolsLine([tool("Bash"), tool("Bash"), tool("Edit", "a"), tool("Edit", "a"), tool("Read", "b")])).toBe("Ran 2 commands, edited 1 file, read 1 file");
+  expect(toolsLine([tool("Bash", "Running cargo test")])).toBe("Ran cargo test");
+  expect(toolsLine([tool("mcp__notion__fetch")])).toBe("fetch");
+  expect(stripVerb("Editing app.rs")).toBe("app.rs");
+  const bash = (summary: string, text: string) => toolsLine([{ ...tool("Bash", summary), detail: { text, cut: false } }]);
+  expect(bash("cargo test --work…", "cargo test --workspace\n")).toBe("Ran cargo test --work…");
+  expect(bash("Run the tests", "cargo test")).toBe("Run the tests");
+  expect(bash("cargo test --work…", "cd app; cargo test --workspace")).toBe("Ran cargo test --work…");
+});
+test("an update replaces the end and keeps what came before", () => {
+  const a = [reply("1"), tool("Bash"), reply("old")];
+  const next = applyUpdate(a, { from: 1, items: [reply("2")], earlier: false });
+  expect(next).toEqual([reply("1"), reply("2")]);
+  expect(next[0]).toBe(a[0]);
+});
+test("a session keeps its place when it begins and when it finishes; one that needs you comes first, one that ended goes last", () => {
+  const row = (name: string, status: Row["status"]) => ({ name, status }) as Row;
+  expect(ordered([row("a", "idle"), row("b", "working"), row("c", "waiting"), row("d", "exited"), row("e", "working")]).map((r) => r.name)).toEqual(["c", "a", "b", "e", "d"]);
+  expect(ordered([row("a", "working"), row("b", "idle"), row("c", "working")]).map((r) => r.name)).toEqual(["a", "b", "c"]);
+});
+test("small labels", () => {
+  expect([initials("beam-lift"), initials("notes"), initials("a")]).toEqual(["BL", "NO", "A"]);
+  expect([since(1000, 6000), since(1, 3_600_001), since(null, 5)]).toEqual(["5s", "1h", ""]);
+});
+
+const made = (name: string, files: string[], more: Partial<ToolItem> = {}): ToolItem => ({ kind: "tool", id: files.join() + name, name, summary: "", detail: { text: "", cut: false }, files, made: null, result: { text: { text: "", cut: false }, error: false, images: 0 }, ...more });
+
+test("cards: each thing once, with the title and link it got", () => {
+  const list = cards([
+    made("Write", ["/p/a.html"]),
+    made("Write", ["/p/notes.md"]),
+    made("Artifact", ["/p/a.html"], { made: { title: "Sheet", url: "https://claude.ai/artifact/x" } }),
+    made("Artifact", ["/p/a.html"], { made: { title: "", url: null } }),
+    made("Write", ["/p/a.html"]),
+    made("Artifact", ["/p/b.html"], { made: { title: "B", url: null }, result: null }),
+    made("Write", ["/p/c.html"], { result: { text: { text: "", cut: false }, error: true, images: 0 } }),
+  ]);
+  expect(list).toEqual([{ path: "/p/a.html", title: "Sheet", url: "https://claude.ai/artifact/x", made: true }]);
+});
+
+test("outputs: made things first, then each changed file once, newest first", () => {
+  const o = outputs([made("Edit", ["/p/x.rs"]), made("Read", ["/p/r.rs"]), made("SendUserFile", ["/p/1.png", "/p/2.pdf"], { made: { title: "", url: null } }), made("Edit", ["/p/y.rs"]), made("Edit", ["/p/x.rs"])]);
+  expect(o.made.map((m) => m.title)).toEqual(["2.pdf", "1.png"]);
+  expect(o.files.map((m) => m.title)).toEqual(["x.rs", "y.rs"]);
+});
+
+test("looksLikeFile: names of files, not other code", () => {
+  const known = new Set(["solver.rs", "Cargo.toml"]);
+  for (const yes of ["src/x.rs", "src/x.rs:12", "src/x.rs:12:3", "/home/a/b.md", "~/n.md", "../a/b.ts", "solver.rs", "solver.rs:41", "docs/PLAN-next.md"]) expect(looksLikeFile(yes, known), yes).toBe(true);
+  for (const no of ["x.rs", "npm run build", "a/b", "https://a.b/c.html", "foo()", "Vec<f64>", "1/2.5", "and/or", "user.name", "", "/", "a".repeat(300) + "/x.rs"]) expect(looksLikeFile(no, known), no).toBe(false);
+});
+
+test("fitFont: the widest line fits, within reason", () => {
+  const line = "─".repeat(100);
+  expect(fitFont(line, 780)).toBe(13);
+  expect(fitFont(line, 9000)).toBe(14);
+  expect(fitFont(line, 720)).toBe(12);
+  expect(fitFont(line, 100)).toBe(9);
+  expect(fitFont("", 0)).toBe(9);
+  expect(fitFont(line, 720) * 100 * 0.6).toBeLessThanOrEqual(720);
+});
+
+test("baseName and fileKind", () => {
+  expect(["/a/b.rs", "b.rs", "C:\\x\\y.PNG", "/a/b/"].map(baseName)).toEqual(["b.rs", "b.rs", "y.PNG", "b"]);
+  expect(["a.HTML", "a.md", "a.svg", "a.pdf", "a", ".env"].map(fileKind)).toEqual(["page", "markdown", "image", "pdf", "text", "text"]);
+});
+
+test("parts: nothing is lost, code blocks and lists stay whole", () => {
+  const code = "```js\n" + "a;\n\n".repeat(50) + "```\n";
+  const text = "# A\n\ntext\n\n" + code + "\n- one\n\n- two\n\n## B\n\nmore\n" + "~~~\n```\n\nx\n~~~\n\nend";
+  for (const size of [1, 50, 10_000]) {
+    const p = parts(text, size);
+    expect(p.join("")).toBe(text + "\n");
+    expect(p.filter((x) => (x.match(/^```/gm) ?? []).length % 2 && !x.includes("~~~"))).toEqual([]);
+    expect(p.some((x) => x.startsWith("- two") || x.startsWith("x\n~~~"))).toBe(false);
+  }
+  expect(parts(text, 1).length).toBeGreaterThan(4);
+});
+
+test("pressed: the same shortcut on every keyboard layout", () => {
+  expect(pressed({ key: "k", code: "KeyK" })).toBe("k");
+  expect(pressed({ key: "ق", code: "KeyR" })).toBe("r");
+  expect(pressed({ key: "o", code: "KeyS" })).toBe("o"); // Dvorak: the letter typed counts
+  expect(pressed({ key: "ذ", code: "Backquote" })).toBe("`");
+  expect(pressed({ key: "ز", code: "Period" })).toBe(".");
+  expect(pressed({ key: "v", code: "Period" })).toBe("v"); // Dvorak again
+  expect(pressed({ key: "1", code: "Digit1" })).toBe("1");
+});
+
+test("a question is its last line, and the rest is what it is about", () => {
+  expect(asked("Bash command\n\nrm x\n\nDo you want to proceed?")).toEqual({ title: "Do you want to proceed?", kind: "Bash command", about: "rm x" });
+  expect(asked("Do you trust this folder?\n/home/a")).toEqual({ title: "", kind: "", about: "Do you trust this folder?\n/home/a" });
+  expect(asked("Sure?")).toEqual({ title: "Sure?", kind: "", about: "" });
+  expect(asked("Edit file\nsrc/a.rs\n\n  x\nOk?")).toEqual({ title: "Ok?", kind: "", about: "Edit file\nsrc/a.rs\n\n  x" });
+  expect(asked("x".repeat(500) + "?").title).toBe("");
+  expect(asked("")).toEqual({ title: "", kind: "", about: "" });
+});
+
+test("an edit shows only what changed, with the lines around it", () => {
+  const signs = (t: string, cut = false) => changed(t, cut).map((l) => l.sign + l.text);
+  expect(signs("-a\n-b\n-c\n+a\n+x\n+c\n")).toEqual([" a", "-b", "+x", " c"]);
+  expect(signs("-a\n-b\n+a\n", true)).toEqual([" a", "-b"]);
+  expect(signs("-same\n+same\n")).toEqual([" same"]);
+  expect(signs("-a\n-a\n+a\n")).toEqual([" a", "-a"]);
+  expect(signs("+new\n+\n")).toEqual(["+new", "+"]);
+  expect(signs('{\n  "edits": []\n}')).toEqual([]);
+  expect(signs("")).toEqual([]);
+});
+
+test("changes: every edit of a file together, the last file first, nothing that failed", () => {
+  const edit = (path: string, text: string, more: Partial<ToolItem> = {}) => made("Edit", [path], { detail: { text, cut: false }, ...more });
+  const c = changes([edit("/a", "-1\n+2\n"), edit("/b", "+x\n"), edit("/a", "-3\n+4\n+5\n"), edit("/c", "+no\n", { result: null })]);
+  expect(c.map((x) => [x.path, x.edits.length, x.add, x.del])).toEqual([["/a", 2, 3, 2], ["/b", 1, 1, 0]]);
+});
+
+test("the search finds words as they are, not letters that happen to be there", () => {
+  const it = ["shopfront", "/home/me/Projects/shopfront"];
+  expect([found("shop", it), found("projects front", it), found("", it)]).toEqual([1, 0.5, 1]);
+  expect([found("zzzz", it), found("shop beam", it)]).toEqual([0, 0]);
+});
+
+test("Arabic: questions, digits and search", () => {
+  expect(asked("أمر Bash\n\nrm x\n\nهل تريد المتابعة؟")).toEqual({ title: "هل تريد المتابعة؟", kind: "أمر Bash", about: "rm x" });
+  expect([pressed({ key: "٣", code: "Digit3" }), pressed({ key: "۴", code: "Digit4" })]).toEqual(["3", "4"]);
+  expect([found("اعدادات", ["إعدادات"]), found("مكتبه", ["مكتبة"]), found("طي", ["طيّ الشريط"]), found("x", ["مكتبة"])]).toEqual([1, 1, 1, 0]);
+});
+
+test("the command of a question is the one in the chat, or none", () => {
+  const bash = (text: string, more: Partial<ToolItem> = {}): ToolItem => ({ ...tool("Bash"), detail: { text, cut: false }, ...more });
+  const push = bash("git push origin fix-support");
+  expect(commandIn("git push origin fix-support\nPush the branch", [push])).toEqual({ command: "git push origin fix-support", rest: "Push the branch" });
+  // The terminal broke a long line, and took the spaces in front of another.
+  const long = bash("cargo test --workspace --all-features\nif true; then\n    echo done\nfi");
+  expect(commandIn("cargo test --workspace\n--all-features\nif true; then\necho done\nfi\nRun it all", [long])).toEqual({ command: long.detail.text, rest: "Run it all" });
+  expect(commandIn("git push origin fix-support", [bash("git push"), push])!.command).toBe("git push origin fix-support");
+  // Only the beginning of it, another one, one that ran, one that was cut, another tool.
+  expect(commandIn("git push origin fix-support", [bash("git push")])).toBeUndefined();
+  expect(commandIn("rm -rf x", [push])).toBeUndefined();
+  expect(commandIn("rm x", [bash("rm x", { result: { text: { text: "", cut: false }, error: false, images: 0 } })])).toBeUndefined();
+  expect(commandIn("rm x", [bash("rm x", { detail: { text: "rm x", cut: true } }), bash(""), { ...push, name: "Edit" }])).toBeUndefined();
+});
+
+test("files dropped on the Windows window arrive as the paths Claude sees in WSL", () => {
+  expect(windowsToWsl("C:\\Users\\a\\my file.png")).toBe("/mnt/c/Users/a/my file.png");
+  expect(windowsToWsl("\\\\wsl.localhost\\Debian\\home\\a\\x.txt")).toBe("/home/a/x.txt");
+  expect(windowsToWsl("\\\\wsl$\\Debian\\home")).toBe("/home");
+  expect(windowsToWsl("D:\\")).toBe("/mnt/d");
+  expect(windowsToWsl("/home/a/x")).toBe("/home/a/x");
+});
+
+const at = (name: string, status: Row["status"], more: Partial<Row> = {}) => ({ name, status, ...more }) as Row;
+const list = [at("a", "idle"), at("b", "working", { project: "P" }), at("c", "waiting", { project: "P" }), at("d", "exited", { project: "P" }), at("e", "idle", { project: "P" }), at("f", "idle", { pinned: true, project: "P" }), at("g", "idle")];
+const parts2 = sections(list, [{ name: "P" }, { name: "Empty" }]);
+
+test("the sidebar's parts: waiting, pinned, projects, the rest", () => {
+  expect(parts2.map((s) => [s.key, s.rows.map((r) => r.name).join("")])).toEqual([["waiting", "c"], ["pinned", "f"], ["project P", "bed"], ["project Empty", ""], ["rest", "ag"]]);
+});
+test("a step stays inside its part", () => {
+  expect(step(parts2, "e", -1)).toMatchObject({ do: "place", name: "e", before: "b", after: null });
+  expect(step(parts2, "a", 1)).toMatchObject({ after: "g" });
+  expect(step(parts2, "e", 1)).toBeNull(); // below it are the ones that ended
+  expect(step(parts2, "a", -1)).toBeNull();
+  expect(step(parts2, "f", 1)).toBeNull();
+});
+test("letting go: where it lands and what it joins", () => {
+  expect(drop(parts2, "a", "project P", "e", true)).toEqual({ do: "place", name: "a", before: null, after: "e", pinned: false, project: "P" });
+  expect(drop(parts2, "a", "project Empty", null, false)).toMatchObject({ before: null, after: null, project: "Empty" });
+  expect(drop(parts2, "a", "pinned", "f", false)).toMatchObject({ before: "f", pinned: true, project: null });
+  expect(drop(parts2, "b", "rest", "a", false)).toMatchObject({ before: "a", pinned: false, project: "" });
+  expect(drop(parts2, "a", "waiting", "c", false)).toBeNull();
+  expect(drop(parts2, "a", "rest", "g", false)).toBeNull(); // it is there already
+  expect(drop(parts2, "a", "rest", "a", true)).toBeNull();
+});
+test("the icons are the ones a session can pick", () => {
+  const names = [...rust.slice(rust.indexOf("pub const ICONS"), rust.indexOf("];", rust.indexOf("pub const ICONS"))).matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+  expect(Object.keys(ICONS)).toEqual(names);
+});
+
+test("what is a command, and what only looks like one", () => {
+  expect(asCommand("!ls -la ")).toEqual({ shell: true, name: "!", input: "! ls -la" });
+  expect(asCommand("/effort  high")).toEqual({ shell: false, name: "/effort", input: "/effort high" });
+  expect(asCommand("/memory-helper:search beams")?.name).toBe("/memory-helper:search");
+  for (const s of ["/home/me/notes.md is wrong", "!", "/", "see /context", "3 / 4"]) expect(asCommand(s), s).toBeNull();
+  expect(withPaths("! cat", ["/tmp/a b.txt"])).toBe("! cat '/tmp/a b.txt'");
+  expect(withPaths("look", ["/tmp/a.png"])).toBe("look\n\n/tmp/a.png");
+});
+test("the list finds the start of a name first, then the inside, then what it does", () => {
+  const c = (name: string, what = "") => ({ name, what, takes: "", skill: false });
+  const list = [c("/code-review"), c("/recap"), c("/x:review-all"), c("/export", "a preview")];
+  expect(suggest("/re", list).map((x) => x.name)).toEqual(["/recap", "/x:review-all", "/code-review"]);
+  expect(suggest("/review", list).map((x) => x.name)).toEqual(["/x:review-all", "/code-review", "/export"]);
+  expect(suggest("/", list).length).toBe(4);
+});
+test("the keys of a menu come from its last line", () => {
+  expect(menuKeys("↑/↓ to navigate · s to use this session only · enter to save · esc to cancel").map((k) => k.keys.join())).toEqual(["up,down", "s", "enter"]);
+  expect(menuKeys("↓ to navigate · ↑ to switch tabs · / to search · esc to go back").map((k) => k.label)).toEqual(["navigate", "switch tabs"]);
+});
+test("a command is on its way until the chat has one more, and one that failed is gone at once", () => {
+  const cmd = (input: string): Item => ({ kind: "command", input, output: "", cut: false });
+  let now: string[] = [];
+  const look = () => (now = goingOf("s").map((g) => g.input));
+  came("s", [cmd("/context")]);
+  went("s", "/usage", false, false);
+  const undo = went("s", "! ls", true, false);
+  look(); expect(now).toEqual(["/usage", "! ls"]);
+  came("s", [cmd("/context"), reply("hi")]);
+  look(); expect(now.length).toBe(2);
+  came("s", [cmd("/context"), reply("hi"), cmd("/usage")]);
+  look(); expect(now).toEqual(["! ls"]);
+  undo(); look(); expect(now).toEqual([]);
+  // One that left nothing written keeps its place, until it is written after all.
+  went("s", "/usage", false, false);
+  ended("s", "closed");
+  went("s", "/context", false, false);
+  look(); expect(now).toEqual(["/usage", "/context"]);
+  const four = [cmd("/context"), reply("hi"), cmd("/usage")];
+  came("s", [...four, cmd("/context")]);
+  look(); expect(now).toEqual(["/usage"]);
+  expect(goingOf("s")[0]!.length).toBe(3);
+  leave("s"); look(); expect(now).toEqual([]);
+  went("s", "/usage", false, true);
+  ended("s", "closed"); // still in the queue: not begun
+  expect(goingOf("s")[0]!.end).toBeNull();
+  began("s"); ended("s", "closed"); expect(goingOf("s")[0]!.end).toBe("closed");
+  leave("s");
+  went("s", "/clear", false, false);
+  came("s", [cmd("/clear")]);
+  look(); expect(now).toEqual([]); // a new, shorter chat
+});

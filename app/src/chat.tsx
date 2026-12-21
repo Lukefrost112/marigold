@@ -1,0 +1,426 @@
+import { Alert02Icon, ArrowDown02Icon, ArrowRight01Icon, LayoutRightIcon } from "@hugeicons/core-free-icons";
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { bridge } from "./bridge";
+import { t } from "./words";
+import { asked, baseName, blocks, cards, changed, commandIn, fileKind, group, modelName, pressed, since, toolsLine, toolWords, type Block } from "./logic";
+import { CopyButton, Markdown, Open } from "./markdown";
+import { coloured, FILE_ICON, Lines } from "./side";
+import type { Item, Output, Question, Row, ToolItem } from "./types";
+import { focusChat, sinceOnward } from "./focus";
+import { appear, glide, Opens, Presence, resize, still } from "./motion";
+import { Button, cn, Dots, Icon, IconButton } from "./ui";
+
+function Tool({ tool }: { tool: ToolItem }) {
+  const [open, setOpen] = useState(false);
+  const { file } = useContext(Open);
+  const g = group(tool.name);
+  const path = g === "edit" || g === "read" ? tool.files[0] : undefined;
+  const [verb, what] = toolWords(tool);
+  return (
+    <div>
+      <div className="flex items-center gap-1">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="fold">
+          <Icon i={ArrowRight01Icon} size={16} />
+          <span className="cut" dir="auto" title={path}>{t.didWhat(verb, path ? baseName(path) : what)}</span>
+          {!tool.result ? <Dots label={t.running} /> : tool.result.error && <em>{t.failed}</em>}
+        </button>
+        {path && <IconButton label={t.showFileBeside(baseName(path))} i={LayoutRightIcon} size={16} className="small" onClick={() => file(path)} />}
+      </div>
+      <Opens>{open && <Detail tool={tool} />}</Opens>
+    </div>
+  );
+}
+
+/** What went in and what came out: one box, a line between the two. */
+function Detail({ tool }: { tool: ToolItem }) {
+  const { result: r, detail: d } = tool;
+  const out = r?.text.text || (r?.images ? t.images(r.images) : "");
+  const lines = useMemo(() => (group(tool.name) === "edit" ? changed(d.text, d.cut) : []), [tool.name, d]);
+  const bash = group(tool.name) === "bash";
+  return (
+    <div className="detail">
+      {lines.length > 0 ? <div className="scroller max-h-80 overflow-auto pt-3" tabIndex={0}><Lines lines={lines} cut={d.cut} /></div> : d.text && <Part text={d.text} cut={d.cut} lang={bash ? "bash" : undefined} copy={bash ? t.copyCommand : t.copyChange} />}
+      {out && !(lines.length > 0 && !r?.error) && <Part text={out} cut={!!r?.text.cut} copy={t.copyOutput} out />}
+      {!out && (!r || !d.text || bash) && <p>{r ? t.noOutput : t.stillRunning}</p>}
+    </div>
+  );
+}
+
+/** Text from a terminal. A long one shows its beginning, and the rest when asked: a box that scrolls catches the wheel on the way past. */
+export function Part({ text, cut, lang, copy, out }: { text: string; cut: boolean; lang?: string; copy: string; out?: boolean }) {
+  const pre = useRef<HTMLPreElement>(null);
+  const [long, setLong] = useState(false);
+  const [all, setAll] = useState(false);
+  const was = useRef(0);
+  const shown = text.replace(/\s+$/, "");
+  const html = useMemo(() => (lang ? coloured(shown, lang) : null), [shown, lang]);
+  useLayoutEffect(() => {
+    const el = pre.current!;
+    if (was.current) resize(el, was.current, el.offsetHeight), (was.current = 0);
+    else setLong(el.scrollHeight > el.clientHeight + 4);
+  }, [shown, all]);
+  const words = { dir: "ltr" as const, ref: pre, "data-long": (long && !all) || undefined, "data-all": all || undefined, className: "scroller", tabIndex: all ? 0 : undefined };
+  return (
+    <div className="part" data-out={out || undefined}>
+      {html === null ? <pre {...words}>{shown}{cut && <Cut />}</pre> : <pre {...words} dangerouslySetInnerHTML={{ __html: html + (cut ? `\n<span class="text-dim">${t.cutHere}</span>` : "") }} />}
+      {long && <button type="button" className="more" aria-expanded={all} onClick={() => { was.current = pre.current!.offsetHeight; if (all) pre.current!.scrollTop = 0; setAll(!all); }}>{all ? t.showLess : t.showAllLines(shown.split("\n").length)}</button>}
+      <CopyButton label={copy} text={() => text} />
+    </div>
+  );
+}
+const Cut = () => <span className="text-dim">{"\n"}{t.cutHere}</span>;
+
+/** Something to look at: it opens beside the chat. */
+function Card({ o }: { o: Output }) {
+  const { file } = useContext(Open);
+  const kind = fileKind(o.path);
+  return (
+    <button type="button" onClick={() => file(o.path)} className="output">
+      <Icon i={FILE_ICON[kind]} />
+      <span className="min-w-0"><span className="cut" dir="auto">{o.title}</span><small className="cut block">{o.url ? t.onClaude(t.kinds[kind]) : t.kinds[kind]}</small></span>
+    </button>
+  );
+}
+
+const Tools = memo(
+  function Tools({ tools }: { tools: ToolItem[] }) {
+    const [open, setOpen] = useState(false);
+    const failed = tools.filter((x) => x.result?.error).length;
+    const made = cards(tools);
+    // One call needs no list: it opens at once. A file keeps its row, with the button to show it.
+    const one = tools.length === 1 && !["edit", "read"].includes(group(tools[0]!.name)) ? tools[0] : undefined;
+    return (
+      <div className="flex flex-col gap-3">
+        <div>
+          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="fold">
+            <Icon i={ArrowRight01Icon} size={16} />
+            <span className="cut" dir="auto">{toolsLine(tools)}</span>
+            {failed > 0 && <em>{t.failedCount(failed)}</em>}
+          </button>
+          <Opens>{open && <div className="mt-1 ps-6">{one ? <Detail tool={one} /> : tools.map((x, i) => <Tool key={x.id || i} tool={x} />)}</div>}</Opens>
+        </div>
+        {made.slice(-4).map((o) => <Card key={o.path} o={o} />)}
+        {made.length > 4 && <small>{t.moreMade(made.length - 4)}</small>}
+      </div>
+    );
+  },
+  (a, b) => a.tools.length === b.tools.length && a.tools.every((x, i) => x === b.tools[i]),
+);
+
+const Turn = memo(function Turn({ item }: { item: Exclude<Item, ToolItem | { kind: "advice" }> }) {
+  if (item.kind === "note") return <small className="cut block text-center" dir="auto" title={item.text}>{item.text}</small>;
+  if (item.kind === "reply") {
+    return (
+      <div className="group/turn relative">
+        <Markdown text={item.cut ? item.text + `\n\n*${t.cutHere}*` : item.text} />
+        <div className="absolute -top-0.5 start-full hidden ps-1 opacity-0 group-hover/turn:opacity-100 focus-within:opacity-100 @min-[790px]:block"><CopyButton label={t.copyReply} text={() => item.text} /></div>
+      </div>
+    );
+  }
+  if (item.kind === "command") return <Ran item={item} />;
+  return <Said item={item} />;
+});
+
+/** Claude asked its advisor: that it did, whom, for how long. */
+function Advised({ item: a, now }: { item: Extract<Item, { kind: "advice" }>; now: number }) {
+  const [open, setOpen] = useState(false);
+  const over = a.until_ms !== null;
+  return (
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="fold">
+        <Icon i={ArrowRight01Icon} size={16} />
+        <span className="cut">{t.advisor(a.model ? modelName(a.model) : "", over)}</span>
+        <small className="flex-none tabular-nums" aria-hidden={!over}>{since(a.since_ms, a.until_ms ?? now)}</small>
+        {a.failed && <em>{t.failed}</em>}
+      </button>
+      <Opens>{open && <div className="ps-6 pt-1">{a.text ? <Markdown text={a.text.text} /> : <p className="text-dim">{a.failed ? t.advisorFailed : over ? t.advisorSealed : t.advisorAsking}</p>}</div>}</Opens>
+    </div>
+  );
+}
+
+/** A command, and what came of it. */
+function Ran({ item: { input, output, cut, going } }: { item: Extract<Item, { kind: "command" }> }) {
+  const plain = output === "Unknown command" ? t.commandUnknown : output === "" ? (input.startsWith("!") ? t.noOutput : t.commandDone) : going && t.commandGoing[going];
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="you self-end"><code dir="ltr" className="block whitespace-pre-wrap select-text cursor-auto [overflow-wrap:anywhere]">{input}</code></div>
+      {plain ? <small>{plain}</small> : output && (output.includes("\n") || input.startsWith("!") ? (
+        <div className="detail ran"><Part text={output} cut={cut} copy={t.copyOutput} out /></div>
+      ) : <Markdown text={output} />)}
+    </div>
+  );
+}
+
+/** What you (or another session) said. A long paste is folded: it is yours, you know it. */
+function Said({ item }: { item: Extract<Item, { kind: "you" }> }) {
+  const long = item.text.length > 1200 || item.text.split("\n").length > 14;
+  const [all, setAll] = useState(false);
+  return (
+    <div className="flex flex-col items-end gap-1">
+      {item.from && <small>{t.from(item.from)}</small>}
+      <div className={cn("you", item.from && "from")} data-going={item.going || undefined} title={item.going ? t.onItsWay : undefined}>
+        <div dir="auto" className={cn("each whitespace-pre-wrap select-text cursor-auto [overflow-wrap:anywhere]", long && !all && "folded")}>
+          {item.text}{item.cut && <span className="text-dim"> {t.cutHere}</span>}
+        </div>
+        {long && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="link mt-1.5">{all ? t.showLess : t.showAll}</button>}
+      </div>
+    </div>
+  );
+}
+
+/** A new message of yours starts a new part; what follows belongs to it. */
+function gap(b: Block, before: Block | undefined): string {
+  if (!before) return "";
+  const quiet = (x: Block) => x.kind === "tools" || x.item.kind === "reply" || x.item.kind === "advice";
+  if (!quiet(b)) return "mt-8";
+  if (!quiet(before)) return "mt-5";
+  return "mt-4";
+}
+
+/** So many pieces are drawn at once when you come to a chat: more than a window full. The others a moment later, and more as you
+ *  scroll up. */
+const FIRST = 16;
+const PAGE = 80;
+
+/** `running`: a command is on its way since then, and Claude's status doesn't say so yet. `jump`: go to this one of `items`. */
+export function Conversation({ items, loading, earlier, row, now, running, sent, jump }: { items: Item[]; loading: boolean; earlier: boolean; row: Row; now: number; running?: number; /** You sent something, and Claude hasn't begun. */ sent?: number; jump?: { item: number } | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const at = useRef(0);
+  const hand = useRef(-1e9); // when a person last touched it
+  const held = useRef(false);
+  const touched = (e: { timeStamp: number }) => void (hand.current = e.timeStamp);
+  useEffect(() => {
+    const up = () => (held.current = false);
+    window.addEventListener("pointerup", up);
+    return () => window.removeEventListener("pointerup", up);
+  }, []);
+  const [away, setAway] = useState(false);
+  const [drawn, setDrawn] = useState(FIRST);
+  const list = useMemo(() => blocks(items), [items]);
+  const from = Math.max(0, list.length - drawn);
+  const bottom = () => box.current?.scrollTo({ top: box.current.scrollHeight });
+  // What comes while you watch: the page moves up for it, and it is there. What was here before you came doesn't arrive.
+  const seen = useRef<{ last: string | undefined } | null>(null);
+  useLayoutEffect(() => {
+    if (loading) return;
+    const el = inner.current!, before = seen.current, last = list.at(-1)?.key;
+    seen.current = { last };
+    const by = before ? list.length - list.findIndex((b) => b.key === before.last) - 1 : 0;
+    // More than a few at once is another chat (after /clear, or a long wait), not news.
+    if (!before || before.last === undefined || last === before.last || by < 1 || by > 4 || !stick.current || still()) return;
+    const on = parseFloat(getComputedStyle(el).translate.split(" ")[1] ?? "0") || 0;
+    // What is new is drawn before it is measured: with the height guessed for it, the page went down first and then up.
+    const fresh = [...el.querySelectorAll<HTMLElement>(":scope > .turn")].slice(-by);
+    for (const t of fresh) t.style.contentVisibility = "visible";
+    // As far as the page really moves: a short chat stays where it is.
+    const top = box.current!.scrollTop;
+    bottom();
+    const moved = box.current!.scrollTop - top, from = Math.min(on + Math.max(0, moved), 200);
+    if (from > 1) glide(el, 0, from);
+    for (const t of fresh) appear(t);
+  }, [list, loading]);
+  // Follow the end while the reader is at it; never pull them back down.
+  useEffect(() => {
+    const o = new ResizeObserver(() => {
+      if (stick.current) return bottom();
+      const el = box.current!;
+      setAway(el.scrollHeight - el.scrollTop - el.clientHeight >= 60);
+    });
+    o.observe(inner.current!);
+    o.observe(box.current!);
+    return () => o.disconnect();
+  }, []);
+  // Near the top: draw more, and stay on the same line.
+  const height = useRef(0);
+  const more = (to: (n: number) => number) => {
+    if (!stick.current) height.current = box.current!.scrollHeight - box.current!.scrollTop;
+    setDrawn(to);
+  };
+  useEffect(() => {
+    if (loading || drawn >= PAGE) return;
+    const id = requestIdleCallback(() => more((n) => Math.max(n, PAGE)), { timeout: 1000 });
+    return () => cancelIdleCallback(id);
+  }, [loading]);
+  useEffect(() => {
+    if (from === 0) return;
+    const o = new IntersectionObserver(([e]) => {
+      if (!e!.isIntersecting || stick.current) return;
+      more((n) => n + PAGE);
+    }, { root: box.current, rootMargin: "600px" });
+    o.observe(top.current!);
+    return () => o.disconnect();
+  }, [from]);
+  useLayoutEffect(() => {
+    if (height.current) box.current!.scrollTop = box.current!.scrollHeight - height.current;
+    height.current = 0;
+  }, [drawn]);
+  const to = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const i = jump ? list.findIndex((b) => b.key === `i${jump.item}`) : -1;
+    if (i < 0) return;
+    stick.current = false;
+    to.current = list[i]!.key;
+    if (i < from) setDrawn(list.length - i + 10);
+  }, [jump]);
+  useLayoutEffect(() => {
+    const el = to.current && inner.current!.querySelector<HTMLElement>(`:scope > [data-key="${to.current}"]`);
+    if (!el) return;
+    to.current = null;
+    // What is off screen has a guessed height until it is drawn: look again when it has been.
+    el.scrollIntoView();
+    requestAnimationFrame(() => (el.scrollIntoView(), requestAnimationFrame(() => (el.scrollIntoView(), setAway(true)))));
+    if (!still()) el.querySelector(".you")?.animate([{ boxShadow: "0 0 0 2px var(--focus)" }, { boxShadow: "0 0 0 2px var(--focus)", offset: 0.5 }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1200 });
+  });
+  return (
+    <div className="relative min-h-0 flex-1">
+      <div
+        ref={box}
+        role="log"
+        aria-label={t.conversation(row.name)}
+        aria-busy={loading}
+        tabIndex={0}
+        className="talk scroller"
+        onWheel={touched}
+        onKeyDown={touched}
+        // What you open stays where it is, also at the end of the chat: you are about to read it.
+        onClick={(e) => (e.target as Element).closest("[aria-expanded=false]") && (stick.current = false)}
+        onPointerDown={(e) => ((held.current = true), touched(e))}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          // Only a person moving up leaves the end: text that arrives, or that turns out
+          // shorter than was guessed, moves the page too.
+          const up = el.scrollTop < at.current - 1 && (held.current || e.timeStamp - hand.current < 1000);
+          at.current = el.scrollTop;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) stick.current = true;
+          else if (up) stick.current = false;
+          setAway(!stick.current);
+        }}
+      >
+        <div className="reel">
+        <div ref={inner} className="inner">
+          <div ref={top} />
+          {loading && <Loading />}
+          {earlier && from === 0 && <small className="mb-6 block text-center">{t.earlier}</small>}
+          {list.slice(from).map((b, i) => (
+            <div key={b.key} data-key={b.key} className={cn("turn", gap(b, list[from + i - 1]))}>{b.kind === "tools" ? <Tools tools={b.tools} /> : b.item.kind === "advice" ? <Advised item={b.item} now={now} /> : <Turn item={b.item} />}</div>
+          ))}
+          {/* There from the moment you send; it opens and closes, so the chat above it moves and doesn't jump. */}
+          <Opens>{(row.status === "working" || running || sent) && (
+            <div className="flex min-w-0 items-center gap-2.5 pt-5 text-dim" role="status">
+              <Dots />
+              <span className="cut" dir="auto">{running ? t.running : (row.status === "working" && row.activity) || t.working}</span>
+              <small className="flex-none tabular-nums" aria-hidden>{since(running ?? (row.status === "working" ? row.since_ms : sent) ?? null, now)}</small>
+            </div>
+          )}</Opens>
+        </div>
+        </div>
+        {/* Inside the part that scrolls, so the wheel works over it too. */}
+        <Presence show={away}>{(state, ref) => (
+          <div ref={ref} data-state={state} inert={state === "closed"} className="latest sticky bottom-5 flex h-0 items-end justify-center">
+            <Button className="soft shadow-(--lifted)" onClick={() => ((stick.current = true), bottom(), focusChat())}><Icon i={ArrowDown02Icon} /> {t.latest}</Button>
+          </div>
+        )}</Presence>
+      </div>
+    </div>
+  );
+}
+
+/** The shape of a chat, only if it takes longer than a moment. */
+function Loading() {
+  return (
+    <div className="late flex flex-col gap-3.5" role="status" aria-label={t.loading}>
+      {["w-full", "w-10/12", "w-11/12", "w-1/2"].map((w) => <span key={w} className={cn("bone", w)} />)}
+    </div>
+  );
+}
+
+/** Claude's question, in the place where you write, with its own choices as buttons. */
+export function Ask({ name, question, items, locked, onError }: { name: string; question: Question; items: Item[]; locked: boolean; onError: (e: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setBusy(false), [question]);
+  const pick = (index: number) => {
+    setBusy(true);
+    bridge.answer(name, question, index).catch((e) => (onError(String(e)), setBusy(false)));
+  };
+  // Its number picks it, while you are in the conversation or in the question: from the message
+  // box or from nowhere, a stray digit would approve something.
+  const card = useRef<HTMLElement>(null);
+  const read = useRef<HTMLHeadingElement>(null);
+  const readAt = useRef(-Infinity);
+  // In a low window the message box makes room for this, and the focus would be nowhere: then it comes here, one Tab
+  // from the answers. A digit you were typing doesn't count yet: for that you have to be on something in it.
+  useEffect(() => {
+    const soon = setTimeout(() => {
+      const on = document.activeElement;
+      if (!on || on === document.body || !on.checkVisibility()) card.current?.focus();
+      // You came here just now and have written nothing: then you came for this. On what it asks, not on an answer, so that
+      // Enter approves nothing; its numbers count from there.
+      else if (sinceOnward() < 1500 && on.matches(".composer textarea") && !(on as HTMLTextAreaElement).value) (readAt.current = performance.now()), read.current?.focus({ preventScroll: true });
+    }, 50);
+    return () => clearTimeout(soon);
+  }, []);
+  const now = useRef(pick);
+  now.current = pick;
+  useEffect(() => {
+    if (locked || busy) return;
+    const key = (e: KeyboardEvent) => {
+      const at = e.target as Element;
+      // On its way out: it has been answered.
+      if (card.current?.closest("[inert]")) return;
+      if (e.repeat || (at === read.current && performance.now() - readAt.current < 400) || e.ctrlKey || e.altKey || e.metaKey || at === card.current || !(card.current!.contains(at) || at.closest("[role=log]"))) return;
+      const typed = pressed(e);
+      const i = question.choices.findIndex((c) => c.key && c.key === typed);
+      if (i >= 0) now.current(i);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [locked, busy, question]);
+  const { title, kind, about } = asked(question.text);
+  const run = useMemo(() => commandIn(about, items), [about, items]);
+  // What it is for stands with its kind, so the box holds only what runs.
+  const apart = run && run.rest.length <= 160;
+  return (
+    <section ref={card} dir="auto" tabIndex={-1} aria-label={t.needs(name)} className="ask scroller">
+      {/* All of it in the direction of the question. */}
+      <h2 ref={read} tabIndex={-1}>{run && /^Do you want to proceed\?$/.test(title) ? t.wantsToRun(name) : title || t.needsAnswer}</h2>
+      {(kind || (apart && run.rest)) && <small className="[overflow-wrap:anywhere]">{[kind, apart && run.rest].filter(Boolean).join(" · ")}</small>}
+      {about && (
+        <div className="what" dir={run ? "ltr" : "auto"}>
+          <pre tabIndex={0} className="scroller">{apart ? run.command : about}</pre>
+          {run && <CopyButton text={() => run.command} label={t.copyCommand} />}
+        </div>
+      )}
+      {locked ? <p dir="auto" className="stands mt-4">{t.answerThere(name)}</p> : (
+        <div className="choices">
+          {question.choices.map((c, i) => (
+            <Button key={i} disabled={busy} className={cn(i === question.pointer && "main")} onClick={() => pick(i)}>
+              {c.key && <kbd>{c.key}</kbd>}<span className="answer stands" dir="auto">{c.label}</span>{c.detail && <small dir="auto">{c.detail}</small>}
+            </Button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What you sent while Claude works, until it reads it. */
+export function Queue({ title = t.queue, messages, wordless = 0, onNow }: { title?: string; messages: string[]; wordless?: number; onNow?: () => void }) {
+  return (
+    <section className="queue" aria-label={title}>
+      <header><small className="flex-1">{title}</small>{onNow && <Button onClick={onNow}>{t.sendNow}<small><kbd dir="ltr">Ctrl+Enter</kbd></small></Button>}</header>
+      <ul className="scroller">{messages.map((m, i) => <li key={i} dir="auto">{m}</li>)}{wordless > 0 && <li key="wordless" className="text-dim">{t.wordless(wordless)}</li>}</ul>
+    </section>
+  );
+}
+
+/** Something did not work: what, and it goes away only when you say so. */
+export const Problem = ({ onClose, children }: { onClose: () => void; children: string }) => (
+  <div role="alert" className="strip bad">
+    <Icon i={Alert02Icon} />
+    <span dir="auto" className="min-w-0 flex-1 select-text [overflow-wrap:anywhere]">{children}</span>
+    <Button onClick={onClose}>{t.dismiss}</Button>
+  </div>
+);

@@ -1,0 +1,188 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Limits, Listing, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Synapse, Which } from "./types";
+
+/** Everything the page asks of the program behind it. */
+export interface Bridge {
+  sessions(): Promise<Sessions | null>;
+  /** `have`: what the page still has of its chat. */
+  select(name: string, have: Stamp | null): Promise<number>;
+  send(name: string, text: string): Promise<void>;
+  /** What is in Claude's queue goes to it now, `text` (may be empty) with it. */
+  sendNow(name: string, text: string): Promise<void>;
+  /** Move, pin, colour, group. */
+  arrange(change: Change): Promise<void>;
+  /** `~/x` as a full path; throws when there is no such folder. */
+  expandFolder(folder: string): Promise<string>;
+  answer(name: string, question: Question, index: number): Promise<void>;
+  interrupt(name: string): Promise<void>;
+  screen(name: string): Promise<string>;
+  openLink(url: string): Promise<void>;
+  hideBar(): Promise<void>;
+  /** A file named in the conversation; `cwd` is the session's folder. */
+  showFile(path: string, cwd: string): Promise<Shown>;
+  /** Changes when the file does; null when it is gone. */
+  fileStamp(path: string): Promise<string | null>;
+  openOutside(path: string): Promise<void>;
+  /** Where the side panel loads a served file from; another `n` is another process. */
+  servedUrl(served: string, n?: number): string;
+  /** Your own shell. `out` gets raw output, then the exit code. */
+  termOpen(cwd: string, cols: number, rows: number, out: (e: Uint8Array | number) => void): Promise<number>;
+  termInput(id: number, text: string): Promise<void>;
+  termResize(id: number, cols: number, rows: number): Promise<void>;
+  termDrawn(id: number, bytes: number): Promise<void>;
+  termClose(id: number): Promise<void>;
+  window(what: "minimize" | "maximize" | "close"): Promise<void>;
+  onMaximized(f: (on: boolean) => void): () => void;
+  /** Start recording the microphone (in the program, not the page). */
+  voiceStart(): Promise<void>;
+  /** Stop; with `keep`, what was said as text (empty: nothing to write down). */
+  voiceStop(keep: boolean): Promise<string>;
+  /** Ctrl+Alt+Space held down (true), then let go (false). */
+  onTalk(f: (down: boolean) => void): () => void;
+  /** How loud, 0 to 1, about 15 times a second while it listens. */
+  onVoiceLevel(f: (level: number) => void): () => void;
+  /** Whisper is starting: the first time takes seconds. */
+  onVoiceWarming(f: () => void): () => void;
+  /** Pinned and recent folders. */
+  folders(): Promise<Folders>;
+  /** Past conversations, newest first. */
+  past(): Promise<Past[]>;
+  /** What is in a folder, or in the nearest one above it that is there. */
+  browse(folder: string): Promise<Listing>;
+  /** A new folder; its full path. */
+  makeFolder(path: string): Promise<string>;
+  suggestName(folder: string): Promise<string>;
+  /** Start a session; its name back. `latest`: continue the newest conversation in the folder. */
+  startSession(name: string, folder: string, agent: "claude" | "gemini", resume: string | null, latest: boolean): Promise<string>;
+  limits(): Promise<Limits>;
+  onLimits(f: (l: Limits) => void): () => void;
+  setup(): Promise<Setup>;
+  /** Let Claude Code report to Marigold, or stop that. */
+  setHooks(on: boolean): Promise<string>;
+  /** `fast` while its section is open. Null: Synapse is off. */
+  synapse(fast: boolean): Promise<Synapse | null>;
+  onSynapse(f: () => void): () => void;
+  /** Every skill Claude Code can load, grouped. */
+  skills(): Promise<Skills>;
+  /** Turn one of your skills on or off (skillOverrides in ~/.claude/settings.json). */
+  setSkill(name: string, on: boolean): Promise<void>;
+  /** Turn a marketplace plugin on or off (enabledPlugins). */
+  setPlugin(id: string, on: boolean): Promise<void>;
+  /** A pasted picture: saved where Claude can open it; its Linux path back. */
+  savePicture(bytes: Uint8Array): Promise<string>;
+  /** Files dropped on the window (their Windows paths), or null while something is dragged over it / false when it leaves. */
+  onDrop(f: (paths: string[] | boolean) => void): () => void;
+  /** A message to a running subagent, typed into its own view in Claude. */
+  helperSay(session: string, id: string, text: string): Promise<void>;
+  /** Stop one subagent, workflow or background command; the session goes on. */
+  workStop(session: string, which: Which): Promise<void>;
+  /** What a background command has printed; null when that isn't known. */
+  jobOutput(session: string, id: string): Promise<Printed | null>;
+  /** One subagent's conversation; `fresh` when its panel opens. Null: it's gone from the session. */
+  agentChat(session: string, agent: string, fresh: boolean): Promise<AgentChat | null>;
+  /** Ask the other agent: null when there's nobody to ask (exited, or not Claude or Gemini). */
+  askPlan(source: string): Promise<AskPlan | null>;
+  /** [where it went, what happened in words]. `target` null: a new session. */
+  askSend(source: string, target: string | null, text: string): Promise<[string, string]>;
+  /** The session menu: the new name back from rename. */
+  renameSession(name: string, to: string): Promise<string>;
+  stopSession(name: string): Promise<void>;
+  restartSession(name: string): Promise<void>;
+  removeSession(name: string): Promise<void>;
+  /** The small bar was shown or hidden. */
+  onBar(f: (on: boolean) => void): () => void;
+  onSessions(f: (s: Sessions) => void): () => void;
+  onChat(f: (c: ChatEvent) => void): () => void;
+  onQuestion(f: (q: QuestionEvent) => void): () => void;
+  /** A menu that a command opened: which one is open, a choice in it (`once`: for this session only), a key for it (what it
+   *  looks like then), and out of it. */
+  onMenu(f: (m: MenuEvent) => void): () => void;
+  menuChoose(name: string, question: Question, index: number, once: boolean): Promise<void>;
+  menuKey(name: string, key: string, hint: string): Promise<OpenMenu | null>;
+  menuClose(name: string): Promise<void>;
+}
+
+function on<T>(name: string, f: (v: T) => void): () => void {
+  const off = listen<T>(name, (e) => f(e.payload));
+  return () => void off.then((g) => g());
+}
+
+const tauri: Bridge = {
+  sessions: () => invoke("sessions"),
+  select: (name, have) => invoke("select", { name, have }),
+  send: (name, text) => invoke("send", { name, text }),
+  sendNow: (name, text) => invoke("send_now", { name, text }),
+  arrange: (change) => invoke("arrange", { change }),
+  expandFolder: (folder) => invoke("expand_folder", { folder }),
+  answer: (name, question, index) => invoke("answer", { name, question, index }),
+  interrupt: (name) => invoke("interrupt", { name }),
+  screen: (name) => invoke("screen", { name }),
+  openLink: (url) => invoke("open_link", { url }),
+  hideBar: () => invoke("hide_bar"),
+  showFile: (path, cwd) => invoke("show_file", { path, cwd }),
+  fileStamp: (path) => invoke("file_stamp", { path }),
+  openOutside: (path) => invoke("open_outside", { path }),
+  servedUrl: (served, n = 0) => (navigator.userAgent.includes("Windows") ? `http://artifact${n % 4}.localhost/` : `artifact${n % 4}://localhost/`) + served,
+  termOpen: (cwd, cols, rows, out) => {
+    const channel = new Channel<ArrayBuffer | number>();
+    channel.onmessage = (m) => out(typeof m === "number" ? m : new Uint8Array(m));
+    return invoke("term_open", { cwd, cols, rows, out: channel });
+  },
+  termInput: (id, text) => invoke("term_input", { id, text }),
+  termResize: (id, cols, rows) => invoke("term_resize", { id, cols, rows }),
+  termDrawn: (id, bytes) => invoke("term_drawn", { id, bytes }),
+  termClose: (id) => invoke("term_close", { id }),
+  window: (what) => invoke("window", { what }),
+  folders: () => invoke("folders"),
+  savePicture: (bytes) => invoke("save_picture", bytes),
+  onDrop: (f) => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
+      getCurrentWebview().onDragDropEvent((e) => f(e.payload.type === "drop" ? e.payload.paths : e.payload.type !== "leave")).then((u) => (gone ? u() : (off = u))),
+    );
+    return () => ((gone = true), off?.());
+  },
+  agentChat: (session, agent, fresh) => invoke("agent_chat", { session, agent, fresh }),
+  helperSay: (session, id, text) => invoke("helper_say", { session, id, text }),
+  workStop: (session, which) => invoke("work_stop", { session, which }),
+  jobOutput: (session, id) => invoke("job_output", { session, id }),
+  askPlan: (source) => invoke("ask_plan", { source }),
+  askSend: (source, target, text) => invoke("ask_send", { source, target, text }),
+  renameSession: (name, to) => invoke("rename_session", { name, to }),
+  stopSession: (name) => invoke("stop_session", { name }),
+  restartSession: (name) => invoke("restart_session", { name }),
+  removeSession: (name) => invoke("remove_session", { name }),
+  skills: () => invoke("skills_list"),
+  setSkill: (name, on) => invoke("set_skill", { name, on }),
+  setPlugin: (id, on) => invoke("set_plugin", { id, on }),
+  past: () => invoke("past"),
+  browse: (folder) => invoke("browse", { folder }),
+  makeFolder: (path) => invoke("make_folder", { path }),
+  suggestName: (folder) => invoke("suggest_name", { folder }),
+  startSession: (name, folder, agent, resume, latest) => invoke("start_session", { name, folder, agent, resume, latest }),
+  limits: () => invoke("limits"),
+  onLimits: (f) => on("limits", f),
+  setup: () => invoke("setup"),
+  setHooks: (on) => invoke("set_hooks", { on }),
+  synapse: (fast) => invoke("synapse", { fast }),
+  onSynapse: (f) => on("synapse", () => f()),
+  voiceStart: () => invoke("voice_start"),
+  voiceStop: (keep) => invoke("voice_stop", { keep }),
+  onTalk: (f) => on("talk", f),
+  onVoiceLevel: (f) => on("voice-level", f),
+  onVoiceWarming: (f) => on("voice-warming", () => f()),
+  onMaximized: (f) => on("maximized", f),
+  onBar: (f) => on("bar", f),
+  onSessions: (f) => on("sessions", f),
+  onChat: (f) => on("chat", f),
+  onQuestion: (f) => on("question", f),
+  onMenu: (f) => on("menu", f),
+  menuChoose: (name, question, index, once) => invoke("menu_choose", { name, question, index, once }),
+  menuKey: (name, key, hint) => invoke("menu_key", { name, key, hint }),
+  menuClose: (name) => invoke("menu_close", { name }),
+};
+
+/** In a plain browser (design work, screenshots, tests): fake sessions. */
+export const bridge: Bridge = "__TAURI_INTERNALS__" in window ? tauri : (await import("./fake")).fake;

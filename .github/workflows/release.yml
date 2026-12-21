@@ -1,0 +1,23 @@
+name: Release
+on:
+  push: { tags: ["v*"] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools gcc-mingw-w64-x86-64
+      - run: rustup target add x86_64-unknown-linux-musl x86_64-pc-windows-gnu
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml app/src-tauri/Cargo.toml
+      - run: scripts/release.sh
+      # By hand (without a tag) it only builds: to see that it still can.
+      - if: github.ref_type == 'tag'
+        run: gh release create "$GITHUB_REF_NAME" dist/marigold-*.tar.gz dist/SHA256SUMS --title "Marigold ${GITHUB_REF_NAME#v}" --generate-notes
+        env: { GH_TOKEN: "${{ github.token }}" }

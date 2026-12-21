@@ -1,0 +1,131 @@
+import { useSyncExternalStore } from "react";
+import { bridge } from "./bridge";
+import { asCommand, went } from "./commands";
+import type { Item } from "./types";
+
+/** What is typed for each session and not sent yet. It belongs to the session, not to the
+ *  box on the screen: switching away while it is being sent must neither lose it nor send
+ *  it twice. Kept while the window is open (a reload too), never written to a file of ours. */
+const KEY = "drafts";
+/** There is none in the tests, where no window is. */
+const kept = (key: string) => (typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(key));
+const drafts = new Map<string, string>(Object.entries(JSON.parse(kept(KEY) ?? "{}") as Record<string, string>));
+const sending = new Set<string>();
+const listeners = new Set<() => void>();
+const listen = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
+const changed = () => listeners.forEach((f) => f());
+
+export const draft = (name: string) => drafts.get(name) ?? "";
+
+export function setDraft(name: string, text: string) {
+  if (text) drafts.set(name, text);
+  else drafts.delete(name);
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(Object.fromEntries(drafts)));
+  } catch { /* too long to keep over a reload */ }
+  changed();
+}
+
+export const useDraft = (name: string) => useSyncExternalStore(listen, () => draft(name));
+
+/** Pictures and files going with the next message: Linux paths Claude can open. `url` is a picture's
+ *  thumbnail while the window is open (not kept over a reload; the name stays). */
+export type Pic = { path: string; name: string; url?: string };
+const PICS = "draft-pics";
+const NONE: Pic[] = [];
+const pics = new Map<string, Pic[]>(Object.entries(JSON.parse(kept(PICS) ?? "{}") as Record<string, Pic[]>));
+const keepPics = () => {
+  try {
+    sessionStorage.setItem(PICS, JSON.stringify(Object.fromEntries([...pics].map(([k, v]) => [k, v.map(({ path, name }) => ({ path, name }))]))));
+  } catch { /* fine */ }
+  changed();
+};
+export const picsOf = (name: string) => pics.get(name) ?? NONE;
+export const usePics = (name: string) => useSyncExternalStore(listen, () => picsOf(name));
+export function addPics(name: string, add: Pic[]) {
+  const had = picsOf(name);
+  pics.set(name, [...had, ...add.filter((p) => !had.some((h) => h.path === p.path))]);
+  keepPics();
+}
+export function removePic(name: string, path: string) {
+  const left = picsOf(name).filter((p) => p.path !== path);
+  if (left.length) pics.set(name, left);
+  else pics.delete(name);
+  keepPics();
+}
+/** A rename takes the pictures along, as it does the text. */
+export function movePics(from: string, to: string) {
+  if (!pics.has(from)) return;
+  pics.set(to, picsOf(from));
+  pics.delete(from);
+  keepPics();
+}
+
+/** The message as sent: the text, then the paths (quoted when they need it), each on its own line. */
+export function withPaths(text: string, paths: string[]): string {
+  const quoted = paths.map((p) => (/^[\w./~+,:@%-]+$/.test(p) ? p : `'${p.replaceAll("'", "'\\''")}'`));
+  // In a shell command a new line would be a command of its own.
+  return [text, quoted.join(/^!/.test(text) ? " " : "\n")].filter(Boolean).join(/^!/.test(text) ? " " : "\n\n");
+}
+/** Sent, and not written down by Claude yet: it stands in the chat at once, or in the queue while Claude works. */
+/** `queued`: Claude was at work when it was sent, so it waits in the queue. Any other stands in the chat from the start, and stays there. */
+export interface OnWay { id: number; text: string; at: number; after: number; queued: boolean }
+const NO_WAY: OnWay[] = [];
+const ways = new Map<string, OnWay[]>();
+const lengths = new Map<string, number>();
+let last = 0;
+const setWays = (name: string, list: OnWay[]) => (list.length ? ways.set(name, list) : ways.delete(name), changed());
+export const useOnWay = (name: string) => useSyncExternalStore(listen, () => ways.get(name) ?? NO_WAY);
+/** Those still on their way, for the chat and the queue as they are: as many as came in no longer are. Nor is one after half a minute:
+ *  something else became of it, and the chat says what. Asked while drawing: a moment later, the message would stand there twice. */
+export function stillOnWay(all: OnWay[], items: Item[], queue: string[], now = Date.now()): OnWay[] {
+  // Claude writes "[Image #3]" for the path of a picture.
+  const same = (s: string) => s.replace(/\[Image #\d+\]|'[^'\n]+\.(?:png|jpe?g|gif|webp)'|\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+  const left = all.filter((w, i) => now - w.at < 30_000 && items.length >= w.after && !queue.some((q) => same(q) === same(w.text)) && items.slice(w.after).filter((x) => x.kind === "you" && !x.from).length <= i);
+  return left.length < all.length ? left : all;
+}
+export function arrived(name: string, items: Item[], queue: string[]) {
+  lengths.set(name, items.length);
+  const all = ways.get(name);
+  if (!all) return;
+  const left = stillOnWay(all, items, queue);
+  if (left.length < all.length) setWays(name, left);
+}
+export const useSending = (name: string) => useSyncExternalStore(listen, () => sending.has(name));
+
+/** A command from a button: what you are writing stays where it is. */
+export async function sendCommand(name: string, command: string, working: boolean): Promise<void> {
+  const back = went(name, command, false, working);
+  await bridge.send(name, command).catch((e) => (back(), Promise.reject(e)));
+}
+
+/** Send it; on failure it comes back. False when there was nothing to send, or it is on its way.
+ *  `now`: Claude is at work and reads it at once, with whatever waits in its queue. */
+export async function sendDraft(name: string, now = false, claude = false, working = false): Promise<boolean> {
+  const text = draft(name);
+  const going = picsOf(name);
+  if ((!text.trim() && !going.length) || sending.has(name)) return false;
+  sending.add(name);
+  changed();
+  const whole = withPaths(text.trim(), going.map((p) => p.path));
+  const command = claude ? asCommand(whole) : null;
+  const way: OnWay = { id: ++last, text: whole, at: Date.now(), after: lengths.get(name) ?? 0, queued: working && !now };
+  if (!command) setWays(name, [...(ways.get(name) ?? []), way]);
+  const back = command ? went(name, command.input, command.shell, working) : () => setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== way.id));
+  // It leaves the box as it comes into the chat, in one picture. If it doesn't get there it is back, before what was typed since.
+  setDraft(name, "");
+  for (const p of going) removePic(name, p.path);
+  const again = () => {
+    back();
+    setDraft(name, [text, draft(name)].filter(Boolean).join("\n"));
+    addPics(name, going);
+  };
+  try {
+    // A command waits for its turn: "now" is for messages.
+    await (now && !command ? bridge.sendNow : bridge.send)(name, whole).catch((e) => (again(), Promise.reject(e)));
+    return true;
+  } finally {
+    sending.delete(name);
+    changed();
+  }
+}

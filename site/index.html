@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marigold: your Claude Code sessions in one window</title>
+<meta name="description" content="A free Windows window for several Claude Code sessions at once, running in WSL. The one that needs you turns yellow. The others go on by themselves.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<meta property="og:title" content="Marigold"><meta property="og:description" content="Several Claude Code sessions in one window. The one that needs you turns yellow."><meta property="og:type" content="website"><meta property="og:url" content="https://lukefrost112.github.io/marigold/"><meta property="og:image" content="https://lukefrost112.github.io/marigold/card.png"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#d9ddcb" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#070806" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#install">Skip to installing</a>
+<header class="wrap"><a class="brand" href="./" aria-current="page"><img src="icon.svg" width="28" height="28" alt="">Marigold</a><nav aria-label="Pages"><a href="guide.html">Guide</a><a href="design.html">Design</a><a href="https://github.com/Lukefrost112/marigold">Code</a></nav></header>
+<main>
+<div class="wrap open">
+  <h1>The one that needs you turns yellow.</h1>
+  <div class="how">
+    <p>Marigold is a window for several Claude Code sessions at once. You give each its work, close the window if you like, and look again when one has a question.</p>
+    <p class="act"><a class="btn main" href="#install">Install it</a><span>Free, for Windows 10 and 11 with WSL</span></p>
+  </div>
+</div>
+
+<div class="stage wrap" id="stage">
+  <picture><source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="shots/small-dark.webp" width="1120" height="1600"><source media="(max-width: 700px)" srcset="shots/small-light.webp" width="1120" height="1600"><source media="(prefers-color-scheme: dark)" srcset="shots/window-dark.webp"><img src="shots/window-light.webp" width="2720" height="1700" alt="The Marigold window. On the left a list of sessions, where “shopfront” is yellow because it wants to push a branch. In the middle the conversation with “footbridge”, which is running tests."></picture>
+</div>
+<div class="wrap under"><p id="under" aria-live="polite">This is the real window with made-up sessions. <span id="nowin">On a bigger screen you can use it right here.</span></p><button type="button" class="btn" id="try" hidden>Use it here</button></div>
+
+<section class="wrap pair">
+  <div class="tell">
+    <h2>It asks where you write</h2>
+    <p>The question comes to the message box, with the whole command in view. Press 1, 2 or 3, or click. Nothing is ever approved with Enter alone.</p>
+    <p>Until then it’s one yellow row in the list and a mark on the taskbar. No sound, no pop-up over your work.</p>
+  </div>
+  <picture class="cut"><source media="(prefers-color-scheme: dark)" srcset="shots/question-dark.webp"><img src="shots/question-light.webp" width="1400" height="722" loading="lazy" alt="A yellow card: “shopfront wants to run this”, the command git push origin fix-support, and three answers"></picture>
+</section>
+
+<section class="wrap pair wide-right">
+  <picture class="cut tall"><source media="(prefers-color-scheme: dark)" srcset="shots/running-dark.webp"><img src="shots/running-light.webp" width="684" height="1696" loading="lazy" alt="A panel that lists what runs: a workflow with 33 of 48 agents done, two subagents and three commands, then the files that changed"></picture>
+  <div class="tell">
+    <h2>You see what really runs</h2>
+    <p>Subagents, workflows and background commands, each with its time and what it’s doing now. Counted, never guessed: “33 of 48 agents done”.</p>
+    <p>Open a subagent to read along, and write to it while it works. Stop one thing and the rest goes on.</p>
+    <dl>
+      <div><dt>Files</dt><dd>What changed, line by line, beside the chat</dd></div>
+      <div><dt>Terminal</dt><dd>Your own, in the same folder</dd></div>
+      <div><dt>Pages and pictures</dt><dd>What Claude made, opened next to what it said</dd></div>
+      <div><dt>Projects</dt><dd>Sessions in groups, in your order, with a colour and an icon</dd></div>
+      <div><dt>Talking</dt><dd>Hold Space and speak. The words are written on your computer</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="wrap" id="install">
+  <h2>Install it</h2>
+  <p class="lead">You need Windows 10 or 11 with WSL, and Claude Code in that Linux. If one is missing, the <a href="guide.html#before">guide</a> has the one line for it.</p>
+  <ol class="steps3">
+    <li><h3>Open your Linux</h3><p>Debian, Ubuntu or whichever you have, from the Start menu.</p></li>
+    <li><h3>Paste this line</h3><div class="cmd"><code>curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh</code><button type="button" class="copy" hidden>Copy</button></div><p>It says what it does as it goes, and asks before it touches Claude Code’s settings. <a href="install.sh">Read it first</a> if you like.</p></li>
+    <li><h3>Open Marigold</h3><p>It’s in the Start menu now. The same line updates it, and another one <a href="guide.html#install">takes it away</a> again.</p></li>
+  </ol>
+</section>
+
+<section class="wrap two" id="touches">
+  <div><h2>What it does on your computer</h2><p class="lead">Marigold works with your own Claude Code and its sign-in. There’s no account, no server of ours, and it doesn’t report anything to anybody.</p></div>
+  <dl class="plain">
+    <div><dt>Two small programs in Linux</dt><dd>In <code>~/.local/bin</code>. One keeps your sessions going when no window is open.</dd></div>
+    <div><dt>One in Windows</dt><dd>In your user’s Programs folder. No administrator needed.</dd></div>
+    <div><dt>Hooks in Claude Code’s settings</dt><dd>Only if you say yes. They’re how it knows who needs you. A copy of the file is kept, and a switch in Settings takes them out.</dd></div>
+    <div><dt>The internet</dt><dd>Marigold itself never connects. Claude Code does, as always. A web page that Claude made for you may load its own fonts or scripts when you open it.</dd></div>
+  </dl>
+</section>
+
+<section class="wrap two">
+  <div><h2>What it isn’t yet</h2><p class="lead">It’s a young student project. Better you read this here than find it out.</p></div>
+  <dl class="plain">
+    <div><dt>For Windows with WSL only</dt><dd>On a Mac or a Linux desktop there’s no window. The <a href="guide.html#terminal">terminal commands</a> work in any Linux.</dd></div>
+    <div><dt>Not signed</dt><dd>Windows may warn about an unknown publisher. The installer compares each file with the sums of the release.</dd></div>
+    <div><dt>Chats of Claude Code</dt><dd>Gemini sessions run in it too, but you see their terminal, not a chat.</dd></div>
+    <div><dt>64-bit Intel and AMD</dt><dd>No version for ARM so far.</dd></div>
+  </dl>
+</section>
+</main>
+<footer class="wrap"><p>Made in the open under the MIT licence: <a href="https://github.com/Lukefrost112/marigold">code</a>, <a href="https://github.com/Lukefrost112/marigold/issues">problems and wishes</a>. How it looks and behaves is written down as two skills for Claude Code: <a href="https://lukefrost112.github.io/not-vibe-coded/">not-vibe-coded</a> and <a href="https://lukefrost112.github.io/ux-that-works/">ux-that-works</a>.</p><p>Not made by or connected to Anthropic, who make Claude. Type: Figtree and JetBrains Mono, under the <a href="fonts/LICENSES.txt">SIL Open Font License</a>.</p></footer>
+<script src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+[package]
+name = "clawd"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+
+[dependencies]
+portable-pty.workspace = true
+vt100.workspace = true
+nix.workspace = true
+serde.workspace = true
+# preserve_order: settings.json keeps its keys where they were.
+serde_json = { workspace = true, features = ["preserve_order"] }
+anyhow.workspace = true
+libc = "0.2"
+
+[lib]
+name = "clawd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "marigold"
+path = "src/main.rs"
+
+[[bin]]
+name = "marigold-keeper"
+path = "src/bin/marigold-keeper.rs"

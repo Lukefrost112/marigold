@@ -1,0 +1,136 @@
+{
+ "runId": "wf_test-1",
+ "timestamp": "2026-01-01T00:00:00.000Z",
+ "taskId": "t1",
+ "scriptPath": "/home/u/.claude/projects/-home-u/sess/workflows/scripts/research-and-verify-wf_test-1.js",
+ "result": [],
+ "agentCount": 4,
+ "logs": [],
+ "durationMs": 300000,
+ "summary": "Research a topic, verify it, recommend",
+ "workflowName": "research-and-verify",
+ "status": "completed",
+ "startTime": 1000000,
+ "phases": [
+  {
+   "title": "Research",
+   "detail": "two angles in parallel"
+  },
+  {
+   "title": "Verify",
+   "detail": "check the claims"
+  },
+  {
+   "title": "Recommend",
+   "detail": "one answer"
+  }
+ ],
+ "defaultModel": "claude-opus-5-5",
+ "workflowProgress": [
+  {
+   "type": "workflow_phase",
+   "index": 1,
+   "title": "Research"
+  },
+  {
+   "type": "workflow_phase",
+   "index": 2,
+   "title": "Verify"
+  },
+  {
+   "type": "workflow_phase",
+   "index": 3,
+   "title": "Recommend"
+  },
+  {
+   "type": "workflow_agent",
+   "index": 1,
+   "label": "research:github",
+   "phaseIndex": 1,
+   "phaseTitle": "Research",
+   "agentId": "a1",
+   "model": "claude-opus-5-5",
+   "state": "done",
+   "startedAt": 1000000,
+   "queuedAt": 999990,
+   "attempt": 1,
+   "lastToolName": "SubagentHandback",
+   "lastToolSummary": "(summary)",
+   "promptPreview": "(prompt)",
+   "promptFramed": true,
+   "lastProgressAt": 1060000,
+   "tokens": 1000,
+   "toolCalls": 5,
+   "durationMs": 60000,
+   "resultPreview": "(result)"
+  },
+  {
+   "type": "workflow_agent",
+   "index": 2,
+   "label": "research:official",
+   "phaseIndex": 1,
+   "phaseTitle": "Research",
+   "agentId": "a2",
+   "model": "claude-opus-5-5",
+   "state": "done",
+   "startedAt": 1000000,
+   "queuedAt": 999990,
+   "attempt": 1,
+   "lastToolName": "SubagentHandback",
+   "lastToolSummary": "(summary)",
+   "promptPreview": "(prompt)",
+   "promptFramed": true,
+   "lastProgressAt": 1090000,
+   "tokens": 1000,
+   "toolCalls": 5,
+   "durationMs": 90000,
+   "resultPreview": "(result)"
+  },
+  {
+   "type": "workflow_agent",
+   "index": 3,
+   "label": "verify:github",
+   "phaseIndex": 2,
+   "phaseTitle": "Verify",
+   "agentId": "a3",
+   "model": "claude-opus-5-5",
+   "state": "done",
+   "startedAt": 1100000,
+   "queuedAt": 1099990,
+   "attempt": 1,
+   "lastToolName": "SubagentHandback",
+   "lastToolSummary": "(summary)",
+   "promptPreview": "(prompt)",
+   "promptFramed": true,
+   "lastProgressAt": 1180000,
+   "tokens": 1000,
+   "toolCalls": 5,
+   "durationMs": 80000,
+   "resultPreview": "(result)"
+  },
+  {
+   "type": "workflow_agent",
+   "index": 4,
+   "label": "recommend",
+   "phaseIndex": 3,
+   "phaseTitle": "Recommend",
+   "agentId": "a4",
+   "model": "claude-opus-5-5",
+   "state": "done",
+   "startedAt": 1200000,
+   "queuedAt": 1199990,
+   "attempt": 1,
+   "lastToolName": "SubagentHandback",
+   "lastToolSummary": "(summary)",
+   "promptPreview": "(prompt)",
+   "promptFramed": true,
+   "lastProgressAt": 1300000,
+   "tokens": 1000,
+   "toolCalls": 5,
+   "durationMs": 100000,
+   "resultPreview": "(result)"
+  }
+ ],
+ "totalTokens": 4000,
+ "totalToolCalls": 20
+}

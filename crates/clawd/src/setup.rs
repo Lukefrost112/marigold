@@ -1,0 +1,325 @@
+//! `marigold setup`: Claude Code reports to Marigold through its hooks (`~/.claude/settings.json`, or
+//! `$CLAUDE_CONFIG_DIR`). They are added next to what is there, with a copy of the file first, and
+//! `marigold setup --remove` takes out exactly these. `marigold where` says what is on this machine.
+
+use anyhow::{Context, Result, bail};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+
+/// What Claude Code tells: enough to know what a session does, whom it waits for and what still runs.
+pub const EVENTS: [&str; 14] = [
+    "SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest",
+    "Notification", "SubagentStart", "SubagentStop", "PreCompact", "PostCompact", "Stop", "StopFailure",
+];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Here {
+    pub distro: String,
+    pub home: String,
+    pub runtime: String,
+    pub version: &'static str,
+    /// Where `claude` and `agy` are; null: not installed.
+    pub claude: Option<PathBuf>,
+    pub agy: Option<PathBuf>,
+    /// Claude Code's own first start is done (its look, and signing in).
+    pub signed_in: bool,
+    /// Claude Code reports to Marigold.
+    pub hooks: bool,
+    /// Something to write down what you say (Whisper).
+    pub voice: bool,
+}
+
+pub fn here() -> Here {
+    let find = |name| crate::paths::find_program_as_you(name).map(|p| p.0);
+    let home = crate::paths::linux_home();
+    Here {
+        distro: std::env::var("WSL_DISTRO_NAME").unwrap_or_default(),
+        runtime: crate::paths::runtime_dir().display().to_string(),
+        version: env!("CARGO_PKG_VERSION"),
+        claude: find("claude"),
+        agy: find("agy"),
+        signed_in: signed_in(&home),
+        hooks: read(&settings_path()).is_ok_and(|s| reports(&s)),
+        voice: crate::paths::find_program("whisper-server").is_some(),
+        home,
+    }
+}
+
+fn signed_in(home: &str) -> bool {
+    // With CLAUDE_CONFIG_DIR it is in there, else beside ~/.claude.
+    let file = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| home.into()).join(".claude.json");
+    read(&file).is_ok_and(|c| c.get("hasCompletedOnboarding") == Some(&Value::Bool(true)))
+}
+
+pub fn settings_path() -> PathBuf {
+    if let Some(p) = std::env::var_os("MARIGOLD_CLAUDE_SETTINGS") {
+        return p.into();
+    }
+    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| crate::paths::home().join(".claude")).join("settings.json")
+}
+
+fn read(path: &Path) -> Result<Map<String, Value>> {
+    match std::fs::read_to_string(path) {
+        Ok(t) if t.trim().is_empty() => Ok(Map::new()),
+        Ok(t) => match serde_json::from_str(&t) {
+            Ok(Value::Object(m)) => Ok(m),
+            Ok(_) => bail!("{} is not a list of settings, so nothing was changed", path.display()),
+            Err(e) => bail!("{} can't be read as JSON ({e}), so nothing was changed", path.display()),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+/// One of ours, also by the program's first name (`clawd hook`).
+fn ours(hook: &Value) -> bool {
+    let command = hook.get("command").and_then(Value::as_str).unwrap_or("");
+    let (program, rest) = match command.trim_start().strip_prefix('"').and_then(|c| c.split_once('"')) {
+        Some(quoted) => quoted,
+        None => command.trim_start().split_once(' ').unwrap_or((command, "")),
+    };
+    let name = program.rsplit('/').next().unwrap_or("");
+    matches!(name, "marigold" | "clawd") && rest.split_whitespace().next() == Some("hook")
+}
+
+fn has(settings: &Map<String, Value>, event: &str) -> bool {
+    let groups = settings.get("hooks").and_then(|h| h.get(event)).and_then(Value::as_array);
+    groups.is_some_and(|g| g.iter().filter_map(|g| g.get("hooks")?.as_array()).flatten().any(ours))
+}
+
+/// Enough of them to say who needs you.
+pub fn reports(settings: &Map<String, Value>) -> bool {
+    ["UserPromptSubmit", "Notification", "Stop"].iter().all(|e| has(settings, e))
+}
+
+/// Add what is missing. `Err`: the file holds something else where the hooks belong.
+pub fn add(settings: &mut Map<String, Value>, command: &str) -> Result<usize> {
+    let mut added = 0;
+    for event in EVENTS {
+        if has(settings, event) {
+            continue;
+        }
+        let hooks = settings.entry("hooks").or_insert_with(|| json!({})).as_object_mut().context("\"hooks\" in the settings is not what Claude Code expects, so nothing was changed")?;
+        let groups = hooks.entry(event).or_insert_with(|| json!([])).as_array_mut().with_context(|| format!("\"{event}\" in the settings is not what Claude Code expects, so nothing was changed"))?;
+        groups.push(json!({ "hooks": [{ "type": "command", "command": command, "timeout": 2 }] }));
+        added += 1;
+    }
+    Ok(added)
+}
+
+/// Take ours out, and what is empty because of that.
+pub fn remove(settings: &mut Map<String, Value>) -> usize {
+    let mut gone = 0;
+    let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else { return 0 };
+    for groups in hooks.values_mut().filter_map(Value::as_array_mut) {
+        groups.retain_mut(|g| {
+            let Some(list) = g.get_mut("hooks").and_then(Value::as_array_mut) else { return true };
+            let before = list.len();
+            list.retain(|h| !ours(h));
+            gone += before - list.len();
+            before == list.len() || !list.is_empty()
+        });
+    }
+    if gone > 0 {
+        hooks.retain(|_, g| g.as_array().is_none_or(|g| !g.is_empty()));
+        if hooks.is_empty() {
+            settings.remove("hooks");
+        }
+    }
+    gone
+}
+
+/// Replace the file in one step, with a copy of the old one beside it.
+fn write(path: &Path, before: &Map<String, Value>, settings: Map<String, Value>) -> Result<()> {
+    // A link (dotfiles kept elsewhere) stays a link.
+    let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let dir = path.parent().context("no folder for the settings")?;
+    std::fs::create_dir_all(dir)?;
+    if path.exists() {
+        std::fs::copy(path, path.with_extension("json.before-marigold")).context("copying the settings first")?;
+    }
+    let tmp = path.with_extension(format!("json.marigold-{}", std::process::id()));
+    std::fs::write(&tmp, serde_json::to_string_pretty(&Value::Object(settings))? + "\n")?;
+    if let Ok(m) = std::fs::metadata(path) {
+        std::fs::set_permissions(&tmp, m.permissions())?;
+    }
+    // Claude Code writes this file too.
+    if read(path)? != *before {
+        std::fs::remove_file(&tmp)?;
+        bail!("{} changed at the same moment, so nothing was written; run it again", path.display());
+    }
+    std::fs::rename(&tmp, path).context("replacing the settings")
+}
+
+/// One word for a shell, whatever is in it.
+fn quoted(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// Between Claude Code and your own status line, if you have one: `marigold statusline --then 'your command'`.
+fn add_statusline(settings: &mut Map<String, Value>, exe: &str) -> bool {
+    let old = settings.get("statusLine").and_then(|l| l.get("command")).and_then(Value::as_str).map(str::to_string);
+    if old.as_deref().is_some_and(|c| c.contains("marigold") && c.contains(" statusline")) {
+        return false;
+    }
+    let mut line = settings.get("statusLine").and_then(Value::as_object).cloned().unwrap_or_default();
+    line.insert("type".into(), json!("command"));
+    line.insert("command".into(), json!(match old {
+        Some(c) => format!("{exe} statusline --then {}", quoted(&c)),
+        None => format!("{exe} statusline"),
+    }));
+    settings.insert("statusLine".into(), Value::Object(line));
+    true
+}
+
+fn remove_statusline(settings: &mut Map<String, Value>) -> bool {
+    let Some(c) = settings.get("statusLine").and_then(|l| l.get("command")).and_then(Value::as_str) else { return false };
+    if !(c.contains("marigold") && c.contains(" statusline")) {
+        return false;
+    }
+    match c.split_once(" --then ").and_then(|(_, q)| q.strip_prefix('\'')?.strip_suffix('\'')) {
+        Some(q) => {
+            let own = q.replace(r"'\''", "'");
+            settings["statusLine"]["command"] = json!(own);
+        }
+        None => drop(settings.shift_remove("statusLine")),
+    }
+    true
+}
+
+/// `marigold statusline`: note how much of the week is used, then say what your own status line says, or the model.
+pub fn statusline(args: &[String]) {
+    use std::io::{Read, Write};
+    let mut said = String::new();
+    let _ = std::io::stdin().read_to_string(&mut said);
+    let v: Value = serde_json::from_str(&said).unwrap_or_default();
+    if let Some(p) = v.pointer("/rate_limits/seven_day/used_percentage").and_then(Value::as_f64) {
+        let file = crate::usage::path();
+        let text = json!({ "seven_day": { "percent": p, "resets_at": v.pointer("/rate_limits/seven_day/resets_at") } }).to_string();
+        let tmp = file.with_extension(format!("json.{}", std::process::id()));
+        if file.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, &file);
+        }
+    }
+    if let [then, command] = args && then == "--then" {
+        if let Ok(mut c) = std::process::Command::new("sh").args(["-c", command]).stdin(std::process::Stdio::piped()).spawn() {
+            if let Some(mut i) = c.stdin.take() {
+                let _ = i.write_all(said.as_bytes());
+            }
+            let _ = c.wait();
+        }
+        return;
+    }
+    println!("{}", v.pointer("/model/display_name").and_then(Value::as_str).unwrap_or("Claude"));
+}
+
+pub fn run(args: &[String]) -> Result<String> {
+    if let Some(a) = args.iter().find(|a| !["--remove", "--limits"].contains(&a.as_str())) {
+        bail!("marigold setup doesn't know {a}");
+    }
+    let path = settings_path();
+    let before = read(&path)?;
+    let mut settings = before.clone();
+    if args.iter().any(|a| a == "--remove") {
+        let line = remove_statusline(&mut settings);
+        let n = remove(&mut settings);
+        if n == 0 && !line {
+            return Ok(format!("Claude Code wasn't reporting to Marigold ({}).\n", path.display()));
+        }
+        write(&path, &before, settings)?;
+        return Ok(format!("Taken out of {} ({n} hooks). The file as it was: settings.json.before-marigold\n", path.display()));
+    }
+    let exe = std::env::current_exe()?;
+    let exe = exe.to_str().context("the path of this program can't be written down")?;
+    let command = if exe.contains(' ') { format!("\"{exe}\" hook") } else { format!("{exe} hook") };
+    let n = add(&mut settings, &command)?;
+    let line = args.iter().any(|a| a == "--limits") && add_statusline(&mut settings, command.trim_end_matches(" hook"));
+    if n == 0 && line {
+        write(&path, &before, settings)?;
+        return Ok("The week's use shows in Marigold after the next answer. The file as it was: settings.json.before-marigold\n".into());
+    }
+    if n == 0 {
+        return Ok("Claude Code reports to Marigold already.\n".into());
+    }
+    let copy = path.exists();
+    write(&path, &before, settings)?;
+    Ok(format!("Claude Code reports to Marigold now ({n} hooks in {}).{}\nSessions that run already begin to do so when they are started again.\n", path.display(), if copy { " The file as it was: settings.json.before-marigold" } else { "" }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(v: Value) -> Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn hooks_go_in_next_to_others_and_out_again() {
+        let mine = json!({ "matcher": "compact", "hooks": [{ "type": "command", "command": "cat notes" }] });
+        let start = map(json!({ "theme": "dark", "hooks": { "SessionStart": [mine], "Stop": [] }, "model": "opus" }));
+        let mut s = start.clone();
+        assert!(!reports(&s));
+        assert_eq!(add(&mut s, "/home/ana/.local/bin/marigold hook").unwrap(), EVENTS.len());
+        assert!(reports(&s));
+        assert_eq!(s["hooks"]["SessionStart"].as_array().unwrap().len(), 2, "beside the other one");
+        assert_eq!(add(&mut s, "x hook").unwrap(), 0, "a second time adds nothing");
+        assert_eq!(remove(&mut s), EVENTS.len());
+        assert_eq!(s["hooks"], json!({ "SessionStart": [mine] }));
+        assert_eq!((&s["theme"], &s["model"]), (&json!("dark"), &json!("opus")));
+        let mut none = Map::new();
+        add(&mut none, "\"/home/a b/marigold\" hook").unwrap();
+        remove(&mut none);
+        assert!(none.is_empty(), "as before: {none:?}");
+    }
+
+    #[test]
+    fn your_own_status_line_stays_and_comes_back() {
+        let own = "~/bin/line.sh --a 'b c' | head -1";
+        let start = map(json!({ "statusLine": { "type": "command", "command": own, "padding": 1 } }));
+        let mut s = start.clone();
+        assert!(add_statusline(&mut s, "/x/marigold") && !add_statusline(&mut s, "/x/marigold"));
+        assert_eq!(s["statusLine"]["command"], r"/x/marigold statusline --then '~/bin/line.sh --a '\''b c'\'' | head -1'");
+        assert!(remove_statusline(&mut s));
+        assert_eq!(s, start);
+        let mut none = Map::new();
+        add_statusline(&mut none, "/x/marigold");
+        assert!(remove_statusline(&mut none) && none.is_empty() && !remove_statusline(&mut none));
+        let mut other = map(json!({ "statusLine": { "command": "mine" } }));
+        assert!(!remove_statusline(&mut other));
+    }
+
+    #[test]
+    fn only_ours_are_ours() {
+        for (c, yes) in [("marigold hook", true), ("clawd hook", true), ("/home/ana/.local/bin/marigold hook", true), ("\"/home/a b/marigold\" hook", true), ("marigold ls", false), ("other hook", false), ("echo marigold hook", false), ("", false)] {
+            assert_eq!(ours(&json!({ "command": c })), yes, "{c}");
+        }
+        // One group with ours and another's: only ours goes.
+        let mut s = map(json!({ "hooks": { "Stop": [{ "hooks": [{ "command": "clawd hook" }, { "command": "ding" }] }] } }));
+        assert_eq!(remove(&mut s), 1);
+        assert_eq!(s["hooks"]["Stop"][0]["hooks"], json!([{ "command": "ding" }]));
+    }
+
+    #[test]
+    fn a_file_we_do_not_understand_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("clawd-setup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        for text in ["{ // a comment\n}", "[1]"] {
+            std::fs::write(&p, text).unwrap();
+            assert!(read(&p).is_err());
+        }
+        assert!(add(&mut map(json!({ "hooks": [] })), "x").is_err());
+        std::fs::write(&p, "{\"b\":1,\"a\":2}").unwrap();
+        let before = read(&p).unwrap();
+        let mut now = before.clone();
+        add(&mut now, "marigold hook").unwrap();
+        write(&p, &before, now).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.find("\"b\"").unwrap() < text.find("\"a\"").unwrap(), "in the order they were: {text}");
+        assert_eq!(std::fs::read_to_string(dir.join("settings.json.before-marigold")).unwrap(), "{\"b\":1,\"a\":2}");
+        assert!(write(&p, &before, Map::new()).is_err(), "changed meanwhile");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

@@ -1,0 +1,4 @@
+{"type":"ai-title","aiTitle":"relaunch-anonymous-study-site","sessionId":"bbbb-2222"}
+{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"image","source":{}},{"type":"text","text":"make the site anonymous"}]},"uuid":"u1","cwd":"/home/u/notes","sessionId":"bbbb-2222"}
+{"type":"custom-title","customTitle":"Photo Website","sessionId":"bbbb-2222"}
+{"type":"attachment","attachment":{"x":1},"sessionId":"bbbb-2222"}

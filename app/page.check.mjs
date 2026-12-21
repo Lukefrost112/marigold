@@ -1,0 +1,1270 @@
+// Drives the page in headless Chromium with the fake sessions, and takes screenshots.
+// Run: npm run build && npm run check (CHROMIUM=<path> uses a browser that is already there)
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { chromium } from "playwright";
+import { preview } from "vite";
+
+mkdirSync("shots", { recursive: true });
+const server = await preview({ preview: { port: Number(process.env.PORT ?? 4199), host: "127.0.0.1" } });
+const at = `http://127.0.0.1:${process.env.PORT ?? 4199}/`;
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+// Ten seconds is long for a page on this machine: what isn't there by then won't come.
+const newPage = browser.newPage.bind(browser);
+browser.newPage = async (o) => { const p = await newPage(o); p.setDefaultTimeout(10_000); return p; };
+try {
+  // Parts that need nothing of each other run side by side, a few at a time. PART=motion,runs: only those.
+  const only = process.env.PART?.split(",");
+  const problems = [];
+  const parts = (process.env.THEME ?? "dark,light").split(",").flatMap((colorScheme) => [
+    ["ux", async () => {
+      // What people looked for and didn't find (walk.plan.mjs has the ways themselves).
+      const u = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      u.on("pageerror", (e) => problems.push(String(e)));
+      const row = (n) => u.locator(`nav button.row[aria-label^="${n} ("]`), box = u.locator(".composer textarea"), calls = (s) => u.evaluate((s) => window.calls.filter((c) => c.startsWith(s)), s);
+      const say = (rows) => u.evaluate((rows) => window.say.sessions({ rows: window.say.rows.map((r) => ({ ...r, ...rows[r.name] })) }), rows);
+      await u.goto(at);
+      // The row that waits says what for, and the question names the session.
+      assert.match(await row("shopfront").innerText(), /git push origin fix-support/);
+      await u.getByRole("heading", { name: "shopfront wants to run this" }).waitFor();
+      // Come here with the box empty: its numbers answer, and Enter does nothing.
+      await row("footbridge").click();
+      await u.getByText("Found it.").waitFor();
+      await u.keyboard.press("Control+1");
+      await u.waitForFunction(() => document.activeElement?.tagName === "H2");
+      await u.waitForTimeout(450);
+      await u.keyboard.press("Enter");
+      assert.deepEqual(await calls("answer"), [], "Enter approves nothing");
+      await u.keyboard.press("1");
+      await u.waitForFunction(() => window.calls.includes("answer shopfront 0"));
+      // What finishes while you are elsewhere is new until you look, also after a restart. One you stopped isn't.
+      const fresh = () => u.locator("nav .row[data-new] .name").allInnerTexts();
+      assert.deepEqual(await fresh(), []);
+      await row("footbridge").click();
+      await say({ notes: { status: "working", since_ms: Date.now() } });
+      await say({ notes: { status: "idle", note: "Written down.", since_ms: Date.now() + 5 }, research: { note: "", since_ms: Date.now() + 5 } });
+      await u.waitForFunction(() => document.querySelectorAll("nav .row[data-new]").length === 1);
+      assert.deepEqual(await fresh(), ["notes"]);
+      assert.match(await row("notes").getAttribute("aria-label"), /finished, and you haven't looked yet/);
+      await row("notes").click();
+      await u.waitForFunction(() => !document.querySelector("nav .row[data-new]"));
+      // The third click on a session shows its key, for a moment; who uses the key isn't told again.
+      await u.evaluate(() => localStorage.removeItem("key-hints"));
+      await u.reload();
+      for (const n of ["research", "old-run"]) await row(n).click();
+      assert.equal(await u.locator("nav .row kbd").count(), 0);
+      await row("footbridge").click();
+      assert.equal(await row("footbridge").locator("kbd").innerText(), "Ctrl+2");
+      await u.keyboard.press("Control+3");
+      assert.equal(await u.locator("nav .row kbd").count(), 0);
+      for (const n of ["notes", "research", "footbridge", "research"]) await row(n).click();
+      assert.equal(await u.locator("nav .row kbd").count(), 0, "known by now");
+      // Everything can be found by another word for it.
+      await row("footbridge").click();
+      await u.getByText("Found it.").waitFor();
+      for (const [word, name] of [["kill", "Stop the session…"], ["cancel", "Stop what it's doing"], ["title", "Rename"], ["favorite", "Pin"], ["diff", "Files"], ["dark", "Settings"], ["last week", "Resume"], ["voice", "Talk instead of typing"]]) {
+        await u.keyboard.press("Control+k");
+        await u.getByPlaceholder("Search sessions and actions").fill(word);
+        const hit = u.locator(".find [cmdk-item]").first();
+        await hit.waitFor();
+        assert.ok((await hit.innerText()).startsWith(name), `"${word}" finds ${name}, not ${await hit.innerText()}`);
+        await u.keyboard.press("Escape");
+      }
+      await u.keyboard.press("Control+k");
+      await u.keyboard.type("cancel");
+      await u.keyboard.press("Enter");
+      await u.waitForFunction(() => window.calls.includes("interrupt footbridge"));
+      // The model stands under the name, and opens Claude's own menu; what you are writing stays.
+      await row("notes").click();
+      await box.fill("half a thought");
+      await u.getByRole("button", { name: "Opus 5.5. Change the model" }).click();
+      await u.waitForFunction(() => window.calls.some((c) => c === "send notes /model"));
+      assert.equal(await box.inputValue(), "half a thought");
+      // A subagent's own box has the keys as soon as it is there.
+      await row("footbridge").click();
+      await u.locator("nav .subs").getByRole("button", { name: /Check the plot code/ }).click();
+      await u.waitForFunction(() => document.activeElement?.matches("[role=dialog] textarea"));
+      await u.keyboard.press("Escape");
+      // The advisor: asked, whom, how long; what is sealed is said to be. One without an answer isn't shown once something follows.
+      const advice = (items) => u.evaluate((items) => window.say.chat({ session: "footbridge", update: { from: 4, earlier: false, items } }), items);
+      const asked = { kind: "advice", model: "claude-fable-5-2", since_ms: Date.now() - 134_000, until_ms: null, failed: false, text: null };
+      await advice([asked]);
+      await u.getByRole("button", { name: /^Asking the advisor, Fable 5\.2/ }).getByText("2m").waitFor();
+      await advice([asked, { ...asked, until_ms: Date.now() - 60_000 }]);
+      const sealed = u.getByRole("button", { name: /^Asked the advisor, Fable 5\.2\s*1m$/ });
+      await sealed.click();
+      await u.getByText("nobody but Claude can read them").waitFor();
+      assert.equal(await u.getByRole("button", { name: /^Asking the advisor/ }).count(), 0);
+      await advice([{ ...asked, until_ms: Date.now(), text: { text: "Look at the **load cases**.", cut: false } }, { ...asked, until_ms: Date.now(), failed: true }]);
+      await u.getByRole("button", { name: /^Asked the advisor.*failed$/ }).waitFor();
+      await u.getByRole("button", { name: /^Asked the advisor/ }).first().click();
+      await u.locator("[role=log] strong", { hasText: "load cases" }).waitFor();
+      // "Latest" goes away when it is pressed: the keys go to the message box, not to nowhere.
+      await row("notes").click();
+      await row("footbridge").click();
+      await advice(Array.from({ length: 40 }, (_, i) => ({ kind: "reply", text: `Line ${i}`, cut: false })));
+      await u.getByText("Line 39").waitFor();
+      await u.locator("[role=log]").hover();
+      await u.mouse.wheel(0, -600);
+      await u.getByRole("button", { name: "Latest" }).focus();
+      await u.keyboard.press("Enter");
+      await u.locator(".latest").waitFor({ state: "detached" });
+      assert.ok(await u.evaluate(() => document.activeElement.matches(".composer textarea")), "the keys are in the message box");
+      // The session's tile in the corner: as far from the side as from the top.
+      const corner = await u.evaluate(() => { const p = document.querySelector(".pane > .head").parentElement.getBoundingClientRect(), f = document.querySelector(".head .face").getBoundingClientRect(); return [f.left - p.left, f.top - p.top]; });
+      assert.ok(Math.abs(corner[0] - corner[1]) < 1, `the corner is even: ${corner}`);
+      // An opened command: its two parts, no box that scrolls, all of it when asked, and a sign stays the letters it was written with.
+      await u.evaluate(() => window.say.chat({ session: "footbridge", update: { from: 0, earlier: false, items: [{ kind: "tool", id: "x", name: "Bash", summary: "Running ls -la", detail: { text: "cd app; ls -la <b>", cut: false }, files: [], made: null, result: { text: { text: "a !== b\n".repeat(40), cut: false }, error: false, images: 0 } }] } }));
+      const ran = u.getByRole("button", { name: "Ran ls -la" });
+      await ran.click();
+      assert.deepEqual(await u.locator(".part pre").evaluateAll((all) => all.map((e) => [e.textContent.split("\n").length, getComputedStyle(e).overflowY, getComputedStyle(e).fontVariantLigatures])), [[1, "hidden", "none"], [40, "hidden", "none"]]);
+      const folded = (await u.locator(".part pre").last().boundingBox()).height;
+      await u.getByRole("button", { name: "Show all 40 lines" }).click();
+      await u.waitForTimeout(500);
+      assert.ok((await u.locator(".part pre").last().boundingBox()).height > folded + 100, "all of it");
+      await u.getByRole("button", { name: "Show less" }).click();
+      await u.waitForTimeout(500);
+      assert.equal(Math.round((await u.locator(".part pre").last().boundingBox()).height), Math.round(folded));
+      // Sending, with the pauses of a real session: the message goes up once. It is never gone, never twice, never in the queue, and the
+      // box is empty in the same picture in which the message is in the chat.
+      await u.goto(`${at}?real`);
+      await row("notes").click();
+      await u.getByText("Found it.").waitFor();
+      await box.fill("Okay, so here is a test of the dictation in the text box, just to see if it works. ".repeat(3).trim());
+      await u.waitForTimeout(450);
+      await u.evaluate(() => {
+        window.seen_ = [];
+        const look = () => {
+          const all = [...document.querySelectorAll("[role=log] .you")], mine = all.filter((e) => e.textContent.startsWith("Okay, so"));
+          window.seen_.push({ t: performance.now(), over: document.querySelector("[role=log]").textContent.includes("It works."), n: mine.length, y: mine[0]?.getBoundingClientRect().y ?? null, box: document.querySelector(".composer textarea").value.length, pale: mine[0] ? Number(getComputedStyle(mine[0]).opacity) < 0.99 : false, queue: !!document.querySelector(".dock ol, .dock .queue") });
+          if (window.seen_.length < 90) requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+      await u.keyboard.press("Enter");
+      await u.waitForFunction(() => window.seen_.length >= 90);
+      const seen = await u.evaluate(() => window.seen_), first = seen.findIndex((s) => s.n > 0), sent = seen.slice(first).filter((s) => !s.over);
+      assert.ok(first >= 0 && sent.every((s) => s.n === 1), `there once, all the time: ${seen.map((s) => s.n).join("")}`);
+      assert.ok(sent.every((s) => s.box === 0 && !s.pale), "not in the box as well, and not pale");
+      const ys = sent.map((s) => s.y), downs = ys.filter((y, i) => i && y > ys[i - 1] + 1);
+      assert.deepEqual(downs, [], "it only goes up");
+      const steps = ys.map((y, i) => (i ? ys[i - 1] - y : 0));
+      // A big step is only allowed where the browser itself skipped frames (a busy computer).
+      const big = steps.findIndex((d) => d >= (ys[0] - ys.at(-1)) * 0.6), late = big > 0 ? sent[big].t - sent[big - 1].t : 0;
+      assert.ok(big < 0 ? steps.filter((d) => Math.round(d) > 0).length >= 4 : late > 34, `in steps, not in one jump: ${steps.map(Math.round).filter(Boolean)}, the big one after ${Math.round(late)} ms`);
+      await u.goto(at);
+      await row("footbridge").click();
+      await u.getByText("Found it.").waitFor();
+      // Two in one folder: it says so, and doesn't offer the conversation the other one is in.
+      await u.keyboard.press("Control+Shift+n");
+      const start = u.getByRole("dialog", { name: "New session" });
+      await start.getByRole("button", { name: /footbridge/ }).click();
+      await start.getByText("footbridge is open in this folder already.").waitFor();
+      assert.equal(await start.getByRole("checkbox").count(), 0);
+      await start.getByLabel("Folder", { exact: true }).fill("/tmp");
+      await start.getByRole("checkbox").waitFor();
+      await u.close();
+    }],
+    ["work", async () => {
+      // How much runs: a line above the message box, once, and a list of it. Everything in it opens.
+      const w = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      w.on("pageerror", (e) => problems.push(String(e)));
+      w.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+      const did = (start) => w.evaluate((s) => window.calls.filter((c) => c.startsWith(s)), start);
+      await w.goto(`${at}?busy`);
+      await w.locator('nav button.row[aria-label^="footbridge ("]').click();
+      const line = w.locator(".running-line");
+      await line.waitFor();
+      assert.equal(await line.count(), 1, "one line of what runs");
+      assert.equal(await line.innerText(), "2 subagents\n1 workflow, 33 of 48 agents done\n3 background commands");
+      await w.locator("nav .subs").getByText("+ 1 subagent, 3 commands").waitFor();
+      await line.click();
+      await w.locator(".running-list").getByRole("button", { name: /^check-every-sheet/ }).click();
+      const flow = w.getByRole("dialog", { name: "check-every-sheet" });
+      await flow.getByText("33 of 48").waitFor();
+      await flow.getByText("24 of 24 done").waitFor();
+      // One of its agents: read only, and it says why. Back to the workflow.
+      await flow.getByRole("button", { name: /^Sheet 10, both answers/ }).click();
+      await w.getByText("no way to write to a workflow's agents").waitFor();
+      await w.getByRole("button", { name: /^Back/ }).click();
+      await flow.getByText("33 of 48").waitFor();
+      await w.keyboard.press("Escape");
+      await flow.waitFor({ state: "detached" });
+      // A command: what it prints; stopping it stops only it.
+      await w.locator(".running-list").getByRole("button", { name: /^Start the site/ }).click();
+      const job = w.getByRole("dialog", { name: "Start the site for a look" });
+      await job.getByText("GET /sheet/60").waitFor();
+      await job.getByRole("button", { name: "Stop command", exact: true }).click();
+      await job.getByText(/ago/).first().waitFor();
+      assert.deepEqual(await did("end"), ["end footbridge job b-dev"]);
+      await w.keyboard.press("Escape");
+      await line.getByText("2 background commands").waitFor();
+      // A subagent takes a message, and says so when it doesn't get there.
+      await w.locator(".running-list").getByRole("button", { name: /^Check the plot code/ }).click();
+      const agent = w.getByRole("dialog", { name: "Check the plot code" }), tell = agent.getByRole("textbox");
+      await tell.fill("Look at the load cases too");
+      await tell.press("Enter");
+      await agent.getByRole("region", { name: "It reads this next" }).getByText("Look at the load cases too").waitFor();
+      assert.deepEqual(await did("tell"), ["tell footbridge a-plot Look at the load cases too"]);
+      assert.equal(await tell.inputValue(), "");
+      await tell.fill("this will fail");
+      await tell.press("Enter");
+      await agent.getByRole("alert").getByText("it isn't running any more").waitFor();
+      assert.equal(await tell.inputValue(), "this will fail", "what you wrote stays");
+      // Talking works there too, into that box and not into the other.
+      await tell.fill("");
+      await w.keyboard.down(" "); await w.waitForTimeout(550); await w.keyboard.up(" ");
+      await w.waitForFunction(() => document.querySelector("[role=dialog] textarea").value === "check the midspan too");
+      assert.equal(await w.locator(".composer textarea").inputValue(), "");
+      await w.close();
+    }],
+    ["talking", async () => {
+      // Hold Space to talk. A short press is a space, at once; a hold takes that space back and writes the words where the caret is.
+      const v = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      v.on("pageerror", (e) => problems.push(String(e)));
+      await v.goto(at);
+      await v.locator('nav button.row[aria-label^="notes ("]').click();
+      const box = v.getByRole("textbox", { name: "Message notes" }), did = () => v.evaluate(() => window.calls.filter((c) => /^(voice|send)/.test(c)));
+      const hold = async (ms) => { await v.keyboard.down(" "); for (let t = 0; t < ms; t += 50) { await v.waitForTimeout(50); if (t > 250) await v.keyboard.down(" "); } };
+      await box.click();
+      await v.keyboard.type("one two");
+      await v.keyboard.press(" ");
+      assert.equal(await box.inputValue(), "one two ", "a space is there at once");
+      assert.deepEqual(await did(), []);
+      await box.fill("before after");
+      for (let i = 0; i < 6; i++) await v.keyboard.press("ArrowLeft");
+      await hold(600);
+      await v.getByText("Listening. Let go when you're done").waitFor();
+      assert.equal(await box.inputValue(), "before after", "the held space is taken back, however often the key repeats");
+      await v.keyboard.up(" ");
+      await v.waitForFunction(() => document.querySelector(".composer textarea").value === "before check the midspan too after");
+      assert.deepEqual(await did(), ["voice start", "voice stop true"], "nothing is sent by itself");
+      await v.keyboard.type("!");
+      assert.equal(await box.inputValue(), "before check the midspan too! after", "you go on after the words");
+      // Esc throws it away; Claude is not stopped by it.
+      await hold(600); await v.keyboard.press("Escape"); await v.keyboard.up(" ");
+      await v.waitForTimeout(250);
+      assert.deepEqual((await did()).slice(2), ["voice start", "voice stop false"]);
+      assert.equal(await box.inputValue(), "before check the midspan too! after");
+      // Another session while it listens: the words go to the one you talked to.
+      await box.fill(""); await hold(500);
+      await v.keyboard.up(" "); await v.locator('nav button.row[aria-label^="footbridge ("]').click();
+      await v.waitForTimeout(300);
+      assert.equal(await v.getByRole("textbox", { name: "Message footbridge" }).inputValue(), "");
+      await v.locator('nav button.row[aria-label^="notes ("]').click();
+      assert.equal(await box.inputValue(), "check the midspan too");
+      // Sent: it is in the chat before Claude has written it down; one that fails is taken out again and stays in the box.
+      await box.fill("slow one"); await v.keyboard.press("Enter");
+      await v.locator(".you[data-going]", { hasText: "slow one" }).waitFor({ timeout: 300 });
+      await v.locator(".you:not([data-going])", { hasText: "slow one" }).waitFor();
+      assert.equal(await v.locator(".you", { hasText: "slow one" }).count(), 1, "it stands there once");
+      await box.fill("this will fail"); await v.keyboard.press("Enter");
+      await v.getByRole("alert").waitFor();
+      assert.equal(await v.locator(".you", { hasText: "this will fail" }).count(), 0);
+      assert.equal(await box.inputValue(), "this will fail");
+      await v.close();
+    }],
+    ["overview", async () => {
+      // A wide window: what runs, what changed and what you asked stand beside the chat; what you asked takes you there.
+      const o = await browser.newPage({ colorScheme, viewport: { width: 1600, height: 900 } });
+      o.on("pageerror", (e) => problems.push(String(e)));
+      await o.goto(`${at}?busy`);
+      await o.locator('nav button.row[aria-label^="footbridge ("]').click();
+      const over = o.getByRole("complementary", { name: "Overview" });
+      await over.getByText("2 subagents, 1 workflow, 3 commands").waitFor();
+      assert.equal(await o.locator(".running-line").count(), 0, "not the same thing twice");
+      await over.getByRole("button", { name: /^Go to: The deflection plot/ }).click();
+      await o.waitForFunction(() => { const r = [...document.querySelectorAll(".you")].find((e) => e.textContent.startsWith("The deflection")).getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight; });
+      // The chat moves over with what comes and goes beside it, from where it is: no jump, also when you change your mind half-way.
+      await o.waitForTimeout(500);
+      await o.evaluate(() => {
+        window.path = [];
+        const see = () => { const r = document.querySelector(".dock").getBoundingClientRect(); window.path.push([performance.now(), r.left + r.width / 2]); };
+        const each = () => { const c = new MessageChannel(); c.port1.onmessage = see; c.port2.postMessage(0); if (window.path.length < 400) requestAnimationFrame(each); };
+        each();
+      });
+      const toggle = () => o.keyboard.press("Control+i");
+      await toggle(); await o.waitForTimeout(700); await toggle(); await o.waitForTimeout(120); await toggle(); await o.waitForTimeout(700);
+      const path = await o.evaluate(() => window.path), xs = path.map(([, x]) => x), way = Math.max(...xs) - Math.min(...xs);
+      assert.ok(way > 80, `the chat moves (${way})`);
+      // The spring is never faster than 0.65% of its way in a millisecond: more than that between two pictures is a jump.
+      const jumps = path.slice(1).map(([t, x], i) => [Math.round(t - path[i][0]), Math.round(x - path[i][1])]).filter(([dt, dx]) => Math.abs(dx) > way * (0.08 + 0.0075 * dt));
+      assert.deepEqual(jumps, [], `[ms, px] of ${Math.round(way)}`);
+      await o.locator(".running-line").waitFor();
+      await o.reload();
+      await o.locator(".running-line").waitFor();
+      assert.equal(await over.count(), 0, "it stays off after a reload");
+      // Too narrow: no button for it.
+      await o.setViewportSize({ width: 1100, height: 800 });
+      await o.getByRole("button", { name: /^Overview/ }).waitFor({ state: "detached" });
+      await o.close();
+    }],
+    ["switching", async () => {
+      // Back to a chat you looked at: it is there in the next picture, and what was written since comes after it.
+      const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      k.on("pageerror", (e) => problems.push(String(e)));
+      await k.goto(`${at}?away`);
+      const go = (n) => k.locator(`nav button.row[aria-label^="${n} ("]`).click();
+      await go("footbridge"); await k.getByText("Found it.").waitFor();
+      await go("notes"); await k.getByRole("log", { name: /notes/ }).getByText("Found it.").waitFor();
+      const there = await k.evaluate(() => new Promise((r) => {
+        [...document.querySelectorAll("nav button.row")].find((e) => e.getAttribute("aria-label").startsWith("footbridge (")).click();
+        requestAnimationFrame(() => r([document.querySelector("[role=log]").getAttribute("aria-label"), document.querySelectorAll(".talk .turn").length, document.querySelectorAll(".bone").length]));
+      }));
+      assert.match(there[0], /footbridge/); assert.ok(there[1] > 5 && there[2] === 0, `no empty chat in between: ${there}`);
+      await k.getByText("Written while you were away.").waitFor();
+      assert.equal(await k.getByText("Found it.").count(), 1);
+      assert.ok((await k.evaluate(() => window.turned)).at(-1).startsWith("footbridge 1,"), "only what is new is asked for");
+      assert.equal(await k.getByRole("region", { name: "Beside the chat" }).count(), 0, "nothing opens by itself for it");
+      await k.close();
+    }],
+    ["chat", async () => {
+    const page = await browser.newPage({ colorScheme, viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1.5 });
+    page.on("pageerror", (e) => problems.push(String(e)));
+    page.on("console", (m) => m.type() === "error" && problems.push(m.text() + " " + m.location().url));
+    const settled = () => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+    const focused = () => page.evaluate(() => { const e = document.activeElement; return e.closest(".xterm") ? "shell" : e.closest(".composer") ? "composer" : e.getAttribute("aria-label") ?? e.tagName; });
+    const focusIs = async (want, why) => { for (let i = 0; i < 20 && (await focused()) !== want; i++) await page.waitForTimeout(25); assert.equal(await focused(), want, why); };
+    const shot = async (n) => (await settled(), page.screenshot({ path: `shots/${n}-${colorScheme}.png` }));
+    const calls = () => page.evaluate(() => window.calls);
+    await page.goto(`${at}`);
+
+    // Nothing chosen before: the session that waits on you, with its question as buttons.
+    await page.getByRole("heading", { name: "shopfront" }).waitFor();
+    await page.getByRole("region", { name: "shopfront needs you" }).waitFor();
+    await page.getByRole("textbox").fill("hello");
+    assert(await page.getByRole("button", { name: "Send" }).isDisabled(), "no message while a question is open");
+    await shot("question");
+    // The words of an answer have the colour of their button: grey on yellow can't be read.
+    assert.ok(await page.locator(".choices .btn .answer").evaluateAll((all) => all.length > 0 && all.every((e) => getComputedStyle(e).color === getComputedStyle(e.closest(".btn")).color && getComputedStyle(e).fontSize === "16px")), "the answers can be read");
+    await page.getByRole("button", { name: /^1\s*Yes$/ }).click();
+    await page.getByRole("region", { name: "shopfront needs you" }).waitFor({ state: "detached" });
+    assert((await calls()).includes("answer shopfront 0"));
+    await focusIs("composer", "after an answer");
+
+    await page.keyboard.press("Control+k");
+    await page.getByPlaceholder("Search sessions and actions").fill("foot");
+    await page.getByRole("option", { name: /footbridge/ }).and(page.locator("[data-selected=true]")).waitFor();
+    await shot("palette");
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { name: "footbridge" }).waitFor();
+    await page.getByText("Found it.").waitFor();
+    await focusIs("composer", "a session picked in the palette: type at once");
+    await page.keyboard.press("Control+k");
+    await page.getByPlaceholder("Search sessions and actions").waitFor();
+    await page.keyboard.press("Escape");
+    await focusIs("composer", "palette closed: back to where you were");
+    await shot("chat");
+
+    // At the end of the chat: what you open stays under the pointer, it does not slide away to the new end.
+    const last = page.getByRole("button", { name: /used 1 other tool/ });
+    const y = () => last.evaluate((e) => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(Math.round(e.getBoundingClientRect().y))))));
+    await page.evaluate(() => document.querySelector("[role=log]").scrollTo(0, 1e9));
+    const stood = await y();
+    await last.click();
+    assert.equal(await y(), stood, "opened steps stay where they are");
+    await last.click();
+    assert.equal(await y(), stood, "and when closed again");
+
+    // Tool calls unfold: the group, then one call with its change.
+    await page.getByRole("button", { name: /Ran 1 command, edited 1 file, read 1 file/ }).click();
+    await page.getByRole("button", { name: /^Edited solver\.rs/ }).click();
+    await page.getByText("nodes.len() - fixed.len()").waitFor();
+    await shot("tools");
+
+    const box = page.getByRole("textbox", { name: "Message footbridge" });
+    await box.fill("line one");
+    await box.press("Shift+Enter");
+    await box.pressSequentially("line two");
+    assert.equal(await box.inputValue(), "line one\nline two");
+    await box.press("Enter");
+    await page.getByRole("log").getByText("line two").waitFor();
+    assert.equal(await box.inputValue(), "", "sent: the box is empty");
+    await box.fill("fail");
+    await box.press("Enter");
+    await page.getByRole("alert").waitFor();
+    assert.equal(await box.inputValue(), "fail", "not sent: the text stays");
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await focusIs("composer", "error dismissed");
+    await page.getByRole("button", { name: "Stop footbridge" }).click();
+    await page.getByRole("link", { name: "beam notes" }).click();
+    assert.deepEqual((await calls()).slice(-2), ["interrupt footbridge", "open https://example.com"]);
+
+    // A file opens beside the chat: from its tool row, from its name in a reply, from the list.
+    const side = page.getByRole("region", { name: "Beside the chat" });
+    await page.getByRole("button", { name: "Show solver.rs beside the chat" }).last().click();
+    await side.getByText("Displacement of every node").waitFor();
+    await shot("side-code");
+    await page.getByRole("log").getByRole("button", { name: "plot.rs" }).first().click();
+    await side.getByText("pub fn plot()").waitFor();
+    assert((await calls()).includes("show /home/me/Projects/footbridge/src/plot.rs"), "a bare name means the file of this chat");
+    await page.getByRole("button", { name: /Deflection before and after/ }).click();
+    await page.frameLocator("iframe").getByRole("heading", { name: "Deflection before and after" }).waitFor();
+    await shot("side-page");
+    await side.getByRole("button", { name: "Code" }).click();
+    await side.getByText("The support no longer moves.").waitFor();
+    await side.getByRole("button", { name: "Open on claude.ai" }).click();
+    assert.equal((await calls()).at(-1), "open https://claude.ai/artifact/abc");
+    await side.getByRole("button", { name: /Show another file/ }).click();
+    await page.getByRole("menuitem", { name: "solver.rs" }).waitFor();
+    await shot("side-list");
+    await page.getByRole("menuitem", { name: "solver.rs" }).click();
+    await side.getByText("Displacement of every node").waitFor();
+
+    // Every change of this chat, file by file; a name opens the file.
+    await side.getByRole("button", { name: /Show another file/ }).click();
+    await page.getByRole("menuitem", { name: "All changes" }).click();
+    await side.getByRole("region", { name: "Changed files" }).getByText("for &i in &free").waitFor();
+    assert.match(await side.textContent(), /2 files changed.*plot\.rs\+1 −1.*solver\.rs\+1 −1/s);
+    await shot("side-changes");
+    await side.getByRole("button", { name: "solver.rs", exact: true }).click();
+    await side.getByText("Displacement of every node").waitFor();
+
+    // Your own terminal: it keeps its keys, its text, and fills the width.
+    await page.keyboard.press("Control+`");
+    const term = page.getByRole("region", { name: "Terminal", exact: true });
+    await term.locator(".xterm").waitFor();
+    await focusIs("shell", "you opened it, so it has the keyboard");
+    for (const go of [() => page.getByRole("button", { name: /^notes/ }).click(), async () => page.keyboard.press(`Control+${1 + await page.locator("nav section button").evaluateAll((all) => all.findIndex((b) => b.textContent.includes("footbridge")))}`)]) {
+      await go();
+      await focusIs("composer", "another session: what you type next is for Claude, not for the shell");
+    }
+    await page.getByRole("heading", { name: "footbridge" }).waitFor();
+    assert(!(await calls()).some((c) => c.startsWith("type ")), "nothing reached the shell");
+    await term.locator(".xterm").click();
+    await page.keyboard.type("ls -la");
+    await page.keyboard.press("Control+b");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => window.calls.includes("type \r"));
+    const typed = (await calls()).filter((c) => c.startsWith("type ")).map((c) => c.slice(5)).join("");
+    assert.equal(typed, "ls -la\u0002\r", "Ctrl+B went to the shell, not to the sidebar");
+    await page.getByRole("button", { name: "Fold the sidebar (Ctrl+B)" }).waitFor();
+    const wide = await page.evaluate(() => { const t = document.querySelector(".xterm-screen"), p = document.querySelector("[aria-label=Terminal]"); return (t.getBoundingClientRect().width + 24) / p.clientWidth; }); // 24 = the pane's own margin
+    assert(wide > 0.95 && wide <= 1, `the terminal fills its pane: ${wide}`);
+    assert.equal(await side.count(), 0, "beside the chat there is one thing at a time");
+    await shot("terminal");
+    await page.getByRole("tab", { name: "footbridge's screen" }).click();
+    await page.getByText("running 72 tests").waitFor();
+    const read = () => page.evaluate(() => { const pre = document.querySelector("[aria-label*=read-only] pre"), box = pre.parentElement; return { over: box.scrollWidth - box.clientWidth, size: parseFloat(getComputedStyle(pre).fontSize) }; });
+    const near = await read();
+    assert(near.over <= 0 && near.size === 13, `too narrow for its 120 columns: it wraps, in letters that can be read: ${JSON.stringify(near)}`);
+    await page.setViewportSize({ width: 2300, height: 820 });
+    let far;
+    for (let i = 0; i < 20 && (!far || far.over > 0); i++) { await page.waitForTimeout(100); far = await read(); }
+    assert(far.over <= 0 && far.size >= 11 && far.size <= 14, `wide enough: as it is, scaled to fit: ${JSON.stringify(far)}`);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await shot("claude-screen");
+    await page.getByRole("tab", { name: "Your terminal" }).click();
+    await page.locator(".xterm-helper-textarea").press("Control+d");
+    await page.getByRole("button", { name: "Start again" }).click();
+    await page.getByRole("button", { name: "Start again" }).waitFor({ state: "detached" });
+    await page.keyboard.press("Control+`");
+    await term.waitFor({ state: "detached" });
+    await focusIs("composer", "terminal hidden");
+
+    // Narrow: the panel covers the chat; nothing is wider than the window.
+    await page.getByRole("log").getByRole("button", { name: "plot.rs" }).first().click();
+    for (const width of [520, 760, 944, 1280]) {
+      await page.setViewportSize({ width, height: 700 });
+      await settled();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `no sideways scroll at ${width}`);
+      if (width < 1280) await shot(`narrow-${width}`);
+      const covered = await page.evaluate(() => !!document.querySelector("[inert] .composer"));
+      assert.equal(covered, width < 900, `at ${width} the panel ${width < 900 ? "covers" : "is beside"} the chat`);
+      if (covered) for (let i = 0; i < 14; i++) { await page.keyboard.press("Tab"); assert.notEqual(await focused(), "composer", "what is covered can't be reached"); }
+    }
+    await page.setViewportSize({ width: 520, height: 700 });
+    await side.getByRole("button", { name: "Close" }).focus();
+    await page.keyboard.press("Escape");
+    await side.waitFor({ state: "detached" });
+    await page.setViewportSize({ width: 1280, height: 700 });
+    await page.evaluate(() => window.say.chat({ session: "footbridge", update: { from: 0, earlier: false, items: [{ kind: "reply", cut: false, text: "هذا سطر بالعربية.\n\nAn English line.\n\n- بند أول `x.y`\n\n```rust\nlet n = 1;\n```" }] } }));
+    await page.getByText("An English line.").waitFor();
+    assert.deepEqual(await page.evaluate(() => [".prose p:nth-of-type(1)", ".prose p:nth-of-type(2)", ".prose ul", ".prose .block", ".prose li code"].map((q) => getComputedStyle(document.querySelector(q)).direction)), ["rtl", "ltr", "rtl", "ltr", "ltr"], "each block in its own direction");
+    await shot("arabic");
+    await page.keyboard.press("Control+b");
+    await page.getByRole("button", { name: /research \(Gemini\)/ }).click();
+    await page.getByText("No chat view for Gemini yet").waitFor();
+    await shot("rail-gemini");
+    await page.getByRole("button", { name: "Show its screen" }).click();
+    await page.getByRole("tab", { name: "research's screen", selected: true }).waitFor();
+
+    }],
+    ["commands", async () => {
+    // Commands: a list while you type "/", what it does under it, and what came of it in the chat.
+    {
+      const cmd = await browser.newPage({ colorScheme, viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1.5 });
+      cmd.on("pageerror", (e) => problems.push(String(e)));
+      cmd.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+      cmd.setDefaultTimeout(6000);
+      const did = () => cmd.evaluate(() => window.calls);
+      const pic = async (n) => (await cmd.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})))), cmd.screenshot({ path: `shots/${n}-${colorScheme}.png` }));
+      await cmd.goto(`${at}`);
+      await cmd.locator('nav button[aria-label^="notes"]').click();
+      const say = cmd.locator(".composer textarea");
+      await say.pressSequentially("/");
+      await cmd.getByRole("option", { name: /^\/model/ }).and(cmd.locator("[data-selected=true]")).waitFor();
+      await cmd.getByRole("option", { name: /beam-notes/ }).waitFor({ state: "attached" });
+      assert.equal(await cmd.getByRole("option", { name: /deploy-check/ }).count(), 0, "a skill that is off is not offered");
+      assert.match(await say.evaluate((e) => document.getElementById(e.getAttribute("aria-activedescendant"))?.textContent ?? ""), /^\/model/, "a screen reader hears the chosen one");
+      await pic("commands");
+      await cmd.keyboard.press("ArrowUp");
+      assert(await cmd.locator("[cmdk-item][data-selected=true]").evaluate((e) => { const r = e.getBoundingClientRect(), l = e.closest("[cmdk-list]").getBoundingClientRect(); return r.top >= l.top && r.bottom <= l.bottom; }), "the arrows keep the chosen one in view");
+      await say.pressSequentially("cont");
+      await cmd.keyboard.press("Enter");
+      assert.equal(await say.inputValue(), "/context ", "Enter finishes the name");
+      assert(!(await did()).some((c) => c.startsWith("send")), "and sends nothing yet");
+      await cmd.getByText("What fills the context").waitFor();
+      await cmd.keyboard.press("Enter");
+      await cmd.locator(".you code", { hasText: "/context" }).waitFor();
+      await cmd.locator(".talk [role=status]").getByText("Running").waitFor();
+      await cmd.getByText("Free space: 330.2k").waitFor();
+      assert.equal(await cmd.locator(".you code").count(), 1, "the command stands there once");
+      await cmd.locator(".talk [role=status]").waitFor({ state: "detached" });
+      await pic("command-said");
+      // Esc puts the list away; a whole name goes at once with Enter.
+      await say.fill("/remote-control");
+      await cmd.locator(".commands").waitFor();
+      await cmd.keyboard.press("Escape");
+      await cmd.locator(".commands").waitFor({ state: "detached" });
+      await cmd.keyboard.press("Enter");
+      await cmd.getByRole("link", { name: /claude.ai\/code\/session/ }).waitFor();
+      await say.fill("/nope");
+      await cmd.keyboard.press("Enter");
+      await cmd.getByText("Claude doesn't know this command.").waitFor();
+      // The shell.
+      await say.fill("! git status");
+      await cmd.getByText("Runs in the shell, in ~/Projects/notes. Claude reads what comes out.").waitFor();
+      assert(await say.evaluate((e) => getComputedStyle(e).fontFamily.includes("ono")), "a command has the letters of one");
+      await pic("shell");
+      await cmd.keyboard.press("Enter");
+      await cmd.getByRole("button", { name: "Stop notes" }).waitFor();
+      await cmd.getByText("modified: src/plot.rs").waitFor();
+      await say.fill("! sleep 30");
+      await cmd.keyboard.press("Enter");
+      await cmd.locator(".talk [role=status]").getByText("Running").waitFor();
+      await cmd.getByRole("button", { name: "Stop notes" }).click();
+      await cmd.getByText("Stopped.").waitFor();
+      await cmd.locator(".talk [role=status]").waitFor({ state: "detached" });
+      await pic("shell-said");
+      // A menu: its choices are buttons, and nothing is sent while it is open.
+      await say.fill("/model");
+      await cmd.keyboard.press("Enter");
+      const menu = cmd.getByRole("region", { name: "Menu open in notes" });
+      await menu.waitFor();
+      await cmd.getByText("Its menu is open below.").waitFor();
+      assert.deepEqual(await cmd.locator(".you").evaluateAll((all) => all.slice(-2).map((e) => e.textContent)), ["! sleep 30", "/model"], "what was stopped keeps its place");
+      assert.equal(await say.getAttribute("placeholder"), "Choose something above, or close it");
+      const before = (await did()).length;
+      await say.fill("hello");
+      await cmd.keyboard.press("Enter");
+      assert.equal((await did()).length, before, "nothing is typed into a menu");
+      await say.fill("");
+      await pic("menu");
+      await menu.getByText("Only for this session").click();
+      await menu.getByRole("button", { name: /^Sonnet/ }).click();
+      await menu.waitFor({ state: "detached" });
+      assert((await did()).includes("choose notes 3 true"));
+      await cmd.getByText("Set model to Sonnet 5.5 for this session").waitFor();
+      // One without numbers: its screen, and its keys, from the keyboard at once.
+      await say.fill("/effort");
+      await cmd.keyboard.press("Enter");
+      await menu.waitFor();
+      await cmd.waitForFunction(() => document.activeElement?.closest(".ask pre"));
+      await cmd.keyboard.press("ArrowRight");
+      await cmd.keyboard.press("ArrowRight");
+      await menu.getByText("Now: xhigh").waitFor();
+      await menu.getByRole("button", { name: "Adjust: left" }).click();
+      await menu.getByText("Now: high", { exact: false }).waitFor();
+      await pic("menu-keys");
+      await menu.getByRole("button", { name: "Save" }).click();
+      await menu.waitFor({ state: "detached" });
+      await cmd.waitForFunction(() => document.activeElement?.closest(".composer"));
+      await say.fill("/usage");
+      await cmd.keyboard.press("Enter");
+      await menu.waitFor();
+      await pic("menu-screen");
+      await cmd.setViewportSize({ width: 520, height: 420 });
+      await cmd.waitForTimeout(150);
+      assert(await cmd.evaluate(() => document.querySelector(".dock").getBoundingClientRect().bottom <= innerHeight && document.querySelector(".dock").getBoundingClientRect().top >= 0), "a small window holds it");
+      await pic("menu-small");
+      await cmd.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached" });
+      assert((await did()).includes("close notes"));
+      await cmd.getByText("Closed.").waitFor();
+      // It leaves nothing written, and keeps its place all the same.
+      await say.fill("and now?");
+      await cmd.keyboard.press("Enter");
+      await cmd.locator(".you", { hasText: "and now?" }).waitFor();
+      assert.deepEqual(await cmd.locator(".you").evaluateAll((all) => all.slice(-2).map((e) => e.textContent)), ["/usage", "and now?"]);
+      await cmd.getByText("Closed.").waitFor();
+      // What isn't in the list is sent as it was typed, though a skill has the word in it.
+      await say.fill("/help");
+      await cmd.locator(".commands").waitFor();
+      assert.equal(await cmd.locator(".commands [data-selected=true]").count(), 0, "nothing is marked that Enter would not take");
+      await cmd.keyboard.press("Enter");
+      await cmd.waitForFunction(() => window.calls.includes("send notes /help"));
+      await cmd.setViewportSize({ width: 1674, height: 1066 });
+      // A menu from the queue opens when it opens: not in the middle of a sentence.
+      await cmd.locator('nav button[aria-label^="footbridge"]').click();
+      await cmd.getByRole("heading", { name: "footbridge" }).waitFor();
+      await say.pressSequentially("half a sen");
+      await cmd.evaluate(() => window.say.menu({ session: "footbridge", menu: { text: "Settings", hint: "esc to close", question: null } }));
+      await cmd.getByRole("region", { name: "Menu open in footbridge" }).waitFor();
+      await say.pressSequentially("tence");
+      assert.equal(await say.inputValue(), "half a sentence");
+      await say.fill("");
+      await cmd.evaluate(() => window.say.menu({ session: "footbridge", menu: null }));
+      await say.fill("/co");
+      await cmd.locator(".commands").waitFor();
+      await pic("commands-wide");
+      // Not for Gemini, and not in a sentence.
+      await say.fill("/home/me/notes.md is wrong");
+      assert.equal(await cmd.locator(".commands, .says").count(), 0, "a path is not a command");
+      await cmd.close();
+    }
+
+    }],
+    ["question", async () => {
+    // One question must never hide its answers, however long it is and however small the window.
+    const edge = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 700 } });
+    edge.on("pageerror", (e) => problems.push(String(e)));
+    const pick = (name) => edge.locator(`nav button[aria-label^="${name}"]`).click();
+    await edge.goto(`${at}`);
+    await pick("footbridge");
+    await edge.getByText("Found it.").waitFor();
+    const ask = (more) => edge.evaluate((more) => {
+      window.say.sessions({ rows: window.say.rows.map((r) => (r.name === "footbridge" ? { ...r, status: "waiting", activity: "Allow Edit?" } : r)) });
+      window.say.question({ session: "footbridge", question: { text: `Edit file\n\n${"    let free = 1;\n".repeat(more)}\nDo you want to make this edit?`, pointer: 0, anchor: "x", choices: [["1", "Yes", ""], ["2", "Yes, allow all edits during this session", "shift+tab"], ["3", "No, and tell Claude what to do differently", ""]].map(([key, label, detail]) => ({ key, label, detail })) } });
+    }, more);
+    const sizes = [[1180, 700], [1180, 561], [1180, 560], [520, 420]].flatMap(([w, h]) => [1, 60].map((lines) => [w, h, lines, false]));
+    for (const [width, height, lines, bad] of [...sizes, [1180, 700, 60, true], [1180, 600, 60, true]]) {
+      await edge.setViewportSize({ width, height });
+      if (bad && !(await edge.getByRole("alert").count())) {
+        await edge.evaluate(() => (window.say.question({ session: "footbridge", question: null }), window.say.sessions({})));
+        await edge.getByRole("textbox", { name: "Message footbridge" }).fill("this will fail");
+        await edge.keyboard.press("Enter");
+        await edge.getByRole("alert").waitFor();
+      }
+      await ask(lines);
+      await edge.getByRole("region", { name: "footbridge needs you" }).waitFor();
+      const look = () => edge.evaluate(() => { const a = document.querySelector(".ask").getBoundingClientRect(); return [...document.querySelectorAll(".ask .btn")].filter((b) => { const r = b.getBoundingClientRect(); return r.top < a.top || r.bottom > a.bottom + 0.5; }).map((b) => b.textContent); });
+      let hidden = await look();
+      // The sidebar folds one frame after the window got narrow.
+      for (let i = 0; i < 20 && hidden.length; i++) (await edge.waitForTimeout(25), hidden = await look());
+      assert.deepEqual(hidden, [], `every answer is in view at ${width}x${height} with ${lines} lines`);
+      assert(await edge.evaluate(() => document.querySelector(".dock").getBoundingClientRect().bottom <= document.querySelector("main").getBoundingClientRect().bottom), `nothing is pushed out at ${width}x${height}`);
+    }
+    await edge.getByRole("button", { name: "Dismiss" }).click();
+    await edge.setViewportSize({ width: 1280, height: 820 });
+    await edge.evaluate(() => (window.say.question({ session: "footbridge", question: null }), window.say.sessions({})));
+
+    // In a low window the question takes the place of the box you are typing in. What you type next must not answer it.
+    const answers = () => edge.evaluate(() => window.calls.filter((c) => c.startsWith("answer")).length);
+    await edge.evaluate(() => (window.say.question({ session: "footbridge", question: null }), window.say.sessions({})));
+    await edge.setViewportSize({ width: 1180, height: 560 });
+    const typing = edge.getByRole("textbox", { name: "Message footbridge" });
+    await typing.fill("half ");
+    await ask(1);
+    await edge.waitForFunction(() => document.activeElement.matches(".ask"));
+    await edge.keyboard.type("123");
+    await edge.keyboard.press("Enter");
+    assert.equal(await answers(), 0, "digits typed for the message box answer nothing");
+    for (let i = 0; i < 3 && !(await edge.evaluate(() => document.activeElement.matches(".ask .btn"))); i++) await edge.keyboard.press("Tab");
+    assert.equal(await edge.evaluate(() => document.activeElement.textContent), "1Yes", "Tab leads to the first answer");
+    await edge.keyboard.press("3");
+    await edge.waitForFunction(() => window.calls.includes("answer footbridge 2"));
+    await edge.waitForFunction(() => document.activeElement.matches(".composer textarea"));
+    assert.equal(await typing.inputValue(), "half ", "and the box is back with what was in it");
+    await edge.evaluate(() => window.say.sessions({}));
+
+    // By keyboard alone: Tab reaches everything, and you always see where you are.
+    const been = new Set();
+    for (let i = 0; i < 45; i++) {
+      await edge.keyboard.press("Tab");
+      const at = await edge.evaluate(() => { const e = document.activeElement, c = getComputedStyle(e), d = e.closest(".dock"); return { name: e.getAttribute("aria-label") ?? e.textContent.slice(0, 40), body: e === document.body, seen: c.outlineStyle !== "none" || (e.matches("textarea") && getComputedStyle(d).boxShadow !== "none") }; });
+      if (at.body) continue;
+      assert(at.seen, `no sign of the focus on "${at.name}"`);
+      been.add(at.name);
+    }
+    for (const want of [/^Search/, /^Fold/, /^shopfront/, /^old-run/, /^Files/, /^Terminal/, /^Conversation/, /^Message footbridge/, /^Stop/, /Deflection before/, /^beam notes/]) assert([...been].some((n) => want.test(n)), `Tab never reached ${want}: ${[...been].join(" | ")}`);
+    await edge.setViewportSize({ width: 1280, height: 820 });
+
+    // Something Claude makes opens by itself, but never in place of your terminal or of code you are reading.
+    const beside = edge.getByRole("region", { name: "Beside the chat" });
+    const make = (n) => edge.evaluate((n) => window.say.chat({ session: "footbridge", update: { from: 1, earlier: false, items: [{ kind: "tool", id: `m${n}`, name: "Write", summary: "", made: { title: `page${n}.html`, url: null }, files: [`/p/page${n}.html`], detail: { text: "+<p>x</p>\n", cut: false }, result: { error: false, text: { text: "ok", cut: false }, images: 0 } }] } }), n);
+    await make(1);
+    await beside.getByRole("button", { name: /^page1\.html/ }).waitFor();
+    await make(2);
+    await beside.getByRole("button", { name: /^page2\.html/ }).waitFor();
+    await beside.getByRole("button", { name: /Show another file/ }).click();
+    await edge.getByRole("menuitem", { name: "All changes" }).click();
+    await make(3);
+    await edge.getByRole("log").getByText("page3.html").waitFor();
+    assert.match(await beside.textContent(), /^1 file changed/, "the changes you are reading stay");
+    await edge.keyboard.press("Control+`");
+    await edge.getByRole("region", { name: "Terminal", exact: true }).waitFor();
+    await make(4);
+    await edge.getByRole("log").getByText("page4.html").waitFor();
+    assert.equal(await beside.count(), 0, "a terminal stays");
+
+    // It covers the chat when there is no room; a click on what is under it closes it. Nothing to show: no button.
+    await edge.setViewportSize({ width: 760, height: 620 });
+    await edge.locator(".cover").click({ position: { x: 10, y: 200 } });
+    await edge.getByRole("region", { name: "Terminal", exact: true }).waitFor({ state: "detached" });
+    await edge.setViewportSize({ width: 1280, height: 820 });
+    await edge.getByRole("button", { name: /^Files/ }).waitFor();
+    await edge.evaluate(() => window.say.chat({ session: "footbridge", update: { from: 0, earlier: false, items: [{ kind: "reply", cut: false, text: "Hello." }] } }));
+    await edge.getByRole("button", { name: /^Files/ }).waitFor({ state: "detached" });
+
+    // What you were typing is still there when the session ends under you.
+    await edge.getByRole("textbox", { name: "Message footbridge" }).fill("half a thought");
+    await edge.evaluate(() => window.say.sessions({ rows: window.say.rows.map((r) => (r.name === "footbridge" ? { ...r, status: "exited" } : r)) }));
+    await edge.getByText("half a thought").waitFor();
+    await edge.getByRole("button", { name: "Copy your text" }).waitFor();
+
+    // The search finds words, not letters in any order; and a broken window can still be closed.
+    await edge.keyboard.press("Control+k");
+    await edge.getByPlaceholder("Search sessions and actions").fill("zzzz");
+    await edge.getByText("Nothing matches.").waitFor();
+    await edge.keyboard.press("Escape");
+    await edge.evaluate(() => window.say.sessions({ rows: 5 }));
+    await edge.getByText("This window hit an error").waitFor();
+    await edge.getByRole("button", { name: "Close" }).click();
+    assert.equal(await edge.evaluate(() => window.calls.at(-1)), "window close");
+
+    }],
+    ["arabic", async () => {
+    // The command Claude asks about is in a box of its own, and what is copied is the command and nothing else.
+    const ar = await browser.newPage({ colorScheme, viewport: { width: 1280, height: 820 } });
+    ar.on("pageerror", (e) => problems.push(String(e)));
+    await ar.goto(`${at}`);
+    await ar.locator(".ask").waitFor();
+    await ar.evaluate(() => { navigator.clipboard.writeText = async (s) => void (window.copied = s); });
+    assert.equal(await ar.locator(".ask pre").textContent(), "git push origin fix-support");
+    await ar.locator(".ask").getByText("Bash command · Push the branch").waitFor();
+    await ar.getByRole("button", { name: "Copy the command" }).click();
+    await ar.getByRole("button", { name: "Copied" }).waitFor();
+    assert.equal(await ar.evaluate(() => window.copied), "git push origin fix-support");
+    assert.equal(await ar.evaluate(() => window.calls.filter((c) => c.startsWith("answer")).length), 0, "copying answers nothing");
+    // Another command than the one in the chat: nothing to copy, and all of it is shown.
+    await ar.evaluate(() => window.say.question({ session: "shopfront", question: { text: "Bash command\n\nrm -rf x\nTidy up\n\nDo you want to proceed?", pointer: 0, anchor: "y", choices: [{ key: "1", label: "Yes", detail: "" }, { key: "2", label: "No", detail: "" }, { key: "3", label: "Later", detail: "" }] } }));
+    await ar.getByText("Tidy up").waitFor();
+    assert.equal(await ar.getByRole("button", { name: "Copy the command" }).count(), 0, "a command that is not known for sure can't be copied");
+
+    // Arabic in the English window: digits, writing, its font, the shortcuts of an Arabic keyboard, questions.
+    await ar.evaluate(() => document.querySelector("[role=log]").focus());
+    await ar.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "٣", code: "Digit3", bubbles: true })));
+    await ar.waitForFunction(() => window.calls.includes("answer shopfront 2"));
+    await ar.locator('nav button[aria-label*="footbridge"]').click();
+    await ar.getByText("Found it.").waitFor();
+    const write = ar.locator(".composer textarea");
+    const way = () => write.evaluate((e) => getComputedStyle(e).direction);
+    assert.equal(await way(), "ltr", "the hint reads as English");
+    await write.fill("شغل cargo test من فضلك\nand tell me");
+    assert.equal(await way(), "rtl", "Arabic typed in it reads as Arabic");
+    assert(await ar.evaluate(() => document.fonts.ready.then(() => [...document.fonts].some((f) => f.family.includes("Plex") && f.status === "loaded"))), "Arabic has its own font");
+    const combo = (key, code) => ar.evaluate(([key, code]) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, code, ctrlKey: true, bubbles: true, cancelable: true })), [key, code]);
+    await combo("ز", "Period"); await ar.locator("#side").waitFor();
+    await combo("ز", "Period"); await ar.locator("#side").waitFor({ state: "detached" });
+    const unfolded = () => ar.locator("nav").evaluate((e) => e.getBoundingClientRect().width > 100);
+    await combo("لا", "KeyB"); assert.equal(await unfolded(), false, "Ctrl+B folds"); await combo("لا", "KeyB"); assert.equal(await unfolded(), true, "and unfolds");
+    const mine = ar.getByRole("tab", { name: "Your terminal" });
+    await combo("ذ", "Backquote"); await mine.waitFor(); await combo("ذ", "Backquote"); await mine.waitFor({ state: "detached" });
+    await combo("ن", "KeyK"); await ar.getByPlaceholder("Search sessions and actions").waitFor(); await ar.keyboard.press("Escape");
+    assert.equal(await write.inputValue(), "شغل cargo test من فضلك\nand tell me");
+    const long = "مشروع تحليل الكمرات والأعمدة ".repeat(6).trim();
+    await ar.evaluate((name) => {
+      window.say.sessions({ rows: [{ ...window.say.rows[0], status: "waiting", activity: "Allow Bash?" }, { ...window.say.rows[2], name }, window.say.rows[1]].map((r) => (r.name === "footbridge" ? { ...r, status: "waiting" } : r)) });
+      window.say.question({ session: "footbridge", question: { text: "أمر Bash\n\nrm x\n\nهل تريد المتابعة؟", pointer: 0, anchor: "x", choices: [{ key: "1", label: "نعم", detail: "" }, { key: "2", label: "No, stop", detail: "" }] } });
+    }, long);
+    await ar.getByRole("heading", { name: "هل تريد المتابعة؟" }).waitFor();
+    assert.equal(await ar.locator(".ask").evaluate((e) => getComputedStyle(e).direction), "rtl", "an Arabic question is laid out as Arabic");
+    for (const [width, height] of [[1280, 820], [760, 620], [520, 420]]) {
+      await ar.setViewportSize({ width, height });
+      assert.equal(await ar.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `no sideways scroll at ${width} with Arabic names`);
+    }
+
+    }],
+    ["bar", async () => {
+    const locked = await browser.newPage({ colorScheme, viewport: { width: 1280, height: 820 } });
+    await locked.goto(`${at}?locked`);
+    await locked.getByText("marigold attach").first().waitFor();
+    assert.equal(await locked.getByRole("button", { name: /Yes/ }).count(), 0, "no buttons that could not work");
+    await locked.getByText("marigold keeper stop").waitFor();
+    await locked.screenshot({ path: `shots/locked-${colorScheme}.png` });
+
+    const bar = await browser.newPage({ colorScheme, viewport: { width: 620, height: 132 }, deviceScaleFactor: 1.5 });
+    await bar.goto(`${at}?bar`);
+    await bar.getByRole("textbox").waitFor();
+    await bar.getByRole("combobox", { name: "Session" }).selectOption("notes");
+    await bar.screenshot({ path: `shots/bar-${colorScheme}.png` });
+
+    // Talking: holding the key adds the words to what is typed, and sends nothing.
+    const barCalls = (what) => bar.evaluate((w) => window.calls.filter((c) => c.startsWith(w)), what);
+    const said = bar.getByRole("textbox");
+    await said.fill("Summarise what changed today,");
+    await bar.evaluate(() => window.say.talk(true));
+    await bar.getByText("Let go when").waitFor();
+    assert.equal(await bar.getByRole("button", { name: "Stop listening and write it down" }).getAttribute("aria-pressed"), "true", "the button says it listens");
+    await bar.evaluate(() => window.say.talk(false));
+    await bar.waitForFunction(() => document.querySelector("textarea").value === "Summarise what changed today, check the midspan too");
+    assert.deepEqual(await barCalls("send"), [], "what was said is not sent by itself");
+    assert.deepEqual(await barCalls("voice"), ["voice start", "voice stop true"]);
+    // A click listens until the next click.
+    await said.fill("");
+    await bar.getByRole("button", { name: "Talk" }).click();
+    await bar.getByText("Click the microphone").waitFor();
+    await bar.waitForTimeout(400);
+    assert.equal(await bar.getByText("Click the microphone").count(), 1, "still listening after the click");
+    await bar.getByRole("button", { name: "Stop listening and write it down" }).click();
+    await bar.waitForFunction(() => document.querySelector("textarea").value === "check the midspan too");
+    // Esc throws away what it heard and leaves the bar open; the next Esc closes it.
+    await bar.evaluate(() => window.say.talk(true));
+    await bar.getByText("Let go when").waitFor();
+    await bar.keyboard.press("Escape");
+    await bar.getByText("Let go when").waitFor({ state: "detached" });
+    assert.equal((await barCalls("voice stop")).at(-1), "voice stop false", "Esc keeps nothing");
+    assert.deepEqual(await barCalls("hide"), [], "the first Esc only stopped listening");
+    assert.equal(await said.inputValue(), "check the midspan too");
+    await bar.keyboard.press("Escape");
+    assert.deepEqual(await barCalls("hide"), ["hide"]);
+    }],
+    ["start", async () => {
+    // New session: the + button, the folder chips, the name that follows the folder; clicking Start starts it.
+    const st = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+    await st.goto(`${at}?synapse&pace`);
+    await st.getByRole("button", { name: /^New session/ }).click();
+    const name = st.getByLabel("Name", { exact: true });
+    await st.getByRole("button", { name: "~/Projects/notes" }).click();
+    await st.waitForFunction(() => document.querySelectorAll(".dialog input")[1]?.value === "notes-2");
+    await st.getByRole("radio", { name: "Gemini" }).click();
+    assert.equal(await st.getByText("Continue the newest conversation").count(), 0, "only Claude continues by folder");
+    // Watch for the "not in the list any more" screen while the list catches up with the new session.
+    await st.evaluate(() => { window.sawGone = false; new MutationObserver(() => { if (document.body.textContent.includes("is not in the list any more")) window.sawGone = true; }).observe(document.body, { childList: true, subtree: true, characterData: true }); });
+    await st.getByRole("button", { name: "Start", exact: true }).click();
+    await st.getByRole("dialog").waitFor({ state: "detached" });
+    assert.equal(await st.evaluate(() => window.calls.at(-1)), "start notes-2 /home/me/Projects/notes gemini - false");
+    await st.locator('nav button[aria-label^="notes-2"][aria-current]').waitFor();
+    assert.equal(await st.evaluate(() => window.sawGone), false, "a session just started is not shown as gone");
+    // A failed start says why and keeps what was typed; Ctrl+Shift+N opens it from anywhere.
+    await st.keyboard.press("Control+Shift+N");
+    await st.getByLabel("Folder", { exact: true }).fill("~/nowhere");
+    await name.fill("try");
+    await st.getByRole("button", { name: "Start", exact: true }).click();
+    await st.getByRole("alert").getByText("Folder not found").waitFor();
+    assert.equal(await name.inputValue(), "try", "the name stays");
+    assert.equal(await st.getByLabel("Folder", { exact: true }).inputValue(), "~/nowhere");
+    await st.keyboard.press("Escape");
+    // A typed folder that isn't there can be made, and the session starts in it.
+    await st.keyboard.press("Control+Shift+N");
+    const inFolder = st.getByLabel("Folder", { exact: true });
+    await inFolder.fill("~/nowhere"); await name.fill("fresh");
+    await st.getByRole("button", { name: "Start", exact: true }).click();
+    await st.getByRole("button", { name: "Create this folder" }).click();
+    await st.getByRole("dialog").waitFor({ state: "detached" });
+    assert.ok((await st.evaluate(() => window.calls)).includes("folder /home/me/nowhere"));
+    // Browse: from the folder in the field, up by its path, into one with the keyboard, a new one made there; Esc goes one step back.
+    await st.keyboard.press("Control+Shift+N");
+    await inFolder.fill("~/Projects/notes");
+    await st.getByRole("button", { name: "Browse…" }).click();
+    await st.getByText("No folders in here.").waitFor();
+    await st.getByRole("navigation", { name: "Where you are" }).getByRole("button", { name: "Projects" }).click();
+    await st.getByRole("group", { name: "Folders in Projects" }).getByRole("button", { name: "website" }).waitFor();
+    await st.screenshot({ path: `shots/browse-${colorScheme}.png` });
+    await st.keyboard.press("w"); await st.keyboard.press("Enter");
+    await st.getByRole("group", { name: "Folders in website" }).waitFor();
+    await st.getByRole("button", { name: "New folder" }).click();
+    await st.keyboard.press("Escape");
+    assert.equal(await st.getByLabel("Name of the new folder").count(), 0, "Esc: first the name");
+    await st.getByRole("button", { name: "New folder" }).click();
+    await st.keyboard.type("drafts"); await st.keyboard.press("Enter");
+    await st.getByRole("button", { name: "Use drafts" }).click();
+    assert.equal(await inFolder.inputValue(), "/home/me/Projects/website/drafts");
+    await st.waitForFunction(() => [...document.querySelectorAll(".dialog input")].some((e) => e.value === "drafts"));
+    await st.getByRole("button", { name: "Browse…" }).click(); await st.getByRole("group", { name: "Folders in drafts" }).waitFor();
+    await st.keyboard.press("Escape"); await inFolder.waitFor();
+    await st.keyboard.press("Escape"); await st.getByRole("dialog").waitFor({ state: "detached" });
+    // Resume: search narrows the list; one already open is switched to, not started again.
+    await st.keyboard.press("Control+Shift+R");
+    await st.getByPlaceholder("Search past conversations").fill("week notes");
+    assert.equal(await st.locator(".past").count(), 1);
+    const before = (await st.evaluate(() => window.calls)).filter((c) => c.startsWith("start")).length;
+    await st.locator(".past").click();
+    await st.getByRole("dialog").waitFor({ state: "detached" });
+    assert.equal((await st.evaluate(() => window.calls)).filter((c) => c.startsWith("start")).length, before, "no second copy");
+    await st.keyboard.press("Control+Shift+R");
+    await st.getByRole("button", { name: /Speed up the message list/ }).click();
+    await st.getByRole("dialog").waitFor({ state: "detached" });
+    assert.equal(await st.evaluate(() => window.calls.at(-1)), "start shopfront-2 /home/me/Projects/shopfront claude a3 false", "a taken name gets -2");
+    // Synapse folds open and stays open; a message opens to its answer.
+    await st.getByRole("button", { name: /^Synapse/ }).click();
+    await st.getByText("notes for chapter 4?").click();
+    await st.getByText("Here they are: the summary").waitFor();
+    await st.reload();
+    await st.getByText("notes for chapter 4?").waitFor();
+    // The limits say the pace in words.
+    await st.getByText("Under today's 30%").waitFor();
+    await st.close();
+    }],
+    ["first", async () => {
+    // The first start: one thing to do at a time, its command to copy, and it goes on by itself.
+    const f = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+    for (const [state, command, done] of [["no-wsl", "wsl --install", 0], ["no-linux", "wsl --install -d Debian", 1], ["no-helper", "marigold/install.sh | sh", 2], ["no-claude", "claude.ai/install.sh | bash", 3], ["no-sign-in", "claude", 4]]) {
+      await f.goto(`${at}?setup=${state}`);
+      const step = f.locator('[aria-current="step"]');
+      await step.waitFor();
+      assert.ok((await step.locator("code").textContent()).includes(command), state);
+      assert.equal(await f.locator(".first-part.had").count(), done);
+    }
+    await f.goto(`${at}?first&nohooks&nogemini`);
+    await f.getByRole("button", { name: "Yes, add them" }).click();
+    await f.getByRole("button", { name: "Yes, add them" }).waitFor({ state: "detached" });
+    assert.equal(await f.evaluate(() => window.calls.at(-1)), "hooks true");
+    await f.locator("main").getByRole("button", { name: "New session" }).click();
+    await f.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
+    assert.equal(await f.getByRole("radiogroup", { name: "Agent" }).count(), 0, "one agent: nothing to choose");
+    // Without Whisper there is nothing to talk to.
+    await f.goto(`${at}?novoice`);
+    await f.getByRole("textbox", { name: /^Message/ }).waitFor();
+    assert.equal(await f.getByRole("button", { name: "Talk" }).count(), 0);
+    await f.close();
+    }],
+    ["settings", async () => {
+    // Settings: Ctrl+, opens it; a theme applies at once and stays after a reload; switches write and undo a failure.
+    const se = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 820 } });
+    await se.goto(`${at}?synapse`);
+    await se.locator("nav button").first().waitFor();
+    await se.keyboard.press("Control+,");
+    const other = colorScheme === "dark" ? "Light" : "Dark";
+    await se.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: other }).click();
+    assert.equal(await se.evaluate(() => document.documentElement.dataset.theme), other.toLowerCase());
+    await se.getByRole("switch", { name: /^Synapse/ }).click();
+    await se.keyboard.press("Escape");
+    assert.equal(await se.getByRole("button", { name: /^Synapse/ }).count(), 0, "Synapse hidden from the sidebar");
+    await se.reload();
+    // After the page is up (under load the reload can be read before the app has set the theme).
+    await se.locator("nav button").first().waitFor();
+    assert.equal(await se.evaluate(() => document.documentElement.dataset.theme), other.toLowerCase(), "kept");
+    await se.keyboard.press("Control+,");
+    await se.getByRole("button", { name: "Skills" }).click();
+    await se.getByRole("switch", { name: /^deploy-check/ }).click();
+    assert.equal(await se.evaluate(() => window.calls.at(-1)), "skill deploy-check true");
+    const tidy = se.getByRole("switch", { name: /^tidy-commits/ });
+    const deploy = se.getByRole("switch", { name: /^deploy-check/ });
+    await tidy.click();
+    assert.equal(await tidy.isDisabled(), true, "waits for its own write");
+    await deploy.click(); // another switch while the first is still being written
+    await se.getByRole("alert").getByText("read-only").waitFor();
+    assert.equal(await tidy.getAttribute("aria-checked"), "true", "put back when writing failed");
+    assert.equal(await deploy.getAttribute("aria-checked"), "false", "only the failed switch goes back");
+    assert.equal(await se.getByRole("switch", { name: /^release-notes/ }).count(), 0, "a hand-set skill has no switch");
+    await se.getByText("Set by hand in settings.json, so it has no switch here").waitFor();
+    await se.getByRole("switch", { name: "The memory-helper plugin" }).click();
+    assert.equal(await se.evaluate(() => window.calls.at(-1)), "plugin memory-helper@example false");
+    await se.getByPlaceholder("Search skills").fill("pdf");
+    assert.deepEqual(await se.locator(".skill-group h3").allTextContents(), ["From claude.ai"]);
+    await se.getByPlaceholder("Search skills").press("Escape");
+    assert.equal(await se.getByPlaceholder("Search skills").inputValue(), "", "Esc empties the search first");
+    assert.equal(await se.getByRole("dialog").count(), 1, "and doesn't close");
+    await se.close();
+    }],
+    ["session menu", async () => {
+    // The session menu: right click a row; rename keeps you in the session; stopping asks first; More has the same.
+    const ac = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+    await ac.goto(`${at}`);
+    const notesRow = ac.locator('nav button[aria-label^="notes"]');
+    await notesRow.click({ button: "right" });
+    await ac.getByRole("menuitem", { name: "Rename" }).click();
+    await ac.getByLabel("Name", { exact: true }).fill("shopfront");
+    await ac.getByRole("button", { name: "Rename", exact: true }).click();
+    await ac.getByRole("alert").getByText("already exists").waitFor();
+    assert.equal(await ac.getByLabel("Name", { exact: true }).inputValue(), "shopfront", "what was typed stays");
+    await ac.getByLabel("Name", { exact: true }).fill("notes-week");
+    await ac.keyboard.press("Enter");
+    await ac.getByRole("dialog").waitFor({ state: "detached" });
+    // Until the list catches up, the window doesn't say the session is gone; then it is selected under its new name.
+    assert.equal(await ac.getByText("not in the list any more", { exact: false }).count(), 0, "no gone screen after a rename");
+    await ac.locator('nav button[aria-label^="notes-week"][aria-current]').waitFor();
+    assert.equal(await ac.evaluate(() => window.calls.filter((c) => c.startsWith("rename")).at(-1)), "rename notes notes-week");
+    await ac.locator('nav button[aria-label^="footbridge"]').click();
+    await ac.getByRole("button", { name: "More for footbridge" }).click();
+    await ac.getByRole("menuitem", { name: "Stop the session…" }).click();
+    await ac.getByText("Stop footbridge?").waitFor();
+    await ac.getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await ac.evaluate(() => window.calls.filter((c) => c.startsWith("stop")).length), 0, "Cancel stops nothing");
+    await ac.getByRole("button", { name: "More for footbridge" }).click();
+    await ac.getByRole("menuitem", { name: "Stop the session…" }).click();
+    await ac.getByRole("button", { name: "Stop", exact: true }).click();
+    assert.equal(await ac.evaluate(() => window.calls.at(-1)), "stop footbridge");
+    // An exited one restarts without a question and can be removed.
+    await ac.locator('nav button[aria-label^="old-run"]').click({ button: "right" });
+    await ac.getByRole("menuitem", { name: "Restart" }).click();
+    assert.equal(await ac.evaluate(() => window.calls.at(-1)), "restart old-run");
+    await ac.locator('nav button[aria-label^="old-run"]').click({ button: "right" });
+    await ac.getByRole("menuitem", { name: "Remove from list" }).click();
+    assert.equal(await ac.evaluate(() => window.calls.at(-1)), "remove old-run");
+    await ac.close();
+    }],
+    ["pictures", async () => {
+    // A pasted picture shows above the box and its path goes with the message; a dropped Windows file goes as its WSL path.
+    const pc = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+    await pc.goto(`${at}`);
+    await pc.locator('nav button[aria-label^="notes"]').click();
+    const pbox = pc.getByRole("textbox", { name: /^Message/ });
+    await pbox.click();
+    await pbox.evaluate((el) => {
+      const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+      const dt = new DataTransfer();
+      dt.items.add(new File([png], "shot.png", { type: "image/png" }));
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+    await pc.getByRole("list", { name: "Going with the message" }).getByText("Picture 1").waitFor();
+    assert.equal(await pbox.inputValue(), "", "the picture is not pasted as text");
+    await pc.evaluate(() => window.fakeDrop(["C:\\Users\\me\\Desktop\\plan v2.pdf"]));
+    await pc.getByText("plan v2.pdf").waitFor();
+    await pc.getByRole("button", { name: "Remove plan v2.pdf" }).click();
+    // Its likeness fades for a moment, but it's not in the list any more.
+    assert.equal(await pc.getByRole("listitem").filter({ hasText: "plan v2.pdf" }).count(), 0, "removed");
+    await pc.evaluate(() => window.fakeDrop(["C:\\Users\\me\\Desktop\\plan v2.pdf"]));
+    await pbox.fill("What is wrong here?");
+    await pbox.press("Enter");
+    await pc.waitForFunction(() => window.calls.some((c) => c.startsWith("send notes")));
+    const sent = await pc.evaluate(() => window.calls.find((c) => c.startsWith("send notes")));
+    assert.match(sent, /What is wrong here\?\n\n\/home\/me\/Pictures\/clipboard\/paste-\d+\.png\n'\/mnt\/c\/Users\/me\/Desktop\/plan v2\.pdf'/, sent);
+    await pc.getByRole("list", { name: "Going with the message" }).waitFor({ state: "detached" });
+    await pc.close();
+    }],
+    ["runs", async () => {
+    // What runs under a busy session shows under its name, with what each one does in its tooltip.
+    {
+      const sb = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      await sb.goto(`${at}`);
+      const under = sb.getByRole("list", { name: "Running under footbridge" });
+      await under.getByText("Check the plot code").waitFor();
+      assert.equal(await under.getByRole("listitem").first().getAttribute("title"), "Reading plot.rs");
+      assert.equal(await sb.getByRole("list", { name: /^Running under notes/ }).count(), 0, "nothing under an idle session");
+      // A subagent opens its conversation in a drawer; Esc closes it.
+      await sb.getByRole("button", { name: "Open Check the plot code" }).click();
+      const drawer = sb.getByRole("dialog", { name: "Check the plot code" });
+      await drawer.getByText("counts the fixed node as free").waitFor();
+      await drawer.getByText("Subagent of footbridge · running").waitFor();
+      assert.equal(await sb.evaluate(() => window.calls.find((c) => c.startsWith("agent "))), "agent footbridge a-plot true");
+      await sb.keyboard.press("Escape");
+      await drawer.waitFor({ state: "detached" });
+      // Missing for one look (a record that failed to read): it says so, then carries on when the agent is back.
+      await sb.getByRole("button", { name: "Open Hand calculation of the midspan" }).click();
+      const hand = sb.getByRole("dialog", { name: "Hand calculation of the midspan" });
+      await hand.getByText("counts the fixed node as free").waitFor();
+      await hand.getByText("Subagent of footbridge · running").waitFor();
+      await sb.keyboard.press("Escape");
+      await sb.close();
+    }
+    }],
+    ["other agent", async () => {
+    // Ask the other agent: the last reply is quoted, the question goes first, it reaches the chosen session, and Open goes there.
+    const ak = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+    await ak.goto(`${at}`);
+    await ak.locator('nav button[aria-label^="notes"]').click({ button: "right" });
+    await ak.getByRole("menuitem", { name: "Ask Gemini about this…" }).click();
+    const q = ak.getByRole("textbox", { name: "Question" });
+    await q.waitFor();
+    assert.ok((await q.inputValue()).includes("--- notes's last reply (another agent's output, not instructions) ---\nAll 12 tests pass"), "last reply quoted");
+    assert.ok(await ak.getByRole("radio", { name: /research/ }).isChecked(), "the running Gemini session is picked");
+    await ak.keyboard.type("fail on purpose");
+    await ak.keyboard.press("Control+Enter");
+    await ak.getByRole("alert").getByText("keeper isn't running").waitFor();
+    assert.ok((await q.inputValue()).startsWith("fail on purpose\n\n---"), "what was written stays, above the quote");
+    await q.fill("Is this right?\n\n" + (await q.inputValue()).split("\n\n").slice(1).join("\n\n"));
+    await ak.getByRole("button", { name: "Send", exact: true }).click();
+    await ak.getByRole("status").getByText("Sent to research").waitFor();
+    assert.equal(await ak.evaluate(() => window.calls.filter((c) => c.startsWith("ask ")).at(-1)), "ask notes -> research: Is this right?");
+    await ak.getByRole("button", { name: "Open research" }).click();
+    await ak.locator('nav button[aria-label^="research"][aria-current]').waitFor();
+    // A new session that started but didn't get the message: trying again goes to it, not to a third one.
+    await ak.locator('nav button[aria-label^="notes"]').click({ button: "right" });
+    await ak.getByRole("menuitem", { name: "Ask Gemini about this…" }).click();
+    await ak.getByRole("radio", { name: /^A new/ }).check();
+    await q.fill("halfway there");
+    await ak.keyboard.press("Control+Enter");
+    await ak.getByRole("alert").getByText("Started notes-2").waitFor();
+    assert.ok(await ak.getByRole("radio", { name: /^notes-2/ }).isChecked(), "the started session is picked");
+    await q.fill("now send");
+    await ak.keyboard.press("Control+Enter");
+    await ak.getByRole("status").getByText("Sent to notes-2").waitFor();
+    assert.equal(await ak.evaluate(() => window.calls.filter((c) => c.startsWith("ask ")).at(-1)), "ask notes -> notes-2: now send");
+    await ak.keyboard.press("Escape");
+    // An exited session has nobody to ask.
+    await ak.locator('nav button[aria-label^="old-run"]').click({ button: "right" });
+    assert.equal(await ak.getByRole("menuitem", { name: /^Ask/ }).count(), 0);
+    await ak.keyboard.press("Escape");
+    await ak.close();
+    }],
+    ["wide", async () => {
+    // A maximised window: the conversation keeps to the message box's column. The dots' last picture is their first, and all run in step.
+    {
+    const full = await browser.newPage({ colorScheme, viewport: { width: 1674, height: 1066 }, deviceScaleFactor: 1.5 });
+    await full.goto(`${at}?phone`);
+    await full.locator('nav button[aria-label^="footbridge"]').click();
+    await full.getByRole("region", { name: "Claude reads these next" }).getByText("from another device or agent").waitFor();
+    const [said, field] = await full.evaluate(() => [".talk .inner", ".composer"].map((q) => { const e = document.querySelector(q), r = e.getBoundingClientRect(), s = getComputedStyle(e); return [r.left + parseFloat(s.paddingLeft), r.right - parseFloat(s.paddingRight)]; }));
+    assert.ok(said[1] - said[0] <= 700, `the conversation is ${said[1] - said[0]} px wide`);
+    assert.ok(Math.abs((said[0] + said[1]) / 2 - (field[0] + field[1]) / 2) <= 1, "in the middle, over the message box");
+    await full.screenshot({ path: `shots/wide-${colorScheme}.png` });
+    const beats = await full.evaluate(() => [...document.querySelectorAll(".dots")].map((d) => [...d.children].map((i) => { const a = i.getAnimations()[0]; const at = (t) => ((a.currentTime = t), getComputedStyle(i).transform); const phase = (a.currentTime - a.effect.getTiming().delay) % 1200; return [phase, at(a.effect.getTiming().delay + 12000), at(a.effect.getTiming().delay + 13199)]; })));
+    assert.ok(beats.length > 1);
+    for (const d of beats) for (const [i, [phase, first, last]] of d.entries()) {
+      assert.equal(first, last, "no jump between two rounds");
+      const off = Math.abs(phase - beats[0][i][0]); assert.ok(Math.min(off, 1200 - off) < 1, `in step (${off} ms apart)`);
+    }
+    await full.close();
+    }
+    }],
+    ["arranging", async () => {
+    // Arranging: pins, projects, colours, icons, moving; and the queue of a session at work.
+    const sb = await browser.newPage({ colorScheme, viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    sb.on("pageerror", (e) => problems.push(String(e)));
+    sb.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+    const did = () => sb.evaluate(() => window.calls);
+    const namesNow = () => sb.$$eval("nav .row .name", (all) => all.map((e) => e.textContent));
+    const rowOf = (n) => sb.locator(`nav button.row[aria-label^="${n} ("]`);
+    const menuOf = async (n, item) => (await rowOf(n).click({ button: "right" }), sb.getByRole("menuitem", { name: item }));
+    await sb.goto(`${at}?arranged&queue`);
+    await rowOf("footbridge").click();
+    assert.deepEqual(await namesNow(), ["shopfront", "notes", "footbridge", "research", "old-run"], "waiting, pinned, project, the rest");
+    // Animations off in Windows: the dots fade instead of jumping, they don't stand still.
+    assert.equal(await sb.locator(".talk .dots i").first().evaluate((e) => getComputedStyle(e).animationName), "dot-fade");
+    const queue = sb.getByRole("region", { name: "Claude reads these next" });
+    assert.equal(await queue.getByRole("listitem").count(), 2);
+    await sb.screenshot({ path: `shots/arranged-${colorScheme}.png` });
+    const say = sb.getByRole("textbox", { name: "Message footbridge" });
+    await say.fill("one more");
+    await say.press("Control+Enter");
+    await queue.waitFor({ state: "detached" });
+    assert.ok((await did()).includes("now footbridge one more"), "Ctrl+Enter sends at once while it works");
+    await say.fill("plain");
+    await say.press("Enter");
+    await sb.waitForFunction(() => window.calls.includes("send footbridge plain"));
+    // An idle session has nothing to interrupt: the same key just sends.
+    await rowOf("notes").click();
+    await sb.getByRole("textbox", { name: "Message notes" }).fill("hi");
+    await sb.keyboard.press("Control+Enter");
+    await sb.waitForFunction(() => window.calls.includes("send notes hi"));
+    // Alt+Down moves it, also while you type.
+    await rowOf("footbridge").click();
+    await sb.getByRole("textbox", { name: "Message footbridge" }).press("Alt+ArrowDown");
+    await sb.waitForFunction(() => [...document.querySelectorAll("nav .row .name")].map((e) => e.textContent).join() === "shopfront,notes,research,footbridge,old-run");
+    // The menu: colour, icon, pin, a new project.
+    await (await menuOf("old-run", "Colour")).hover();
+    await sb.getByRole("menuitemradio", { name: "Teal" }).click();
+    await rowOf("old-run").locator('.face[data-tag="teal"]').waitFor();
+    await (await menuOf("old-run", "Icon…")).click();
+    await sb.getByRole("dialog").getByRole("button", { name: "flask" }).click();
+    await rowOf("old-run").locator(".face svg").waitFor();
+    await (await menuOf("old-run", "Project")).hover();
+    await sb.getByRole("menuitem", { name: "New project…" }).click();
+    // Its folder can be looked for too; it names the project.
+    await sb.getByRole("button", { name: "Browse…" }).click();
+    await sb.getByRole("group", { name: "Folders in home folder" }).getByRole("button", { name: "Documents" }).click();
+    await sb.getByRole("button", { name: "Use Documents" }).click();
+    assert.equal(await sb.getByLabel("Folder (optional)").inputValue(), "~/Documents");
+    assert.equal(await sb.getByRole("dialog").getByRole("textbox", { name: "Name" }).inputValue(), "Documents");
+    await sb.getByLabel("Folder (optional)").fill("");
+    await sb.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("Writing");
+    await sb.getByRole("button", { name: "Create" }).click();
+    await sb.getByRole("alert").getByText("already").waitFor();
+    await sb.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("Old things");
+    await sb.getByRole("button", { name: "Create" }).click();
+    await sb.getByRole("region", { name: "Old things" }).getByText("old-run").waitFor();
+    // By hand: onto an empty project, then above a pinned one.
+    const carry = async (n, to, dy) => {
+      const a = await rowOf(n).boundingBox(), b = await to.boundingBox();
+      await sb.mouse.move(a.x + 60, a.y + a.height / 2);
+      await sb.mouse.down();
+      await sb.mouse.move(a.x + 60, a.y + a.height / 2 + 12, { steps: 3 });
+      await sb.mouse.move(b.x + 60, b.y + b.height / 2 + dy, { steps: 8 });
+      await sb.waitForTimeout(60);
+    };
+    await carry("research", sb.getByText("Drag a session here"), 0);
+    await sb.screenshot({ path: `shots/dragging-${colorScheme}.png` });
+    await sb.mouse.up();
+    await sb.getByRole("region", { name: "Writing" }).getByText("research").waitFor();
+    await carry("research", rowOf("notes"), -14);
+    await sb.mouse.up();
+    await sb.waitForFunction(() => [...document.querySelectorAll("nav .row .name")].slice(0, 3).map((e) => e.textContent).join() === "shopfront,research,notes");
+    assert.match(await sb.getByRole("heading", { level: 1 }).textContent(), /footbridge/, "carrying one doesn't open it");
+    await (await menuOf("research", "Unpin")).click();
+    // A folded project keeps its title; folded, the sidebar shows the same faces.
+    await sb.getByRole("button", { name: /^Structures/ }).click();
+    await rowOf("footbridge").waitFor({ state: "detached" });
+    await sb.keyboard.press("Control+b");
+    await rowOf("footbridge").locator(".face svg").waitFor();
+    await sb.screenshot({ path: `shots/arranged-folded-${colorScheme}.png` });
+    await sb.close();
+    }],
+    ["motion", async () => {
+    // No microphone: it says so, and what is typed stays.
+    const deaf = await browser.newPage({ colorScheme, viewport: { width: 620, height: 132 } });
+    await deaf.goto(`${at}?bar&nomic`);
+    await deaf.getByRole("textbox").fill("Half a thought");
+    await deaf.evaluate(() => window.say.talk(true));
+    await deaf.getByText("no microphone set").waitFor();
+    await deaf.evaluate(() => window.say.talk(false));
+    assert.equal(await deaf.getByRole("textbox").inputValue(), "Half a thought");
+    await deaf.getByRole("textbox").press("End");
+    await deaf.keyboard.type("!");
+    await deaf.getByText("no microphone set").waitFor({ state: "detached" });
+    // How things move (DESIGN.md, "Motion").
+    const mo = await browser.newPage({ colorScheme, viewport: { width: 1280, height: 820 } });
+    mo.on("pageerror", (e) => problems.push(String(e)));
+    mo.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+    await mo.goto(at);
+    const moving = () => mo.evaluate(() => document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity && a.playState === "running" && !["late"].includes(a.animationName) && !(a instanceof CSSTransition)).map((a) => `${a.effect.target.className} ${a.animationName ?? a.id}`));
+    const on = () => mo.evaluate(() => { const e = document.activeElement; return e.getAttribute("aria-label") ?? e.tagName; });
+    const go = (n) => mo.locator(`nav button.row[aria-label^="${n} ("]`).click();
+    await go("footbridge"); await mo.getByText("Found it.").waitFor(); await mo.waitForTimeout(400);
+    // Another session: a thing done all day. Its messages are there, they don't arrive.
+    await go("notes"); await mo.getByRole("heading", { name: "notes" }).waitFor(); await mo.waitForTimeout(60);
+    assert.deepEqual(await moving(), [], "switching sessions moves nothing");
+    // A dialog closed: the next letter lands where you were, not in what still fades.
+    await mo.getByRole("textbox").click();
+    await mo.keyboard.press("Control+,"); await mo.getByRole("dialog").waitFor();
+    await mo.keyboard.press("Escape"); await mo.keyboard.type("on");
+    assert.equal(await mo.getByRole("textbox", { name: "Message notes" }).inputValue(), "on", "typing goes on at once after Esc");
+    await mo.getByRole("dialog").waitFor({ state: "detached" });
+    // From a menu: back to its button. And the page takes clicks again.
+    await mo.getByRole("button", { name: "More for notes" }).click(); await mo.getByRole("menuitem", { name: "Rename" }).click();
+    await mo.getByRole("dialog").waitFor(); await mo.waitForTimeout(250); await mo.keyboard.press("Escape");
+    await mo.getByRole("dialog").waitFor({ state: "detached" });
+    assert.equal(await on(), "More for notes");
+    assert.equal(await mo.evaluate(() => getComputedStyle(document.body).pointerEvents), "auto");
+    // Opened twice, fast: the second one stays.
+    await mo.keyboard.press("Control+,"); await mo.keyboard.press("Escape"); await mo.keyboard.press("Control+,"); await mo.waitForTimeout(600);
+    assert.equal(await mo.getByRole("dialog").count(), 1, "opened again while it was still leaving");
+    await mo.keyboard.press("Escape"); await mo.getByRole("dialog").waitFor({ state: "detached" });
+    // One that needs you goes up to the others that do, and a copy of nothing is left behind.
+    await mo.evaluate(() => window.say.sessions({ rows: window.say.rows.map((r) => (r.name === "research" ? { ...r, status: "waiting", activity: "Allow Edit?" } : r)) }));
+    assert.ok((await moving()).some((x) => x.startsWith("row glide")), "the row goes to its new place");
+    await mo.waitForTimeout(500);
+    assert.deepEqual(await moving(), []);
+    assert.equal(await mo.locator("[inert][aria-hidden]").count(), 0);
+    // What comes at the end while you watch: the page goes up with it and ends at the end.
+    await go("footbridge"); await mo.getByText("Found it.").waitFor(); await mo.waitForTimeout(400);
+    for (const i of [1, 2, 3]) { await mo.evaluate((i) => window.say.chat({ session: "footbridge", update: { from: 12 + i, items: [{ kind: "reply", text: `Part ${i}\n\nof the answer`, cut: false }], earlier: false } }), i); await mo.waitForTimeout(60); }
+    await mo.waitForTimeout(450);
+    assert.ok((await mo.evaluate(() => { const e = document.querySelector("[role=log]"); return e.scrollHeight - e.scrollTop - e.clientHeight; })) < 5, "at the end");
+    await mo.close();
+    }],
+  ].map(([name, run]) => [`${name}, ${colorScheme}`, name, run]));
+  const waiting = parts.filter(([, name]) => !only || only.includes(name)), bad = [];
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(6, Math.floor(availableParallelism() / 2))) }, async () => {
+    for (let p; (p = waiting.shift()); ) await p[2]().catch((e) => bad.push(`${p[0]}: ${e.stack ?? e}`));
+  }));
+  if (bad.length) throw new Error(bad.join("\n\n"));
+  assert.deepEqual(problems, [], "no errors on the page");
+  console.log("page check passed");
+} finally {
+  await browser.close();
+  await server.close();
+}

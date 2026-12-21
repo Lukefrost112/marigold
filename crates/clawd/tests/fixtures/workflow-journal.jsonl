@@ -1,0 +1,6 @@
+{"type": "launched"}
+{"type": "started", "key": "v2:a1", "agentId": "a1", "label": "research:github", "phase": "Research"}
+{"type": "started", "key": "v2:a2", "agentId": "a2", "label": "research:official", "phase": "Research"}
+{"type": "started", "key": "v2:a3", "agentId": "a3", "label": "verify:github", "phase": "Verify"}
+{"type": "result", "key": "v2:a1", "agentId": "a1", "result": "(result)", "remoteControlDeviceReport": false, "toolsUsed": ["Read"]}
+{"type": "result", "key": "v2:a2", "agentId": "a2", "result": "(result)", "remoteControlDeviceReport": false, "toolsUsed": ["Read"]}
