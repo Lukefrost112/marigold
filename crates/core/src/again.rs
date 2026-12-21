@@ -88,7 +88,7 @@ fn argv(l: &Left, there: impl Fn(&Left, &str) -> bool, alone: bool) -> Vec<Strin
 /// What to start for each of `left`, or why it can't be.
 #[cfg(unix)]
 pub fn plan(left: &[Left]) -> Vec<(Left, Result<Vec<String>, String>)> {
-    let open = open_conversations();
+    let mut open = open_conversations();
     let there = |l: &Left, id: &str| match (l.agent.as_deref(), id) {
         (Some("gemini"), id) => !id.is_empty(),
         (_, "") => std::fs::read_dir(crate::transcript::session_file(&l.cwd, "x").with_file_name("")).is_ok_and(|d| d.flatten().any(|e| e.path().extension().is_some_and(|x| x == "jsonl"))),
@@ -96,9 +96,11 @@ pub fn plan(left: &[Left]) -> Vec<(Left, Result<Vec<String>, String>)> {
     };
     left.iter()
         .map(|l| {
+            // Two of them may have had the same one, when it was resumed by hand meanwhile: two Claudes in one conversation mix it up.
+            let taken = l.conversation.as_ref().is_some_and(|id| !open.insert(id.clone()));
             let how = if !Path::new(&l.cwd).is_dir() {
                 Err(format!("the folder is gone: {}", l.cwd))
-            } else if l.conversation.as_ref().is_some_and(|id| open.contains(id)) {
+            } else if taken {
                 Err("its conversation is open somewhere else".into())
             } else {
                 Ok(argv(l, there, left.iter().filter(|o| o.cwd == l.cwd).count() == 1))
@@ -137,6 +139,14 @@ mod tests {
     }
     fn left(name: &str, id: Option<&str>, argv: &[&str]) -> Left {
         Left { name: name.into(), cwd: format!("/p/{name}"), conversation: id.map(Into::into), agent: None, argv: argv.iter().map(|a| a.to_string()).collect() }
+    }
+
+    #[test]
+    fn one_conversation_is_opened_once() {
+        let mut two = [left("a", Some("c-same"), &["claude"]), left("b", Some("c-same"), &["claude"])];
+        two.iter_mut().for_each(|l| l.cwd = "/tmp".into());
+        let how: Vec<bool> = plan(&two).into_iter().map(|(_, h)| h.is_ok()).collect();
+        assert_eq!(how, [true, false]);
     }
 
     #[test]
