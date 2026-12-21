@@ -631,7 +631,7 @@ pub fn in_the_way(name: &str, screen: &str) -> Option<String> {
         return Some(format!("{name}'s terminal is showing its subagent \"{who}\", and a message would go to that one. Choose main in the list there first."));
     }
     // agy's question takes the Enter after a message as its answer (its first choice is "Yes").
-    if agy_menu(screen) && question(screen).is_some() {
+    if agy_menu(screen) {
         return Some(format!("{name} is waiting for an answer: answer its question first"));
     }
     menu(screen).map(|m| format!("{name} has a menu open ({}): choose something in it or close it first.", m.text.lines().next().unwrap_or("").trim()))
@@ -871,6 +871,8 @@ mod tests {
             assert_eq!(in_the_way("g", screen), None, "{screen}");
             assert_eq!(menu(screen), None, "{screen}");
         }
+        // A menu of agy's that no rule here reads yet still holds a message back.
+        assert!(in_the_way("g", "Approve this plan?\n\n> Yes\n  Keep planning\n\n  ↑/↓ Navigate · enter Confirm\n").is_some());
     }
 
     #[test]

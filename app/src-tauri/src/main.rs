@@ -193,7 +193,9 @@ static FOLLOWER: OnceLock<std::thread::Thread> = OnceLock::new();
 
 /// The conversation file of a session, when it has one: Claude Code's, or agy's (Gemini).
 fn chat_file(s: &SessionInfo, records: &HashMap<String, HookRecord>) -> Option<PathBuf> {
-    let id = live::record_for(records, s).and_then(|r| r.session_id.clone())?;
+    // What its hooks say it has now; a Gemini one resumed says so only after the first message, and its chat is there
+    // before.
+    let id = live::record_for(records, s).and_then(|r| r.session_id.clone()).or_else(|| Agent::conversation(&s.argv).map(str::to_string))?;
     match Agent::of(&s.argv) {
         Agent::Claude => Some(transcript::session_file(&s.cwd, &id)),
         Agent::Gemini => Some(transcript::agy_file(&id)),

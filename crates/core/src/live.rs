@@ -1484,6 +1484,18 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_on_screen_ends_working_once_the_screen_is_still() {
+        // agy, answered no: its last hook said it works, and nothing more comes.
+        let working = ev(json!({"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"rm x"}}));
+        let d = derive(Some(&working), &info(Status::Idle, "Interrupted", 3), 1_000_000 + 5000);
+        assert_eq!((d.status, d.activity.as_str()), (Status::Idle, "Interrupted"));
+        // Still drawing: not yet.
+        assert_eq!(derive(Some(&working), &info(Status::Idle, "Interrupted", 0), 1_000_000 + 5000).status, Status::Working);
+        // Any other quiet screen waits for the minute as before.
+        assert_eq!(derive(Some(&working), &info(Status::Idle, "last: Bash(rm x)", 3), 1_000_000 + 5000).status, Status::Working);
+    }
+
+    #[test]
     fn permission_menu_on_screen_always_wins() {
         let working = ev(json!({"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"rm -rf target"}}));
         let menu = info(Status::Waiting, "Do you want to proceed?", 0);

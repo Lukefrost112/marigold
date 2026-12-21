@@ -33,6 +33,14 @@ impl Agent {
         }
     }
 
+    /// The conversation a Gemini session was started to go on with (`agy --conversation <id>`, or its aliases). Its
+    /// hooks say so too, but only after the first message.
+    pub fn conversation(argv: &[String]) -> Option<&str> {
+        (Agent::of(argv) == Agent::Gemini)
+            .then(|| argv.windows(2).find(|w| matches!(w[0].as_str(), "--conversation" | "--resume" | "-r")).map(|w| w[1].as_str()))
+            .flatten()
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Agent::Claude => "Claude",
@@ -103,6 +111,14 @@ mod tests {
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_resumed_gemini_session_knows_its_conversation() {
+        assert_eq!(Agent::conversation(&v(&["agy", "--settings", "{}", "--conversation", "g1"])), Some("g1"));
+        assert_eq!(Agent::conversation(&v(&["/home/a/.local/bin/agy", "-r", "g2"])), Some("g2"));
+        assert_eq!(Agent::conversation(&v(&["agy", "--settings", "{}"])), None);
+        assert_eq!(Agent::conversation(&v(&["claude", "--resume", "a1"])), None, "Claude's comes from its hooks");
     }
 
     #[test]

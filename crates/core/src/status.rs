@@ -25,9 +25,11 @@ pub fn classify(screen: &str) -> (Status, String) {
         "press enter to continue",
     ];
     // agy (Gemini) asks with a menu that ends in "↑/↓ Navigate"; what it asks is its last line with a question mark.
-    if crate::chat::agy_menu(screen) && let Some(q) = crate::chat::question(screen) {
-        let asks = q.text.lines().rev().find(|l| l.trim_end().ends_with('?')).or(q.text.lines().last()).unwrap_or("");
-        return (Status::Waiting, shorten(asks.trim(), 80));
+    // A menu of its not seen yet counts too: a message would go into it.
+    if crate::chat::agy_menu(screen) {
+        let text = crate::chat::question(screen).map(|q| q.text).unwrap_or_else(|| screen.to_string());
+        let asks = text.lines().rev().map(str::trim).find(|l| l.ends_with('?')).unwrap_or("Needs your answer");
+        return (Status::Waiting, shorten(asks, 80));
     }
     // The first time in a folder. No numbers, so it is told by its own words and its last line.
     if lines.iter().any(|l| *l == "Trust this folder?") && lines.last().is_some_and(|l| l.contains("enter to confirm")) {
@@ -112,7 +114,15 @@ mod tests {
         assert_eq!(classify(&f("trust")), (Status::Waiting, "Do you trust the contents of this project?".into()));
         assert_ne!(classify(&f("idle-with-list")).0, Status::Waiting);
         assert_ne!(classify(&f("working")).0, Status::Waiting);
+        // One of its menus not seen yet: waiting all the same.
+        assert_eq!(classify("Approve this plan?\n\n> Yes\n  Keep planning\n\n  ↑/↓ Navigate · enter Confirm\n").0, Status::Waiting);
         assert_eq!(classify(&f("interrupted")), (Status::Idle, "Interrupted".into()));
+        // Claude Code says it the same way.
+        let claude = "⏺ Bash(rm x)\n  ⎿  Interrupted · What should Claude do instead?\n\n────────\n❯ \n────────\n  ? for shortcuts";
+        assert_eq!(classify(claude), (Status::Idle, "Interrupted".into()));
+        // Gone up once the next answer is there.
+        let later = "  ⎿  Interrupted · What should Claude do instead?\n\n❯ go on\n\n⏺ Done.\n\n────────\n❯ \n────────";
+        assert_eq!(classify(later), (Status::Idle, "last: Done.".into()));
     }
 
     #[test]
