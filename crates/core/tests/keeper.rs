@@ -14,6 +14,7 @@ fn keeper() {
         let sock = dir.join("keeper.sock");
         // SAFETY: set once, before any test talks to the keeper.
         unsafe { std::env::set_var("MARIGOLD_SOCKET", &sock) };
+        unsafe { std::env::set_var("MARIGOLD_SLICE", "marigoldtest.slice") };
         // Hook status files and the hub log of these tests stay in the temp dir.
         unsafe { std::env::set_var("MARIGOLD_STATUS_DIR", dir.join("status")) };
         unsafe { std::env::set_var("XDG_STATE_HOME", dir.join("state")) };

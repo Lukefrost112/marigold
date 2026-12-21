@@ -27,6 +27,7 @@ fn stop_removes_only_the_keepers_own_socket() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_marigold-keeper"))
         .arg("--socket")
         .arg(&own)
+        .env("MARIGOLD_SLICE", "marigoldtest.slice")
         .env_remove("MARIGOLD_SOCKET") // the way `marigold` starts it
         .env("XDG_RUNTIME_DIR", dir.join("run"))
         .env("XDG_STATE_HOME", dir.join("state"))

@@ -12,7 +12,10 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const SLICE: &str = "marigold.slice";
+/// Tests have one of their own (`MARIGOLD_SLICE`), so that nothing they do is felt by the sessions that run.
+fn slice() -> String {
+    std::env::var("MARIGOLD_SLICE").unwrap_or_else(|_| "marigold.slice".into())
+}
 
 /// What goes before a session's program, or nothing where that doesn't work.
 pub fn before() -> Vec<String> {
@@ -29,7 +32,7 @@ pub fn before() -> Vec<String> {
 }
 
 fn words(run: &std::path::Path, more: &[&str]) -> Vec<String> {
-    let slice = format!("--slice={SLICE}");
+    let slice = format!("--slice={}", slice());
     let mut w = vec![run.to_string_lossy().into_owned()];
     w.extend(["--user", "--scope", "--quiet", "--collect", &slice].into_iter().chain(more.iter().copied()).chain(["--"]).map(String::from));
     w
@@ -38,12 +41,13 @@ fn words(run: &std::path::Path, more: &[&str]) -> Vec<String> {
 /// The limit until the next restart, unless one is there already.
 fn set() {
     let Some(ctl) = crate::paths::find_program("systemctl") else { return };
-    let has = quick(Command::new(&ctl).args(["--user", "show", "--value", "-p", "MemoryMax", SLICE]));
+    let slice = &slice();
+    let has = quick(Command::new(&ctl).args(["--user", "show", "--value", "-p", "MemoryMax", slice]));
     if has.as_deref().map(str::trim) != Some("infinity") {
         return;
     }
     if let Some((memory, swap)) = std::fs::read_to_string("/proc/meminfo").ok().and_then(|m| shares(&m)) {
-        quick(Command::new(&ctl).args(["--user", "set-property", "--runtime", SLICE]).arg(format!("MemoryMax={memory}")).arg(format!("MemorySwapMax={swap}")));
+        quick(Command::new(&ctl).args(["--user", "set-property", "--runtime", slice]).arg(format!("MemoryMax={memory}")).arg(format!("MemorySwapMax={swap}")));
     }
 }
 

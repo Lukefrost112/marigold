@@ -428,7 +428,9 @@ impl Keeper {
 
         let size = PtySize { rows: rows.clamp(3, 500), cols: cols.clamp(10, 1000), pixel_width: 0, pixel_height: 0 };
         let pair = native_pty_system().openpty(size).context("could not open a PTY")?;
+        let plain = program.clone();
         let (program, args) = crate::limits::inside(program, &argv[1..]);
+        let limited = if program == plain { "no memory limit: systemd-run doesn't work here" } else { "inside the memory limit" };
         let mut cmd = CommandBuilder::new(&program);
         cmd.args(&args);
         cmd.cwd(&cwd);
@@ -502,7 +504,7 @@ impl Keeper {
 
         // What ran under this name before is this one now, or its name is taken.
         self.left.lock().unwrap().retain(|l| l.name != name);
-        eprintln!("marigold-keeper: started session {name} (pid {pid:?})");
+        eprintln!("marigold-keeper: started session {name} (pid {pid:?}, {limited})");
         Ok(info)
     }
 
