@@ -296,7 +296,8 @@ command -v whisper-server >/dev/null || { echo "Talking needs whisper-server, an
 [ -f "$m" ] || for f in "${m%/*}"/ggml-*.bin; do [ -f "$f" ] && m=$f; done
 case ${m##*/} in *.en*) l=en ;; *) l=auto ;; esac
 [ -f "$m" ] || { echo "Talking needs the Whisper model $m, and it is not there. The guide says how, under Talk."; exit 1; }
-whisper-server -m "$m" --host 127.0.0.1 --port "$port" --request-path "/$path" -l $l -nt -sns >/dev/null 2>&1 3<&- &
+# Not with -nt: without its timestamps and with a hint it skips to the last sentence now and then.
+whisper-server -m "$m" --host 127.0.0.1 --port "$port" --request-path "/$path" -l $l -sns >/dev/null 2>&1 3<&- &
 p=$!
 # This ends Whisper when our pipe closes, even when this shell is killed first.
 ( cat <&3 >/dev/null; kill $p 2>/dev/null ) &
@@ -351,7 +352,15 @@ impl Whisper {
         };
         let mut sound = sound.to_vec();
         level(&mut sound);
-        let text = post(port, &path, &wav(&sound), hint, language)?;
+        let file = wav(&sound);
+        let mut text = post(port, &path, &file, hint, language)?;
+        // A hint can make it skip what was said. Then it is asked again without, and the longer answer counts.
+        if !hint.is_empty() && too_few(&text, speech_seconds(&sound)) {
+            let plain = post(port, &path, &file, "", language)?;
+            if plain.split_whitespace().count() > text.split_whitespace().count() {
+                text = plain;
+            }
+        }
         self.0.lock().unwrap().1 = Some(Instant::now());
         Ok(text)
     }
@@ -385,6 +394,11 @@ impl std::fmt::Display for Silent {
     }
 }
 impl std::error::Error for Silent {}
+
+/// Fewer words than anybody says in that time: slow speech has about two in a second.
+fn too_few(text: &str, spoken: f32) -> bool {
+    spoken > 2.0 && (text.split_whitespace().count() as f32) < spoken
+}
 
 /// Send a WAV file to Whisper through `curl` in WSL, and take its words. `language`: two letters, or `auto`; one the model
 /// can't do (an English-only one) is no error.
@@ -639,6 +653,13 @@ mod tests {
     }
 
     #[test]
+    fn a_skipped_sentence_is_noticed() {
+        assert!(too_few("The second thing is the website.", 11.0));
+        assert!(!too_few("Open the solver file and check the boundary conditions at the left support", 6.0));
+        assert!(!too_few("Yes.", 0.6));
+    }
+
+    #[test]
     fn meter_scale() {
         assert_eq!(loudness(&[]), 0.0);
         assert_eq!(loudness(&[0.0; 100]), 0.0);
@@ -745,13 +766,19 @@ mod tests {
         t.join().unwrap().unwrap();
         let (mut clip, mut script) = (Clip { channels, rate, ..Default::default() }, Script::default());
         let words = std::env::var("MARIGOLD_VOICE_WORDS").unwrap_or_default();
+        let mut fewest = 1.0f32;
         let (step, mut text, mut slowest) = (rate as usize * channels as usize * 3, String::new(), 0.0f32);
         let parts = samples.chunks(step).collect::<Vec<_>>();
         for (i, part) in parts.iter().enumerate() {
             clip.samples.extend_from_slice(part);
             script.add(clip.take(i + 1 == parts.len()));
             let t = Instant::now();
+            let was = text.split_whitespace().count() as f32;
             text = script.write(|p, before| w.transcribe(p, &hint(&words, before), "en")).unwrap();
+            // More was said, so there are more words; a few may change at the end.
+            if was > 0.0 {
+                fewest = fewest.min((text.split_whitespace().count() as f32 + 3.0) / was);
+            }
             slowest = slowest.max(t.elapsed().as_secs_f32());
             if i % 5 == 0 {
                 println!("after {:>3} s ({:.1} s): …{}", (i + 1) * 3, t.elapsed().as_secs_f32(), text.chars().rev().take(70).collect::<Vec<_>>().iter().rev().collect::<String>());
@@ -761,6 +788,7 @@ mod tests {
         if let Ok(out) = std::env::var("MARIGOLD_VOICE_OUT") {
             std::fs::write(out, &text).unwrap();
         }
+        assert!(fewest >= 1.0, "an update lost words: {fewest}");
         assert!(text.to_lowercase().contains("tests"));
         assert!(w.running());
         w.stop_if_idle(Duration::ZERO);
