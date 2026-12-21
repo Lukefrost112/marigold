@@ -1,6 +1,6 @@
 # Marigold
 
-**Your Claude Code sessions in one window. The one that needs you turns yellow.**
+**Your coding agents (Claude Code, Gemini) in one window. The one that needs you turns yellow.**
 
 [Website](https://lukefrost112.github.io/marigold/) · [Try it in the browser](https://lukefrost112.github.io/marigold/try/?arranged) · [Guide](https://lukefrost112.github.io/marigold/guide.html) · [Newest release](https://github.com/Lukefrost112/marigold/releases/latest)
 
