@@ -14,9 +14,6 @@ import { Button, Icon, IconButton, searchFirst } from "./ui";
  *  `onStarted` gets its name, to show it. What was typed stays when starting fails. */
 export function Start({ open, tab, onTab, onClose, onStarted, folder, rows }: { open: boolean; rows: Row[]; folder?: string | null; tab: "new" | "resume"; onTab: (t: "new" | "resume") => void; onClose: () => void; onStarted: (name: string) => void }) {
   const back = useBack(open);
-  // Resuming reads Claude Code's own conversations: with Gemini alone there is nothing to resume.
-  const resumable = useSetup()?.claude !== false;
-  if (!resumable) tab = "new";
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
@@ -25,7 +22,7 @@ export function Start({ open, tab, onTab, onClose, onStarted, folder, rows }: { 
           <Dialog.Title className="sr-only">{tab === "new" ? t.newSession : t.resume}</Dialog.Title>
           <header className="flex items-center gap-2">
             <div role="tablist" aria-label={t.howToStart} className="flex flex-1 gap-5">
-              {(resumable ? ["new", "resume"] as const : ["new"] as const).map((k) => <button key={k} type="button" role="tab" className="head-tab" aria-selected={tab === k} onClick={() => onTab(k)}>{k === "new" ? t.newSession : t.resumeTab}</button>)}
+              {(["new", "resume"] as const).map((k) => <button key={k} type="button" role="tab" className="head-tab" aria-selected={tab === k} onClick={() => onTab(k)}>{k === "new" ? t.newSession : t.resumeTab}</button>)}
             </div>
             <Dialog.Close asChild><IconButton label={t.close} i={Cancel01Icon} /></Dialog.Close>
           </header>
@@ -154,6 +151,8 @@ function Resume({ onStarted }: { onStarted: (name: string) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => void bridge.past().then(setAll), []);
+  // Whose each one is, when there are both.
+  const both = new Set((all ?? []).map((p) => p.agent)).size > 1;
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return (all ?? []).filter((p) => words.every((w) => `${p.title} ${p.project} ${p.cwd}`.toLowerCase().includes(w))).slice(0, 80);
@@ -164,7 +163,7 @@ function Resume({ onStarted }: { onStarted: (name: string) => void }) {
     setError(null);
     try {
       const name = await bridge.suggestName(p.cwd);
-      onStarted(await bridge.startSession(name, p.cwd, "claude", p.id, false));
+      onStarted(await bridge.startSession(name, p.cwd, p.agent, p.id, false));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -182,7 +181,7 @@ function Resume({ onStarted }: { onStarted: (name: string) => void }) {
         {all === null ? <p className="px-2 text-dim">{t.loadingPast}</p> : shown.length === 0 ? <p className="px-2 text-dim">{all.length ? t.findNothing : t.noPast}</p> : <ul aria-label={t.pastList}>{shown.map((p) => (
           <li key={p.id}><button type="button" className="past" disabled={busy !== null} onClick={() => void open(p)}>
             <span className="cut font-medium" dir="auto">{p.title}</span>
-            <small className="flex gap-3"><span className="cut flex-1" dir="ltr">{short(p.cwd)}</span>{p.prompts !== null && <span>{t.prompts(p.prompts)}</span>}<span>{p.ago}</span></small>
+            <small className="flex gap-3"><span className="cut flex-1" dir="ltr">{short(p.cwd)}</span>{both && <span>{t.agents[p.agent]}</span>}{p.prompts !== null && <span>{t.prompts(p.prompts)}</span>}<span>{p.ago}</span></small>
             {(p.open_as || busy === p.id) && <small className="text-text">{busy === p.id ? t.starting : t.openAs(p.open_as!)}</small>}
           </button></li>
         ))}</ul>}

@@ -866,7 +866,9 @@ pub fn derive(rec: Option<&HookRecord>, info: &SessionInfo, now: u64) -> Derived
     }
     match d.status {
         Status::Working if info.status != Status::Working => {
-            let stale = age > STALE_WORKING_MS || (age > QUIET_SECS * 1000 && info.quiet_secs >= QUIET_SECS);
+            // agy sends nothing when it is stopped or told no; its screen says "Interrupted".
+            let stopped = info.activity == "Interrupted" && info.quiet_secs >= 2;
+            let stale = stopped || age > STALE_WORKING_MS || (age > QUIET_SECS * 1000 && info.quiet_secs >= QUIET_SECS);
             if stale { screen } else { d }
         }
         // Answered: the screen moved on (spinner back) after the request.

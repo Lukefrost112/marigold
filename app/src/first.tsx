@@ -92,7 +92,7 @@ export function NoSessions({ setup, onStart }: { setup: Setup | null; onStart: (
         <p className="mt-2 text-dim">{t.noSessionsText}</p>
         <div className="mt-6 flex flex-wrap gap-2">
           <Button className="main" onClick={() => onStart("new")}><Icon i={Add01Icon} />{t.newSession}</Button>
-          {setup?.claude !== false && <Button className="soft" onClick={() => onStart("resume")}><Icon i={WorkHistoryIcon} />{t.resume}</Button>}
+          <Button className="soft" onClick={() => onStart("resume")}><Icon i={WorkHistoryIcon} />{t.resume}</Button>
         </div>
         {setup && !setup.hooks && <HooksAsk />}
       </div>

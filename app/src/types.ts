@@ -120,7 +120,7 @@ export interface Limits { claude: Claude | null; gemini: { five_hour: LimitWindo
 /** The folders in one folder; `more` aren't shown. */
 export interface Listing { path: string; folders: string[]; more: number }
 export interface Folders { recent: string[] }
-export interface Past { id: string; title: string; project: string; cwd: string; ago: string; prompts: number | null; open_as: string | null }
+export interface Past { id: string; title: string; project: string; cwd: string; ago: string; prompts: number | null; open_as: string | null; agent: "claude" | "gemini" }
 export interface Bot { name: string; label: string; online: boolean; turns: number | null; context: string | null; error: string | null; quiet_s: number }
 export interface Step { ago_s: number; kind: string; detail: string }
 export interface Msg { id: number; source: string; chat: string; who: string; text: string; stage: string; open: boolean; late: boolean; by: string | null; reply: string; replies: string[]; ago_s: number; steps: Step[] }

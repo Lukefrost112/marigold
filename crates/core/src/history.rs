@@ -12,6 +12,7 @@
 //! Files can be hundreds of MB, so only the first [`HEAD`] and last [`TAIL`] bytes
 //! are read. Prompts are counted only for files up to [`COUNT_LIMIT`].
 
+use crate::agent::Agent;
 use crate::proto::{self, SessionInfo};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -45,6 +46,8 @@ pub struct Conversation {
     /// Started by a program through the Agent SDK (`entrypoint: "sdk-…"`), e.g.
     /// claude-mem's observer, not typed by a person. [`scan`] leaves these out.
     pub automated: bool,
+    /// Claude Code's, or agy's (Gemini) from [`agy_scan`].
+    pub agent: Agent,
 }
 
 impl Conversation {
@@ -75,11 +78,11 @@ impl Conversation {
     }
 
     /// The live session already running this conversation, if any (a session
-    /// started with `--resume <id>`, `-r <id>` or `--session-id <id>`).
+    /// started with `--resume <id>`, `-r <id>` or `--session-id <id>`, or agy's `--conversation <id>`).
     pub fn live_in<'a>(&self, sessions: &'a [SessionInfo]) -> Option<&'a SessionInfo> {
         sessions.iter().find(|s| {
             s.status != proto::Status::Exited
-                && s.argv.windows(2).any(|w| matches!(w[0].as_str(), "--resume" | "-r" | "--session-id") && w[1] == self.id)
+                && s.argv.windows(2).any(|w| matches!(w[0].as_str(), "--resume" | "-r" | "--session-id" | "--conversation") && w[1] == self.id)
         })
     }
 }
@@ -202,7 +205,63 @@ pub fn parse_file(path: &Path) -> Option<Conversation> {
         modified,
         size,
         automated: st.automated,
+        agent: Agent::Claude,
     })
+}
+
+/// agy's (Gemini's) history of what was typed, with the conversation and folder of each prompt.
+pub fn agy_history() -> PathBuf {
+    crate::paths::home().join(".gemini/antigravity-cli/history.jsonl")
+}
+
+/// The Gemini conversations typed in, newest first, from agy's `history` (one small file): the folder, what was asked
+/// first and last, how often. Its database would have more, but it needs SQLite, which the window can't count on. One
+/// whose conversation file (`transcript`) is gone is left out: there is nothing to show or go on with. So is a one-off
+/// `agy -p`, which has no conversation in the history.
+pub fn agy_scan(history: &Path, transcript: impl Fn(&str) -> PathBuf) -> Vec<Conversation> {
+    let Ok(text) = std::fs::read_to_string(history) else { return Vec::new() };
+    let mut all: Vec<Conversation> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let s = |k: &str| v.get(k).and_then(Value::as_str);
+        // Part of a path below: a conversation id only.
+        let Some(id) = s("conversationId").filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) else { continue };
+        let when = v.get("timestamp").and_then(|t| t.as_str().and_then(|t| t.parse::<u64>().ok()).or(t.as_u64())).unwrap_or(0) / 1000;
+        let i = *at.entry(id.to_string()).or_insert_with(|| {
+            all.push(Conversation {
+                id: id.to_string(),
+                path: transcript(id),
+                cwd: s("workspace").unwrap_or("").to_string(),
+                title: None,
+                first_prompt: None,
+                last_prompt: None,
+                prompts: Some(0),
+                modified: 0,
+                size: 0,
+                automated: false,
+                agent: Agent::Gemini,
+            });
+            all.len() - 1
+        });
+        let c = &mut all[i];
+        c.modified = c.modified.max(when);
+        if let Some(p) = s("display").map(str::trim).filter(|p| !p.is_empty() && s("type") != Some("slash_command")) {
+            c.first_prompt.get_or_insert_with(|| p.to_string());
+            c.last_prompt = Some(p.to_string());
+            c.prompts = c.prompts.map(|n| n + 1);
+        }
+    }
+    all.retain_mut(|c| {
+        let Ok(meta) = std::fs::metadata(&c.path) else { return false };
+        c.size = meta.len();
+        // Its answers come after the last prompt.
+        let written = meta.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        c.modified = c.modified.max(written);
+        c.first_prompt.is_some() && !c.cwd.is_empty()
+    });
+    all.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.id.cmp(&b.id)));
+    all
 }
 
 fn read_up_to(file: &mut std::fs::File, buf: &mut [u8]) -> usize {
@@ -542,6 +601,49 @@ mod tests {
         said.sort();
         assert_eq!(said, ["another", "prompt 0", "prompt 3", "prompt 4"]);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The Gemini conversations on this computer, as Resume lists them.
+    #[test]
+    #[ignore]
+    fn agy_conversations_here() {
+        let all = agy_scan(&agy_history(), crate::transcript::agy_file);
+        for c in &all {
+            println!("{} {} prompts={:?} modified={} first={} chars", &c.id[..8], c.project(), c.prompts, c.modified, c.first_prompt.as_deref().map_or(0, |p| p.chars().count()));
+        }
+        assert!(!all.is_empty());
+    }
+
+    #[test]
+    fn gemini_conversations_come_from_agys_history() {
+        let dir = std::env::temp_dir().join(format!("marigold-agy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let history = dir.join("history.jsonl");
+        std::fs::write(&history, [
+            r#"{"display":"/quit","timestamp":"1000","workspace":"/home/u","type":"slash_command"}"#,
+            r#"{"display":"one-off","timestamp":"2000","workspace":"/home/u"}"#,
+            r#"{"display":"/model","timestamp":"2500000","workspace":"/home/u/a","conversationId":"aaa-1","type":"slash_command"}"#,
+            r#"{"display":"Fix the build","timestamp":"3000000","workspace":"/home/u/a","conversationId":"aaa-1"}"#,
+            r#"{"display":"Ask me first","timestamp":"4000000","workspace":"/home/u/b","conversationId":"bbb-2"}"#,
+            r#"{"display":"And the tests","timestamp":"5000000","workspace":"/home/u/a","conversationId":"aaa-1"}"#,
+            r#"{"display":"gone","timestamp":"6000000","workspace":"/home/u/c","conversationId":"ccc-3"}"#,
+            r#"{"display":"sly","timestamp":"7000000","workspace":"/home/u/c","conversationId":"../../x"}"#,
+            "not json",
+        ].join("\n")).unwrap();
+        let file = |id: &str| dir.join(format!("{id}.jsonl"));
+        for id in ["aaa-1", "bbb-2"] {
+            std::fs::write(file(id), "{}").unwrap();
+        }
+        // Written long ago: the prompts say when.
+        for id in ["aaa-1", "bbb-2"] {
+            std::fs::File::options().write(true).open(file(id)).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        }
+        let got = agy_scan(&history, file);
+        let seen: Vec<_> = got.iter().map(|c| (c.id.as_str(), c.cwd.as_str(), c.first_prompt.as_deref(), c.last_prompt.as_deref(), c.prompts, c.modified)).collect();
+        assert_eq!(seen, [("aaa-1", "/home/u/a", Some("Fix the build"), Some("And the tests"), Some(2), 5000), ("bbb-2", "/home/u/b", Some("Ask me first"), Some("Ask me first"), Some(1), 4000)]);
+        assert!(got.iter().all(|c| c.agent == Agent::Gemini));
+        assert!(agy_scan(&dir.join("none.jsonl"), file).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

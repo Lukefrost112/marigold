@@ -934,6 +934,12 @@ try {
     await st.getByRole("button", { name: /Speed up the message list/ }).click();
     await st.getByRole("dialog").waitFor({ state: "detached" });
     assert.equal(await st.evaluate(() => window.calls.at(-1)), "start shopfront-2 /home/me/Projects/shopfront claude a3 false", "a taken name gets -2");
+    // Gemini's go on in Gemini, and the list says whose each one is.
+    await st.keyboard.press("Control+Shift+R");
+    await st.getByRole("button", { name: /Check the load table/ }).getByText("Gemini", { exact: true }).waitFor();
+    await st.getByRole("button", { name: /Check the load table/ }).click();
+    await st.getByRole("dialog").waitFor({ state: "detached" });
+    assert.match(await st.evaluate(() => window.calls.at(-1)), /^start \S+ \/home\/me\/Projects\/research gemini g1 false$/);
     // Synapse folds open and stays open; a message opens to its answer.
     await st.getByRole("button", { name: /^Synapse/ }).click();
     await st.getByText("notes for chapter 4?").click();
@@ -955,13 +961,14 @@ try {
       assert.equal(await f.locator(".first-part.had").count(), done);
       if (state === "no-agent") assert.ok((await step.locator("code").nth(1).textContent()).includes("antigravity.google/cli/install.sh"), "Gemini offered too");
     }
-    // Gemini alone: no Claude conversations to resume, and no agent to choose.
+    // Gemini alone: its own conversations to resume, without a word for whose they are, and no agent to choose.
     await f.goto(`${at}?first&noclaude`);
-    await f.locator("main").getByRole("button", { name: "New session" }).waitFor();
-    assert.equal(await f.locator("main").getByRole("button", { name: "Resume" }).count(), 0, "nothing to resume with Gemini alone");
-    await f.locator("main").getByRole("button", { name: "New session" }).click();
+    await f.locator("main").getByRole("button", { name: "Resume" }).click();
+    await f.getByRole("button", { name: /Check the load table/ }).waitFor();
+    assert.equal(await f.locator(".past").count(), 1, "only Gemini's");
+    assert.equal(await f.locator(".past").getByText("Gemini", { exact: true }).count(), 0, "one agent: not named");
+    await f.getByRole("dialog").getByRole("tab", { name: "New session" }).click();
     await f.getByRole("dialog").getByLabel("Name", { exact: true }).waitFor();
-    assert.equal(await f.getByRole("dialog").getByRole("tab").count(), 1, "no Resume tab");
     assert.equal(await f.getByRole("radiogroup", { name: "Agent" }).count(), 0, "Gemini without a choice");
     await f.keyboard.press("Escape");
     await f.goto(`${at}?first&nohooks&nogemini`);

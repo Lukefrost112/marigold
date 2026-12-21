@@ -1,6 +1,6 @@
 import type { Bridge } from "./bridge";
 import { fileKind } from "./logic";
-import type { Setup, ChatEvent, Item, MenuEvent, OpenMenu, Helper, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work } from "./types";
+import type { Setup, ChatEvent, Item, MenuEvent, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work } from "./types";
 
 const now = Date.now();
 /** A Gemini session's conversation, read from agy's transcript like Claude's. */
@@ -395,11 +395,12 @@ export const fake: Bridge = {
   letGo: async () => (calls.push("let go"), left.splice(0), onSessions?.({ rows: location.search.includes("first") ? [] : [...rows], projects, left: [], error: null, can_type: true })),
   removeSession: async (name) => void calls.push(`remove ${name}`),
   folders: async () => ({ recent: ["/home/me/Projects/footbridge", "/home/me/Projects/notes", "/home/me/Projects/shopfront", "/home/me"] }),
-  past: async () => [
-    { id: "a1", title: "Fix the deflection plot near the support", project: "footbridge", cwd: "/home/me/Projects/footbridge", ago: "2 h ago", prompts: 14, open_as: null },
-    { id: "a2", title: "Summarise the week's notes", project: "notes", cwd: "/home/me/Projects/notes", ago: "yesterday", prompts: 6, open_as: "notes" },
-    { id: "a3", title: "Speed up the message list", project: "shopfront", cwd: "/home/me/Projects/shopfront", ago: "3 days ago", prompts: 31, open_as: null },
-  ],
+  past: async () => ([
+    { id: "a1", title: "Fix the deflection plot near the support", project: "footbridge", cwd: "/home/me/Projects/footbridge", ago: "2 h ago", prompts: 14, open_as: null, agent: "claude" },
+    { id: "a2", title: "Summarise the week's notes", project: "notes", cwd: "/home/me/Projects/notes", ago: "yesterday", prompts: 6, open_as: "notes", agent: "claude" },
+    { id: "g1", title: "Check the load table against the code", project: "research", cwd: "/home/me/Projects/research", ago: "2 days ago", prompts: 3, open_as: null, agent: "gemini" },
+    { id: "a3", title: "Speed up the message list", project: "shopfront", cwd: "/home/me/Projects/shopfront", ago: "3 days ago", prompts: 31, open_as: null, agent: "claude" },
+  ] satisfies Past[]).filter((p) => p.agent === "gemini" || !location.search.includes("noclaude")),
   browse: async (folder) => {
     let path = folder.replace(/^~/, "/home/me").replace(/\/+$/, "") || "/";
     while (!TREE.includes(path) && path !== "/") path = path.slice(0, path.lastIndexOf("/")) || "/";

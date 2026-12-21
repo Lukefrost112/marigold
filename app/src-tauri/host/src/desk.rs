@@ -202,9 +202,13 @@ pub struct Past {
     pub prompts: Option<usize>,
     /// Already running in this session: it is switched to, not started again.
     pub open_as: Option<String>,
+    /// Whose it is: it goes on in the same one.
+    pub agent: Agent,
 }
 
-pub fn past(convs: &[Conversation], sessions: &[proto::SessionInfo], now: u64) -> Vec<Past> {
+/// `running`: conversation ids with the session that has each, as their hooks said (a session started fresh has its id
+/// nowhere else).
+pub fn past(convs: &[Conversation], sessions: &[proto::SessionInfo], running: &[(String, String)], now: u64) -> Vec<Past> {
     convs
         .iter()
         .take(300)
@@ -215,7 +219,8 @@ pub fn past(convs: &[Conversation], sessions: &[proto::SessionInfo], now: u64) -
             cwd: c.cwd.clone(),
             ago: history::relative_time(now.saturating_sub(c.modified)),
             prompts: c.prompts,
-            open_as: c.live_in(sessions).map(|s| s.name.clone()),
+            open_as: c.live_in(sessions).map(|s| s.name.clone()).or_else(|| running.iter().find(|(id, _)| *id == c.id).map(|(_, s)| s.clone())),
+            agent: c.agent,
         })
         .collect()
 }
@@ -236,7 +241,10 @@ pub fn conversations() -> Vec<Conversation> {
     if let Some(c) = fresh(&SCANNED.lock().unwrap()) {
         return c; // Another caller scanned while this one waited.
     }
-    let c = known.scan(&history::projects_dir());
+    let mut c = known.scan(&history::projects_dir());
+    // Gemini's: one small file.
+    c.extend(history::agy_scan(&history::agy_history(), marigold_core::transcript::agy_file));
+    c.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.id.cmp(&b.id)));
     *SCANNED.lock().unwrap() = Some((std::time::Instant::now(), c.clone()));
     c
 }
@@ -368,7 +376,7 @@ pub fn start(name: &str, folder: &str, agent: Agent, resume: Option<String>, lat
     }
     let resume = match (resume, latest && agent == Agent::Claude) {
         (Some(id), _) => Some(id),
-        (None, true) => conversations().into_iter().find(|c| c.cwd.trim_end_matches('/') == folder.trim_end_matches('/')).map(|c| c.id),
+        (None, true) => conversations().into_iter().find(|c| c.agent == Agent::Claude && c.cwd.trim_end_matches('/') == folder.trim_end_matches('/')).map(|c| c.id),
         _ => None,
     };
     client::request(&request(name, &folder, agent, resume))?;

@@ -498,7 +498,14 @@ fn numbered(line: &str) -> Option<(u32, &str)> {
 /// in a reply is not a question). Only meaningful while the session waits: the
 /// empty prompt line has a "❯" too.
 pub fn question(screen: &str) -> Option<Question> {
-    numbered_menu(screen).or_else(|| plain_menu(screen))
+    let pointer = if agy_menu(screen) { '>' } else { '❯' };
+    numbered_menu(screen, pointer).or_else(|| plain_menu(screen, pointer))
+}
+
+/// agy (Gemini) points with ">" in its menus, where its prompt and your own messages have one too: only a screen that
+/// ends with its "↑/↓ Navigate" is a menu of its.
+pub(crate) fn agy_menu(screen: &str) -> bool {
+    screen.lines().rev().filter(|l| !l.trim().is_empty()).take(3).any(|l| l.contains("↑/↓ Navigate"))
 }
 
 /// The question above line `first` (from the last rule on), and the whole as it
@@ -521,14 +528,14 @@ fn in_a_row(line: &str) -> Option<(Vec<String>, usize)> {
 
 /// A menu without numbers ("Trust this folder?"): the "❯" line and the lines
 /// around it whose text starts in the same column, or all on one line.
-fn plain_menu(screen: &str) -> Option<Question> {
+fn plain_menu(screen: &str, pointer: char) -> Option<Question> {
     let lines: Vec<&str> = screen.lines().collect();
     // Column and text of a line, without a box around it.
     let cell = |l: &str| {
         let l: String = l.chars().map(|c| if matches!(c, '│' | '┃') { ' ' } else { c }).collect();
         l.chars().position(|c| c != ' ').map(|at| (at, l.trim().to_string()))
     };
-    let on = lines.iter().rposition(|l| plain(l).strip_prefix("❯ ").is_some_and(|r| !r.trim().is_empty()) || in_a_row(l).is_some())?;
+    let on = lines.iter().rposition(|l| plain(l).strip_prefix(pointer).and_then(|r| r.strip_prefix(' ')).is_some_and(|r| !r.trim().is_empty()) || in_a_row(l).is_some())?;
     // Words with wide gaps in a prompt look like a row too; a menu says how to leave it.
     let hint = lines[on + 1..].iter().take(4).any(|l| l.contains("esc to"));
     let column = cell(lines[on])?.0 + 2;
@@ -536,13 +543,13 @@ fn plain_menu(screen: &str) -> Option<Question> {
     let first = (0..on).rev().take_while(same).last().unwrap_or(on);
     let last = (on + 1..lines.len()).take_while(same).last().unwrap_or(on);
     let choices: Vec<Choice> = (first..=last)
-        .map(|i| Choice { key: String::new(), label: plain(lines[i]).trim_start_matches('❯').trim().to_string(), detail: String::new() })
+        .map(|i| Choice { key: String::new(), label: plain(lines[i]).trim_start_matches(pointer).trim().to_string(), detail: String::new() })
         .collect();
     let (text, anchor) = above(&lines, first, last);
     if text.is_empty() {
         return None;
     }
-    if choices.len() > 1 && plain(lines[on]).starts_with('❯') {
+    if choices.len() > 1 && plain(lines[on]).starts_with(pointer) {
         return Some(Question { text, choices, pointer: on - first, anchor });
     }
     let (labels, pointer) = in_a_row(lines[on]).filter(|_| hint)?;
@@ -601,7 +608,7 @@ pub fn menu(screen: &str) -> Option<Menu> {
     let text = shown.iter().map(|l| l.chars().skip(indent).collect::<String>().trim_end().to_string()).collect::<Vec<_>>().join("\n");
     // "▸ More models" is not part of the choice above it.
     let numbered_part = shown.iter().position(|l| l.trim_start().starts_with('▸')).map_or(shown, |i| &shown[..i]);
-    let question = numbered_menu(&numbered_part.join("\n")).filter(|_| lines[end].contains("enter to ")).map(|mut q| {
+    let question = numbered_menu(&numbered_part.join("\n"), '❯').filter(|_| lines[end].contains("enter to ")).map(|mut q| {
         for c in &mut q.choices {
             c.key.clear();
             // In columns: "Default (recommended)  Opus 5.5 · For complex work".
@@ -622,6 +629,10 @@ pub fn in_the_way(name: &str, screen: &str) -> Option<String> {
     }
     if let Some(who) = crate::helpers::in_front(screen) {
         return Some(format!("{name}'s terminal is showing its subagent \"{who}\", and a message would go to that one. Choose main in the list there first."));
+    }
+    // agy's question takes the Enter after a message as its answer (its first choice is "Yes").
+    if agy_menu(screen) && question(screen).is_some() {
+        return Some(format!("{name} is waiting for an answer: answer its question first"));
     }
     menu(screen).map(|m| format!("{name} has a menu open ({}): choose something in it or close it first.", m.text.lines().next().unwrap_or("").trim()))
 }
@@ -739,7 +750,7 @@ fn taken(anchor: &str, mut screen: impl FnMut() -> Result<String>) -> Result<()>
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
     while screen()?.contains(anchor) {
         if std::time::Instant::now() > deadline {
-            bail!("Claude did not take the answer yet: try again");
+            bail!("The answer was not taken yet: try again");
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
     }
@@ -747,12 +758,12 @@ fn taken(anchor: &str, mut screen: impl FnMut() -> Result<String>) -> Result<()>
 }
 
 /// The last menu whose choices are numbered from 1.
-fn numbered_menu(screen: &str) -> Option<Question> {
+fn numbered_menu(screen: &str, pointer: char) -> Option<Question> {
     let lines: Vec<&str> = screen.lines().collect();
     let first = lines.iter().rposition(|l| numbered(l).is_some_and(|(n, _)| n == 1))?;
     let mut choices: Vec<Choice> = Vec::new();
     let mut last = first;
-    let mut pointer = None;
+    let mut on = None;
     for (i, l) in lines.iter().enumerate().skip(first) {
         if rule(l) {
             break;
@@ -760,8 +771,8 @@ fn numbered_menu(screen: &str) -> Option<Question> {
         match numbered(l) {
             Some((n, label)) if n as usize == choices.len() + 1 => {
                 choices.push(Choice { key: n.to_string(), label: label.to_string(), detail: String::new() });
-                if plain(l).starts_with('❯') {
-                    pointer = Some(choices.len() - 1);
+                if plain(l).starts_with(pointer) {
+                    on = Some(choices.len() - 1);
                 }
                 last = i;
             }
@@ -782,7 +793,7 @@ fn numbered_menu(screen: &str) -> Option<Question> {
             }
         }
     }
-    let pointer = pointer.filter(|_| choices.len() > 1)?;
+    let pointer = on.filter(|_| choices.len() > 1)?;
     let (text, anchor) = above(&lines, first, last);
     Some(Question { text, choices, pointer, anchor })
 }
@@ -818,6 +829,47 @@ mod tests {
         for (m, now) in [("claude-opus-5-5", "claude-opus-5-5"), ("<synthetic>", "claude-opus-5-5"), ("claude-haiku-5-5", "claude-haiku-5-5")] {
             assert!(t.push_line(&says(m)));
             assert_eq!(t.model.as_deref(), Some(now));
+        }
+    }
+
+    const AGY_ASKS: &str = include_str!("../tests/fixtures/agy/permission.txt");
+    const AGY_TRUST: &str = include_str!("../tests/fixtures/agy/trust.txt");
+
+    #[test]
+    fn agy_questions_become_buttons_too() {
+        let q = question(AGY_ASKS).unwrap();
+        assert_eq!(q.text, "Requesting permission for:\nrm -f scratch2.txt\n\nRun this command?");
+        assert_eq!(q.choices.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["1", "2", "3", "4"]);
+        assert_eq!((q.choices[0].label.as_str(), q.choices[3].label.as_str(), q.pointer), ("Yes, run command", "No, cancel", 0));
+        let q = question(AGY_TRUST).unwrap();
+        assert!(q.text.ends_with("Antigravity CLI requires permission to read, edit, and execute files here."), "{}", q.text);
+        assert_eq!(q.choices.iter().map(|c| (c.key.as_str(), c.label.as_str())).collect::<Vec<_>>(), [("", "Yes, I trust this folder"), ("", "No, exit")]);
+        // A message now would be its answer.
+        assert!(in_the_way("g", AGY_ASKS).is_some());
+    }
+
+    /// The whole way a button goes, on a session that asks now: `MARIGOLD_ANSWER=<session>:<choice from 0>` with the
+    /// keeper's own environment (a test keeper, never the one in use).
+    #[test]
+    #[ignore]
+    fn a_button_answers_a_live_session() {
+        let want = std::env::var("MARIGOLD_ANSWER").unwrap();
+        let (name, index) = want.split_once(':').unwrap();
+        let q = question(&live_screen(name).unwrap()).expect("nothing is asked");
+        let keys = |k: &str, a: &str| {
+            let r = crate::client::request(&crate::proto::Request::Input { name: name.into(), text: k.into(), enter: false, expect: Some(a.into()) })?;
+            if r.ok { Ok(()) } else { anyhow::bail!("{:?}", r.error) }
+        };
+        answer(&q, index.parse().unwrap(), || live_screen(name), keys).unwrap();
+        println!("answered {:?} with {:?}", q.text.lines().last(), q.choices[index.parse::<usize>().unwrap()].label);
+    }
+
+    #[test]
+    fn agy_at_rest_or_at_work_asks_nothing() {
+        for screen in [include_str!("../tests/fixtures/agy/idle-with-list.txt"), include_str!("../tests/fixtures/agy/working.txt")] {
+            assert_eq!(question(screen), None, "{screen}");
+            assert_eq!(in_the_way("g", screen), None, "{screen}");
+            assert_eq!(menu(screen), None, "{screen}");
         }
     }
 

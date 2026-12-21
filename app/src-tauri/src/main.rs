@@ -565,9 +565,15 @@ fn folders() -> Folders {
 
 /// Past conversations, newest first, for "Resume".
 #[tauri::command(async)]
-fn past() -> Vec<Past> {
+fn past(db: State<'_, Db>) -> Vec<Past> {
     let sessions = client::request(&Request::List).map(|r| r.sessions).unwrap_or_default();
-    desk::past(&desk::conversations(), &sessions, marigold_core::usage::now_secs() as u64)
+    let records = db.lock().unwrap().records.clone();
+    let running: Vec<(String, String)> = sessions
+        .iter()
+        .filter(|s| s.exit_code.is_none())
+        .filter_map(|s| Some((live::record_for(&records, s)?.session_id.clone()?, s.name.clone())))
+        .collect();
+    desk::past(&desk::conversations(), &sessions, &running, marigold_core::usage::now_secs() as u64)
 }
 
 /// A folder as it was typed (`~/x`), in full; an error when there is none like it.

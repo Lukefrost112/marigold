@@ -24,6 +24,11 @@ pub fn classify(screen: &str) -> (Status, String) {
         "trust the files in this folder",
         "press enter to continue",
     ];
+    // agy (Gemini) asks with a menu that ends in "↑/↓ Navigate"; what it asks is its last line with a question mark.
+    if crate::chat::agy_menu(screen) && let Some(q) = crate::chat::question(screen) {
+        let asks = q.text.lines().rev().find(|l| l.trim_end().ends_with('?')).or(q.text.lines().last()).unwrap_or("");
+        return (Status::Waiting, shorten(asks.trim(), 80));
+    }
     // The first time in a folder. No numbers, so it is told by its own words and its last line.
     if lines.iter().any(|l| *l == "Trust this folder?") && lines.last().is_some_and(|l| l.contains("enter to confirm")) {
         return (Status::Waiting, "Trust this folder?".into());
@@ -55,6 +60,13 @@ pub fn classify(screen: &str) -> (Status, String) {
             };
             return (Status::Working, shorten(&main, 80));
         }
+    }
+
+    // Stopped, or a question answered no: the last words above the prompt box say so. agy sends no hook for it.
+    let raw: Vec<&str> = screen.lines().collect();
+    let rules: Vec<usize> = raw.iter().enumerate().filter(|(_, l)| l.trim_start().starts_with("────")).map(|(i, _)| i).collect();
+    if let [.., top, _] = rules[..] && raw[..top].iter().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| l.contains("Interrupted · What should")) {
+        return (Status::Idle, "Interrupted".into());
     }
 
     // Idle: report the last tool call / message bullet if there is one, so the
@@ -92,6 +104,16 @@ fn shorten(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agy_waits_when_it_asks_and_only_then() {
+        let f = |n: &str| std::fs::read_to_string(format!("{}/tests/fixtures/agy/{n}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert_eq!(classify(&f("permission")), (Status::Waiting, "Run this command?".into()));
+        assert_eq!(classify(&f("trust")), (Status::Waiting, "Do you trust the contents of this project?".into()));
+        assert_ne!(classify(&f("idle-with-list")).0, Status::Waiting);
+        assert_ne!(classify(&f("working")).0, Status::Waiting);
+        assert_eq!(classify(&f("interrupted")), (Status::Idle, "Interrupted".into()));
+    }
 
     #[test]
     fn working_spinner() {

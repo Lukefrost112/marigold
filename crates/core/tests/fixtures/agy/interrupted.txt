@@ -1,0 +1,12 @@
+  suppresses prompts). No output and exit code 0 means it succeeded.
+
+● Ran (rm -f scratch5.txt) failed (ctrl+o to expand)
+
+Command
+  ⎿  User declined the tool call
+
+  ⎿  Interrupted · What should Antigravity CLI do instead?
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                                        Orchestrator · Gemini Neon · high
