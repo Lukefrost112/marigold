@@ -4,22 +4,26 @@ import { draft, setDraft } from "./drafts";
 import { t } from "./words";
 
 /** Talking instead of typing. The microphone is recorded by the program and the words written down by Whisper, on this
- *  computer; what comes back is put where the caret is, never sent by itself.
+ *  computer, while you talk: they stand where the caret was, so a wrong one can be corrected in the same breath. Nothing
+ *  is ever sent by itself.
  *  `to`: whose text it goes to, fixed when it starts: you may be in another session when the words come.
  *  `how`: held down (a key or the button), so letting go stops, or clicked, so a click stops. */
 export type Voice =
   | { kind: "idle" }
-  | { kind: "listening"; to: string; level: number; how: "hold" | "click" }
+  | { kind: "listening"; to: string; level: number; how: "hold" | "click"; warming: boolean }
   | { kind: "writing"; to: string; warming: boolean }
   | { kind: "error"; to: string; text: string };
 
-/** The longest it listens; the program stops at the same time. */
-const LONGEST = 120_000;
+/** The longest it listens, for a microphone somebody forgot; the program stops at the same time. */
+const LONGEST = 30 * 60_000;
 
 let state: Voice = { kind: "idle" };
 /** Where the words go when talking starts with the key for the whole computer: the session the bar is on. */
 let target: string | null = null;
 let starting: Promise<boolean> | null = null;
+/** The text on either side of what is being said, as it was when talking began. */
+let around: { before: string; after: string } | null = null;
+let original = "";
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 const set = (s: Voice) => ((state = s), listeners.forEach((f) => f()));
@@ -33,10 +37,24 @@ export const clearVoiceError = () => state.kind === "error" && set({ kind: "idle
 const boxes = new Map<string, HTMLTextAreaElement>();
 export const voiceBox = (to: string) => (el: HTMLTextAreaElement | null) => void (el ? boxes.set(to, el) : boxes.delete(to));
 
-export function talk(how: "hold" | "click", to = target) {
+/** Whether the text of `to` is being written by talking. Until it's done, keys leave that text alone. */
+export const talkingTo = (v: Voice, to: string) => (v.kind === "listening" || v.kind === "writing") && v.to === to;
+
+/** Names Whisper can't guess: the sessions and projects of this window. */
+let names: string[] = [];
+export const setVoiceNames = (n: string[]) => void (names = n);
+const KNOWN = "Claude Code, Marigold, WSL, GitHub, pull request, commit, TypeScript";
+
+/** `at`: the caret or selection, when the box itself is just being changed and can't be asked. */
+export function talk(how: "hold" | "click", to = target, at?: [number, number]) {
   if (!to || state.kind === "listening" || state.kind === "writing") return;
-  set({ kind: "listening", to, level: 0, how });
-  starting = bridge.voiceStart().then(
+  const now = draft(to), el = boxes.get(to);
+  const [from, until] = at ?? (el?.value === now ? [el.selectionStart, el.selectionEnd] : [now.length, now.length]);
+  around = { before: now.slice(0, from), after: now.slice(until) };
+  // A selection is replaced by the first words, as when you type; Esc brings it back.
+  original = now;
+  set({ kind: "listening", to, level: 0, how, warming: false });
+  starting = bridge.voiceStart([...new Set([KNOWN, ...names])].join(", ") + ".", navigator.language.slice(0, 2)).then(
     () => true,
     (e) => (set({ kind: "error", to, text: String(e) }), false),
   );
@@ -53,33 +71,53 @@ export async function done(keep = true) {
   clearTimeout(timer);
   const started = starting, { to } = state;
   starting = null;
-  set(keep ? { kind: "writing", to, warming: false } : { kind: "idle" });
+  set(keep ? { kind: "writing", to, warming: state.warming } : { kind: "idle" });
+  if (!keep) setDraft(to, original);
   if (!(await started)) return;
   try {
     const text = await bridge.voiceStop(keep);
     if (!keep) return;
     if (text) put(to, text);
+    else setDraft(to, original);
     set(text ? { kind: "idle" } : { kind: "error", to, text: t.voiceNothing });
   } catch (e) {
     set({ kind: "error", to, text: String(e) });
   }
 }
 
-/** Where the caret is, or at the end when that box isn't on the page any more. A space on either side if there is none. */
+/** What was said so far, where the caret was when it began. A space on either side if there is none. */
 function put(to: string, text: string) {
-  const now = draft(to), el = boxes.get(to), here = el?.value === now;
-  const before = now.slice(0, here ? el!.selectionStart : now.length), after = now.slice(here ? el!.selectionEnd : now.length);
+  if (!around) return;
+  const { before, after } = around;
   const start = before + (before && !/\s$/.test(before) ? " " : "") + text;
   setDraft(to, start + (after && !/^\s/.test(after) ? " " : "") + after);
-  if (here) requestAnimationFrame(() => el!.setSelectionRange(start.length, start.length));
+  requestAnimationFrame(() => {
+    const el = boxes.get(to);
+    if (!el?.value.startsWith(start)) return;
+    el.setSelectionRange(start.length, start.length);
+    // The newest words stay in view when the box is as high as it gets.
+    if (!after) el.scrollTop = el.scrollHeight;
+  });
 }
 
-/** How loud, and that Whisper has to start first. Once in each window; only the one that listens takes them. */
+/** How loud, the words, and that Whisper has to start first. Once in each window; only the one that listens takes them. */
 export function useVoiceLevel() {
   useEffect(() => {
     const offs = [
       bridge.onVoiceLevel((level) => state.kind === "listening" && set({ ...state, level })),
-      bridge.onVoiceWarming(() => state.kind === "writing" && set({ ...state, warming: true })),
+      bridge.onVoiceWarming(() => (state.kind === "listening" || state.kind === "writing") && set({ ...state, warming: true })),
+      bridge.onVoiceWords((text) => {
+        if (state.kind !== "listening") return;
+        put(state.to, text);
+        if (state.warming) set({ ...state, warming: false });
+      }),
+      bridge.onVoiceTrouble((text) => {
+        if (state.kind !== "listening") return; // when it was already stopped, that answer says it
+        clearTimeout(timer);
+        starting = null;
+        set({ kind: "error", to: state.to, text });
+        void bridge.voiceStop(false);
+      }),
     ];
     return () => offs.forEach((off) => off());
   }, []);

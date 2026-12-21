@@ -7,7 +7,7 @@ import { baseName, shortPath, windowsToWsl } from "./logic";
 import { Commands } from "./menu";
 import { useSetup } from "./first";
 import { Heard, Mic, useHoldToTalk } from "./talk";
-import { clearVoiceError, setVoiceTarget } from "./voice";
+import { clearVoiceError, setVoiceTarget, talkingTo, useVoice } from "./voice";
 import { t } from "./words";
 import type { Row } from "./types";
 import { Glide, resize } from "./motion";
@@ -45,7 +45,8 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
   const canTalk = !!useSetup()?.voice;
   const hold = useHoldToTalk(row.name, !gone && !locked && canTalk);
   const working = row.status === "working" && !locked;
-  const can = (text.trim() !== "" || pics.length > 0) && !sending && !blocked && !menu && !gone && !locked;
+  const said = talkingTo(useVoice(), row.name);
+  const can = !said && (text.trim() !== "" || pics.length > 0) && !sending && !blocked && !menu && !gone && !locked;
   // Files dropped on the window go with the next message, as the paths Claude sees.
   useEffect(() => {
     if (gone || locked) return;
@@ -134,6 +135,7 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
         aria-autocomplete={list.length ? "list" : undefined}
         spellCheck={!command && !typing}
         disabled={gone || locked}
+        readOnly={said}
         placeholder={hint}
         aria-label={t.message(row.name)}
         className={cn("scroller", (command || typing) && "code")}

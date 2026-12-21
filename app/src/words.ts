@@ -282,11 +282,12 @@ export const t = {
   stopTalking: "Stop listening and write it down",
   listeningHold: "Listening. Let go when you're done; Esc cancels",
   /** In a text box: Space does it. */
-  talkHere: "Talk: hold Space in the box, or click here. English only, written down on this computer",
+  talkHere: "Talk: hold Space in the box, or click here. Written down on this computer",
   listeningClickHere: "Listening. Click again when you're done; Esc cancels. Holding Space does the same",
   listeningClick: "Listening. Click the microphone when you're done; Esc cancels",
-  writing: "Writing it down",
+  writing: "Writing down the last words",
   warming: "Starting Whisper. The first time takes a few seconds",
+  listeningWarming: "Listening. The words come in a few seconds",
   voiceNothing: "Nothing was heard. Hold the key while you talk.",
   // New session and resume (start.tsx).
   newSession: "New session",

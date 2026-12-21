@@ -1,7 +1,7 @@
 import { Mic01Icon } from "@hugeicons/core-free-icons";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { setDraft } from "./drafts";
-import { clearVoiceError, done, talk, useVoice, voice, voiceBox, wasClicked } from "./voice";
+import { clearVoiceError, done, talk, talkingTo, useVoice, voice, voiceBox, wasClicked } from "./voice";
 import { useSetup } from "./first";
 import { t } from "./words";
 import { Opens } from "./motion";
@@ -36,6 +36,8 @@ export function useHoldToTalk(to: string, on: boolean) {
       holding.current ? end(false) : void done(false);
       return true;
     }
+    // Clicked, with the caret still in the box: Enter ends the talking. Sending is a second Enter, once you've read it.
+    if (e.key === "Enter" && talkingTo(v, to)) return e.preventDefault(), void done(true), true;
     if (e.key !== " " || !on || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return drop(), false;
     if (e.repeat || holding.current) {
       if (wait.current === null && !holding.current) return false;
@@ -49,7 +51,7 @@ export function useHoldToTalk(to: string, on: boolean) {
       if (["listening", "writing"].includes(voice().kind)) return;
       if (el.value === `${was.slice(0, a)} ${was.slice(b)}`) (setDraft(to, was), requestAnimationFrame(() => el.setSelectionRange(a, b)));
       holding.current = true;
-      talk("hold", to);
+      talk("hold", to, [a, b]);
     }, HOLD);
     return false;
   };
@@ -118,7 +120,7 @@ export function Heard({ to }: { to: string }) {
   return (
     <Opens>{mine && (
       <small className="says heard" role="status" data-bad={v.kind === "error" || undefined}>
-        {v.kind === "listening" ? (v.how === "hold" ? t.listeningHold : t.listeningClickHere)
+        {v.kind === "listening" ? (v.warming ? t.listeningWarming : v.how === "hold" ? t.listeningHold : t.listeningClickHere)
           : v.kind === "writing" ? <><Dots />{v.warming ? t.warming : t.writing}</>
           : <><span className="min-w-0 flex-1">{v.text}</span><button type="button" className="link" onClick={clearVoiceError}>{t.dismiss}</button></>}
       </small>

@@ -88,6 +88,8 @@ let onSessions: ((s: Sessions) => void) | undefined;
 let onTalk: ((down: boolean) => void) | undefined;
 let onLevel: ((level: number) => void) | undefined;
 let onWarming: (() => void) | undefined;
+let onWords: ((text: string) => void) | undefined;
+let onTrouble: ((why: string) => void) | undefined;
 let meter: ReturnType<typeof setInterval> | undefined;
 let generation = 0;
 /** How long each chat is on the page. */
@@ -440,12 +442,17 @@ export const fake: Bridge = {
     ],
   },
   onSynapse: () => () => {},
-  // ?nomic: no microphone; ?nowhisper: Whisper fails; ?quiet: nothing heard; ?slowvoice: it never finishes.
+  // ?livewords: words while you talk; ?nolinux: nothing can be written; ?nomic: no microphone; ?nowhisper: Whisper fails; ?quiet: nothing heard; ?slowvoice: it never finishes.
   voiceStart: async () => {
     calls.push("voice start");
     if (location.search.includes("nomic")) throw "Windows has no microphone set (Settings > System > Sound > Input)";
     let i = 0;
-    meter = setInterval(() => onLevel?.(0.35 + 0.3 * Math.sin(i++)), 66);
+    const said = "check the midspan too".split(" ");
+    meter = setInterval(() => {
+      onLevel?.(0.35 + 0.3 * Math.sin(i++));
+      if (location.search.includes("livewords") && i % 6 === 0 && i / 6 <= said.length) onWords?.(said.slice(0, i / 6).join(" "));
+    }, 66);
+    if (location.search.includes("nolinux")) setTimeout(() => onTrouble?.("Linux isn't answering, so nothing can be written down. Your sessions go on. If it stays like this, restart the computer."), 100);
   },
   voiceStop: async (keep) => {
     calls.push(`voice stop ${keep}`);
@@ -461,6 +468,8 @@ export const fake: Bridge = {
   onTalk: (f) => ((onTalk = f), () => {}),
   onVoiceLevel: (f) => ((onLevel = f), () => {}),
   onVoiceWarming: (f) => ((onWarming = f), () => {}),
+  onVoiceWords: (f) => ((onWords = f), () => {}),
+  onVoiceTrouble: (f) => ((onTrouble = f), () => {}),
   onMaximized: () => () => {},
   onBar: (f) => (f(true), () => {}),
   openLink: async (url) => void calls.push(`open ${url}`),

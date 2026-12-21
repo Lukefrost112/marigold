@@ -7,7 +7,7 @@ import { t } from "./words";
 import { ordered } from "./arrange";
 import { since, statusLine } from "./logic";
 import { Dots, Icon, State } from "./ui";
-import { done, useVoice, useVoiceEvents, voice } from "./voice";
+import { done, setVoiceNames, useVoice, useVoiceEvents, voice } from "./voice";
 
 /** The small window on Ctrl+Alt+Space: say something to a session from any app.
  *  A hidden window still draws, so while it is hidden there is nothing in it. */
@@ -20,6 +20,7 @@ export function Bar() {
 
 function Shown() {
   const data = useSessions();
+  useEffect(() => setVoiceNames((data?.rows ?? []).map((r) => r.name)), [data]);
   const rows = ordered(data?.rows ?? [], data?.projects).filter((r) => r.status !== "exited" && r.agent !== "other");
   const [name, setName] = useState(() => localStorage.getItem("bar") ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +51,7 @@ function Shown() {
           </select>
         </label>
         <small role="status" className="cut flex-1">
-          {heard.kind === "listening" ? <b className="font-medium text-text">{heard.how === "hold" ? t.listeningHold : t.listeningClick}</b>
+          {heard.kind === "listening" ? <b className="font-medium text-text">{heard.warming ? t.listeningWarming : heard.how === "hold" ? t.listeningHold : t.listeningClick}</b>
             : heard.kind === "writing" ? <span className="inline-flex items-center gap-2"><Dots />{heard.warming ? t.warming : t.writing}</span>
             : heard.kind === "error" ? <span className="text-danger">{heard.text}</span>
             : error ? <span className="text-danger">{error}</span>

@@ -24,7 +24,7 @@ import { Settings } from "./settings";
 import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
 import { TerminalPanel, type TermTab } from "./terminal";
-import { talk, useVoiceLevel } from "./voice";
+import { setVoiceNames, talk, useVoiceLevel } from "./voice";
 import { Overview, Strip } from "./work";
 import type { Act } from "./actions";
 import type { Change, ChatEvent, Item, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
@@ -77,6 +77,7 @@ const WIDE = 1040;
 
 export function App() {
   const data = useSessions();
+  useEffect(() => setVoiceNames([...(data?.rows ?? []).map((r) => r.name), ...(data?.projects ?? []).map((p) => p.name)]), [data]);
   const setup = useSetup();
   const now = useNow();
   const [selected, setSelected] = useState<string | null>(() => localStorage.getItem("selected"));

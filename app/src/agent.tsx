@@ -6,7 +6,7 @@ import { Conversation, Part, Queue } from "./chat";
 import { setDraft, useDraft } from "./drafts";
 import { applyUpdate, since } from "./logic";
 import { Heard, Mic, useHoldToTalk } from "./talk";
-import { clearVoiceError } from "./voice";
+import { clearVoiceError, talkingTo, useVoice } from "./voice";
 import { t } from "./words";
 import type { Flow, Item, Job, Phase, Printed, Row, Which } from "./types";
 import { Opens, useBack } from "./motion";
@@ -114,6 +114,7 @@ function Say({ session, id, name, items }: { session: string; id: string; name: 
   const [sent, setSent] = useState<{ text: string; after: number }[]>([]);
   const box = useRef<HTMLTextAreaElement | null>(null);
   const hold = useHoldToTalk(to, true);
+  const said = talkingTo(useVoice(), to);
   useLayoutEffect(() => {
     const el = box.current!;
     el.style.height = "0";
@@ -145,7 +146,7 @@ function Say({ session, id, name, items }: { session: string; id: string; name: 
       <Opens>{waits.length > 0 && <Queue title={t.agentReadsNext} messages={waits.map((s) => s.text)} />}</Opens>
       <div className="say">
         <Heard to={to} />
-        <textarea ref={(el) => ((box.current = el), hold.ref(el))} rows={1} dir="auto" className="scroller" value={text} aria-label={t.message(name)} placeholder={t.messageOrTalk(name.length > 40 ? name.slice(0, 39) + "…" : name)}
+        <textarea ref={(el) => ((box.current = el), hold.ref(el))} rows={1} dir="auto" readOnly={said} className="scroller" value={text} aria-label={t.message(name)} placeholder={t.messageOrTalk(name.length > 40 ? name.slice(0, 39) + "…" : name)}
           onChange={(e) => (setDraft(to, e.target.value), clearVoiceError())}
           onKeyUp={hold.up}
           onKeyDown={(e) => {
@@ -153,7 +154,7 @@ function Say({ session, id, name, items }: { session: string; id: string; name: 
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) (e.preventDefault(), void send());
           }} />
         <Mic to={to} disabled={false} how={t.talkHere} />
-        <button type="button" className="go" aria-label={t.send} title={t.agentSendHow} disabled={!text.trim() || busy} onClick={() => void send()}><Icon i={ArrowUp02Icon} size={22} /></button>
+        <button type="button" className="go" aria-label={t.send} title={t.agentSendHow} disabled={!text.trim() || busy || said} onClick={() => void send()}><Icon i={ArrowUp02Icon} size={22} /></button>
       </div>
     </div>
   );

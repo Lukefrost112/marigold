@@ -717,7 +717,7 @@ struct Feed(Option<clawd::synapse_feed::FeedPoller>);
 #[derive(Default)]
 struct Voice {
     whisper: Whisper,
-    recording: Mutex<Option<(String, Recording)>>,
+    talk: Mutex<Option<Talk>>,
     key: Mutex<Key>,
 }
 
@@ -734,37 +734,92 @@ struct Key {
 /// Held this long, the key talks instead of showing or hiding the bar.
 const HOLD: Duration = Duration::from_millis(300);
 
-/// Start recording. Whisper gets ready meanwhile.
+/// Somebody talks, in the window `who`. Its thread writes the words down as they come.
+struct Talk {
+    who: String,
+    /// `true`: that was all, finish it. `false`, or this being dropped: throw it away.
+    end: std::sync::mpsc::Sender<bool>,
+    text: std::sync::mpsc::Receiver<Result<String, String>>,
+}
+
+/// Start recording, and write down what is said while it is said (`voice-words`). `words`: names Whisper should know;
+/// `language`: two letters.
 #[tauri::command(async)]
-fn voice_start(window: tauri::WebviewWindow, voice: State<'_, Voice>) -> Result<(), String> {
-    let mut slot = voice.recording.lock().unwrap();
+fn voice_start(window: tauri::WebviewWindow, voice: State<'_, Voice>, words: String, language: String) -> Result<(), String> {
+    let mut slot = voice.talk.lock().unwrap();
     // One microphone, two windows that can listen: this one, or the bar on Ctrl+Alt+Space.
     match &*slot {
-        Some((who, _)) if who == window.label() => return Ok(()),
+        Some(t) if t.who == window.label() => return Ok(()),
         Some(_) => return Err("The other window is listening already.".into()),
         None => {}
     }
     let who = window.label().to_string();
-    let recording = Recording::start(move |level| drop(window.emit_to(window.label(), "voice-level", level))).map_err(|e| format!("{e:#}"))?;
-    *slot = Some((who, recording));
+    let meter = window.clone();
+    let recording = Recording::start(move |level| drop(meter.emit_to(meter.label(), "voice-level", level))).map_err(|e| format!("{e:#}"))?;
+    let (end, ended) = std::sync::mpsc::channel();
+    let (done, text) = std::sync::mpsc::channel();
     let whisper = voice.whisper.clone();
-    std::thread::spawn(move || drop(whisper.ready()));
+    let language = std::env::var("MARIGOLD_WHISPER_LANGUAGE").unwrap_or(language);
+    std::thread::Builder::new().name("talk".into()).spawn(move || drop(done.send(write_down(&window, &whisper, &recording, &ended, &words, &language)))).map_err(|e| e.to_string())?;
+    *slot = Some(Talk { who, end, text });
     Ok(())
+}
+
+/// The words, sent to the window as they come, until `ended` says how it ends. All of them at the end.
+fn write_down(window: &tauri::WebviewWindow, whisper: &Whisper, recording: &Recording, ended: &std::sync::mpsc::Receiver<bool>, words: &str, language: &str) -> Result<String, String> {
+    use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+    let to = window.label();
+    if !whisper.running() {
+        let _ = window.emit_to(to, "voice-warming", true);
+        // It records meanwhile. When it can't start, better to hear it now than after a long speech.
+        if let Err(e) = whisper.ready() {
+            recording.stop();
+            let e = format!("{e:#}");
+            let _ = window.emit_to(to, "voice-trouble", &e);
+            return Err(e);
+        }
+    }
+    let mut script = voice::Script::default();
+    let (mut told, mut wait) = (String::new(), voice::FRESH);
+    loop {
+        let last = match ended.recv_timeout(wait) {
+            Ok(false) | Err(Disconnected) => return Ok(String::new()), // dropping the recording stops it
+            Ok(true) => true,
+            Err(Timeout) => false,
+        };
+        if last {
+            recording.stop();
+        }
+        let (sound, device) = {
+            let mut clip = recording.clip.lock().unwrap();
+            (clip.take(last), clip.device.clone())
+        };
+        script.add(sound);
+        let started = Instant::now();
+        let text = script.write(|sound, before| whisper.transcribe(sound, &voice::hint(words, before), language)).map_err(|e| format!("{e:#}"));
+        if last {
+            return text.and_then(|t| if t.is_empty() { Err(voice::nothing(script.sound, &device)) } else { Ok(t) });
+        }
+        // One that failed is tried again with the next; the last one says so. A slow computer gets longer pauses.
+        wait = voice::FRESH.max(started.elapsed() / 2);
+        if let Ok(text) = text {
+            if text != told {
+                let _ = window.emit_to(to, "voice-words", &text);
+                told = text;
+            }
+        }
+    }
 }
 
 /// Stop recording; with `keep`, what was said as text (empty: nothing to write down).
 #[tauri::command(async)]
 fn voice_stop(window: tauri::WebviewWindow, voice: State<'_, Voice>, keep: bool) -> Result<String, String> {
-    let Some((_, recording)) = voice.recording.lock().unwrap().take_if(|(who, _)| who == window.label()) else { return Ok(String::new()) };
-    let clip = recording.finish().map_err(|e| format!("{e:#}"))?;
+    let Some(talk) = voice.talk.lock().unwrap().take_if(|t| t.who == window.label()) else { return Ok(String::new()) };
+    let _ = talk.end.send(keep);
     if !keep {
         return Ok(String::new());
     }
-    let wav = voice::prepare(&clip)?;
-    if !voice.whisper.running() {
-        let _ = window.emit_to(window.label(), "voice-warming", true);
-    }
-    voice.whisper.transcribe(&wav).map_err(|e| format!("{e:#}"))
+    talk.text.recv().map_err(|_| "Writing it down stopped by itself. What is in the box is what was heard.".to_string())?
 }
 
 fn bar_key_down(app: &AppHandle) {
@@ -884,8 +939,8 @@ fn open_window(app: &tauri::App, show: bool) -> tauri::Result<()> {
     Ok(())
 }
 
-/// `--voice-smoke <speech.wav> <out.txt>`: write the file down through WSL's Whisper, twice, with no
-/// window and no microphone. `--mic-smoke <device name> <out.txt>`: record 1.5 s from that device
+/// `--voice-smoke <speech.wav> <out.txt>`: write the file down through WSL's Whisper as if somebody said it, three seconds
+/// at a time, with no window and no microphone. `--mic-smoke <device name> <out.txt>`: record 1.5 s from that device
 /// and say what came (for a virtual one: never the room).
 fn smoke_voice(args: &[String]) -> Option<()> {
     let at = args.iter().position(|a| a == "--voice-smoke" || a == "--mic-smoke")?;
@@ -898,22 +953,26 @@ fn smoke_voice(args: &[String]) -> Option<()> {
             let l = levels.clone();
             let r = Recording::start(move |x| l.lock().unwrap().push(x))?;
             std::thread::sleep(Duration::from_millis(1500));
-            let clip = r.finish()?;
-            let n = levels.lock().unwrap().len();
-            return Ok(format!("device={} channels={} rate={} samples={} meter_updates={} said={}", clip.device, clip.channels, clip.rate, clip.samples.len(), n, voice::prepare(&clip).is_ok()));
+            r.stop();
+            let mut clip = r.clip.lock().unwrap();
+            let (n, samples, sound) = (levels.lock().unwrap().len(), clip.samples.len(), clip.take(true));
+            return Ok(format!("device={} channels={} rate={} samples={samples} meter_updates={n} said={}", clip.device, clip.channels, clip.rate, voice::said_something(&sound)));
         }
         let (samples, channels, rate) = voice::read_wav(&std::fs::read(&input)?)?;
-        let wav = voice::prepare(&voice::Clip { samples, channels, rate, device: "the file".into() }).map_err(|e| anyhow::anyhow!(e))?;
         let w = Whisper::default();
         let t = Instant::now();
         w.ready()?;
         let ready = t.elapsed();
-        let first = w.transcribe(&wav)?;
-        let t1 = t.elapsed();
-        let second = w.transcribe(&wav)?;
-        let t2 = t.elapsed();
+        let (mut script, mut text, mut slowest, mut n) = (voice::Script::default(), String::new(), Duration::ZERO, 0);
+        for part in samples.chunks(3 * rate as usize * channels as usize) {
+            script.add(voice::to_whisper(part, channels, rate));
+            let t = Instant::now();
+            text = script.write(|sound, before| w.transcribe(sound, &voice::hint("Marigold, Claude Code", before), "en"))?;
+            slowest = slowest.max(t.elapsed());
+            n += 1;
+        }
         w.stop();
-        Ok(format!("ready={:.1}s first={:.2}s second={:.2}s\n{first}\n{second}", ready.as_secs_f32(), (t1 - ready).as_secs_f32(), (t2 - t1).as_secs_f32()))
+        Ok(format!("ready={:.1}s updates={n} slowest={:.2}s\n{text}", ready.as_secs_f32(), slowest.as_secs_f32()))
     })();
     let _ = std::fs::write(out, report.unwrap_or_else(|e| format!("error: {e:#}")));
     Some(())

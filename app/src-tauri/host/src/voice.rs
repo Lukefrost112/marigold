@@ -6,6 +6,10 @@
 //! use. It listens on 127.0.0.1 inside WSL under a path nobody can guess, and
 //! it ends when this program does: it waits on our pipe and quits when that
 //! closes. Sound goes to it through `curl` in WSL, on stdin.
+//!
+//! What is said is written down while it is said ([`Script`]): in pieces cut at
+//! pauses, so there is no length at which it stops, and the words can be read
+//! (and corrected aloud) at once.
 
 use anyhow::{Context, Result, anyhow, bail};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -18,14 +22,18 @@ use std::time::{Duration, Instant};
 pub const RATE: u32 = 16_000;
 /// Whisper is stopped after this long without use (it holds about 0.5 GB of graphics memory).
 pub const IDLE: Duration = Duration::from_secs(5 * 60);
-/// The longest it listens in one go.
-pub const LONGEST: Duration = Duration::from_secs(120);
+/// The longest it listens in one go: only for a microphone somebody forgot.
+pub const LONGEST: Duration = Duration::from_secs(30 * 60);
+/// While somebody talks, the words are written down again after this much more of it.
+pub const FRESH: Duration = Duration::from_millis(1200);
+/// How long Linux may take to answer at all, before Whisper is even looked for.
+const ANSWER: Duration = Duration::from_secs(15);
 /// Less speech than this is taken as a slip, not as something said.
 const SPEECH: f32 = 0.3;
 
-/// The model: `MARIGOLD_WHISPER_MODEL`, else the small English one in `~/.local/share/whisper` (or whichever is there, see [`START`]).
+/// The model: `MARIGOLD_WHISPER_MODEL`, else the large quick one in `~/.local/share/whisper` (or whichever is there, see [`START`]).
 pub fn model() -> String {
-    std::env::var("MARIGOLD_WHISPER_MODEL").unwrap_or_else(|_| format!("{}/.local/share/whisper/ggml-small.en-q5_1.bin", clawd::paths::linux_home()))
+    std::env::var("MARIGOLD_WHISPER_MODEL").unwrap_or_else(|_| format!("{}/.local/share/whisper/ggml-large-v3-turbo-q5_0.bin", clawd::paths::linux_home()))
 }
 
 // ---------------------------------------------------------------------------
@@ -76,24 +84,104 @@ pub fn loudness(samples: &[f32]) -> f32 {
     ((20.0 * rms.max(1e-6).log10() + 60.0) / 48.0).clamp(0.0, 1.0)
 }
 
-/// Seconds of speech in a clip at [`RATE`]: 20 ms pieces clearly louder than its quietest ones.
-/// Whisper writes words even for silence ("you", "Thank you."), so a clip without
-/// enough of it is not sent.
+/// 20 ms, the piece in which loud and quiet are told apart.
+const FRAME: usize = (RATE / 50) as usize;
+
+/// How loud each whole [`FRAME`] is, and above what it counts as speech: clearly louder than the quietest ones.
+fn frames(samples: &[f32]) -> (Vec<f32>, f32) {
+    let rms: Vec<f32> = samples.chunks_exact(FRAME).map(|c| (c.iter().map(|s| s * s).sum::<f32>() / FRAME as f32).sqrt()).collect();
+    let mut sorted = rms.clone();
+    sorted.sort_by(f32::total_cmp);
+    let floor = sorted.get(sorted.len() / 5).copied().unwrap_or(0.0);
+    // A clip that is speech all through has no quiet part to compare with.
+    (rms, (floor * 3.0).clamp(0.004, 0.02))
+}
+
+/// Seconds of speech in a clip at [`RATE`]. Whisper writes words even for silence
+/// ("you", "Thank you."), so a clip without enough of it is not sent.
 pub fn speech_seconds(samples: &[f32]) -> f32 {
-    let frame = (RATE / 50) as usize;
-    let mut rms: Vec<f32> = samples.chunks(frame).filter(|c| c.len() == frame).map(|c| (c.iter().map(|s| s * s).sum::<f32>() / frame as f32).sqrt()).collect();
-    if rms.is_empty() {
-        return 0.0;
+    let (rms, loud) = frames(samples);
+    rms.iter().filter(|r| **r > loud).count() as f32 / 50.0
+}
+
+/// Where to end a piece that has grown long: in the middle of its longest pause, which is
+/// mostly the end of a sentence. `None`: it is short enough, or nobody has paused yet.
+/// Whisper reads 30 seconds at a time, so a piece never gets longer than that.
+fn cut(samples: &[f32]) -> Option<usize> {
+    const SECOND: usize = 50;
+    let (rms, loud) = frames(samples);
+    if rms.len() < 20 * SECOND {
+        return None;
     }
-    let loud = {
-        let mut sorted = rms.clone();
-        sorted.sort_by(f32::total_cmp);
-        let floor = sorted[sorted.len() / 5];
-        // A clip that is speech all through has no quiet part to compare with.
-        (floor * 3.0).clamp(0.004, 0.02)
-    };
-    rms.retain(|r| *r > loud);
-    rms.len() as f32 / 50.0
+    let (from, to) = (6 * SECOND, (rms.len() - SECOND / 2).min(28 * SECOND));
+    let (mut best, mut start) = ((0, 0), from);
+    for i in from..=to {
+        if i == to || rms[i] > loud {
+            if i - start > best.0 {
+                best = (i - start, start);
+            }
+            start = i + 1;
+        }
+    }
+    if best.0 >= SECOND * 3 / 10 {
+        return Some((best.1 + best.0 / 2) * FRAME);
+    }
+    if rms.len() < 27 * SECOND {
+        return None; // a pause may still come
+    }
+    // No breath in 27 seconds: at the quietest tenth of a second.
+    let quiet = (2 * from..to - 5).min_by(|a, b| rms[*a..a + 5].iter().sum::<f32>().total_cmp(&rms[*b..b + 5].iter().sum::<f32>()))?;
+    Some((quiet + 2) * FRAME)
+}
+
+/// What is being said, as text, while it is said. The last piece is written down again and
+/// again as it grows; an earlier one is finished and stays as it was read.
+#[derive(Default)]
+pub struct Script {
+    /// Sound at [`RATE`] that isn't finished yet.
+    tail: Vec<f32>,
+    done: String,
+    /// Something other than plain zeros came from the microphone.
+    pub sound: bool,
+}
+
+impl Script {
+    pub fn add(&mut self, sound: Vec<f32>) {
+        self.sound |= sound.iter().any(|s| *s != 0.0);
+        self.tail.extend(sound);
+    }
+
+    /// Everything said so far. `write` turns one piece of sound into words; it also gets the words before it.
+    pub fn write(&mut self, mut write: impl FnMut(&[f32], &str) -> Result<String>) -> Result<String> {
+        while let Some(at) = cut(&self.tail) {
+            if said_something(&self.tail[..at]) {
+                self.done = join(&self.done, &write(&self.tail[..at], &self.done)?);
+            }
+            self.tail.drain(..at); // only now: after an error it is tried again
+        }
+        if !said_something(&self.tail) {
+            return Ok(self.done.clone());
+        }
+        Ok(join(&self.done, &write(&self.tail, &self.done)?))
+    }
+}
+
+/// Two pieces of text with one space between them.
+fn join(a: &str, b: &str) -> String {
+    [a.trim_end(), b.trim()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" ")
+}
+
+/// What Whisper reads before it listens: words it wouldn't expect, spelled right, and the text so far.
+/// The hesitations tell it to keep yours. It takes about 200 words and forgets the start of a longer one.
+pub fn hint(words: &str, before: &str) -> String {
+    let safe = |s: &str| s.chars().map(|c| if c.is_alphanumeric() || " .,?!'-".contains(c) { c } else { ' ' }).collect::<String>();
+    let (words, before) = (safe(words), safe(before));
+    let skip = before.chars().count().saturating_sub(300);
+    let last: String = before.chars().skip(skip).collect();
+    // Not from the middle of a word.
+    let last = if skip == 0 { last.as_str() } else { last.split_once(' ').map_or("", |(_, rest)| rest) };
+    let words: String = words.chars().take(500).collect();
+    join(&format!("Um, so, okay, wait, no. {}", words.trim()), last)
 }
 
 /// Enough was said to write down.
@@ -195,15 +283,16 @@ fn random() -> u64 {
     h.finish()
 }
 
-/// Runs `whisper-server`, says `ready` once it answers, then waits for its input to close.
+/// Says `here` at once, runs `whisper-server`, says `ready` once it answers, then waits for its input to close.
 const START: &str = r#"
+echo here
 m=$1 port=$2 path=$3
 # Kept as 3, because the sh of Debian and Ubuntu gives what runs in the background an empty input.
 exec 3<&0
 # What Windows starts here has a short PATH: the guide puts Whisper in ~/.local/bin.
 PATH=$PATH:$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin
 command -v whisper-server >/dev/null || { echo "Talking needs whisper-server, and it is not installed. The guide says how, under Talk."; exit 1; }
-# Another model in that folder is as good: whoever speaks another language has one without ".en".
+# Any other model in that folder will do.
 [ -f "$m" ] || for f in "${m%/*}"/ggml-*.bin; do [ -f "$f" ] && m=$f; done
 case ${m##*/} in *.en*) l=en ;; *) l=auto ;; esac
 [ -f "$m" ] || { echo "Talking needs the Whisper model $m, and it is not there. The guide says how, under Talk."; exit 1; }
@@ -245,19 +334,24 @@ impl Whisper {
                 }
                 Err(e) => last = e,
             }
+            if last.is::<Silent>() {
+                break; // asking again takes as long and changes nothing
+            }
         }
         Err(last)
     }
 
-    /// Write down a WAV file. Starts Whisper when it is not running.
-    pub fn transcribe(&self, wav: &[u8]) -> Result<String> {
+    /// Write down sound at [`RATE`]. Starts Whisper when it is not running.
+    pub fn transcribe(&self, sound: &[f32], hint: &str, language: &str) -> Result<String> {
         self.ready()?;
         let (port, path) = {
             let s = self.0.lock().unwrap();
             let server = s.0.as_ref().context("Whisper stopped")?;
             (server.port, server.path.clone())
         };
-        let text = post(port, &path, wav)?;
+        let mut sound = sound.to_vec();
+        level(&mut sound);
+        let text = post(port, &path, &wav(&sound), hint, language)?;
         self.0.lock().unwrap().1 = Some(Instant::now());
         Ok(text)
     }
@@ -282,11 +376,22 @@ impl Whisper {
     }
 }
 
-/// Send a WAV file to Whisper through `curl` in WSL, and take its words.
-fn post(port: u16, path: &str, wav: &[u8]) -> Result<String> {
+/// Linux didn't even start a shell: not Whisper's fault, and nothing else new works then either.
+#[derive(Debug)]
+struct Silent;
+impl std::fmt::Display for Silent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Linux isn't answering, so nothing can be written down. Your sessions go on. If it stays like this, restart the computer.")
+    }
+}
+impl std::error::Error for Silent {}
+
+/// Send a WAV file to Whisper through `curl` in WSL, and take its words. `language`: two letters, or `auto`; one the model
+/// can't do (an English-only one) is no error.
+fn post(port: u16, path: &str, wav: &[u8], hint: &str, language: &str) -> Result<String> {
     let url = format!("http://127.0.0.1:{port}/{path}/inference");
     let mut c = clawd::paths::linux_command("curl");
-    c.args(["-sS", "--fail-with-body", "--max-time", "120", "-F", "file=@-", "-F", "response_format=text", &url]);
+    c.args(["-sS", "--fail-with-body", "--max-time", "120", "-F", "file=@-", "-F", "response_format=text", "--form-string", &format!("prompt={hint}"), "--form-string", &format!("language={language}"), &url]);
     let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("could not start curl in WSL")?;
     let mut stdin = child.stdin.take().unwrap();
     let body = wav.to_vec();
@@ -307,15 +412,21 @@ fn start(port: u16, path: &str) -> Result<Server> {
     let stdout = child.stdout.take().unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut line = String::new();
-        let _ = BufReader::new(stdout).read_line(&mut line);
-        let _ = tx.send(line);
+        let mut out = BufReader::new(stdout);
+        for _ in 0..2 {
+            let mut line = String::new();
+            let _ = out.read_line(&mut line);
+            let _ = tx.send(line);
+        }
     });
     let server = Server { child, hold: Some(hold), port, path: path.into() };
+    if matches!(rx.recv_timeout(ANSWER), Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
+        return Err(Silent.into());
+    }
     match rx.recv_timeout(Duration::from_secs(60)) {
         Ok(line) if line.trim() == "ready" => {
             // The first time on the graphics card takes seconds: spend them on a second of silence.
-            post(port, path, &wav(&vec![0.0; RATE as usize]))?;
+            post(port, path, &wav(&vec![0.0; RATE as usize]), "", "en")?;
             Ok(server)
         }
         Ok(line) if !line.trim().is_empty() => Err(anyhow!("{}", line.trim())),
@@ -327,7 +438,8 @@ fn start(port: u16, path: &str) -> Result<Server> {
 // The microphone
 // ---------------------------------------------------------------------------
 
-/// What was recorded, as it came from the device.
+/// What was recorded and not yet taken, as it came from the device.
+#[derive(Default)]
 pub struct Clip {
     pub samples: Vec<f32>,
     pub channels: u16,
@@ -335,11 +447,27 @@ pub struct Clip {
     pub device: String,
 }
 
+impl Clip {
+    /// Take the sound out, at [`RATE`]. In whole tenths of a second, so that the pieces fit together, unless it is the `last`.
+    pub fn take(&mut self, last: bool) -> Vec<f32> {
+        let tenth = (self.rate as usize / 10 * self.channels.max(1) as usize).max(1);
+        let n = if last { self.samples.len() } else { self.samples.len() / tenth * tenth };
+        let rest = self.samples.split_off(n);
+        to_whisper(&std::mem::replace(&mut self.samples, rest), self.channels, self.rate)
+    }
+
+    pub fn seconds(&self) -> f32 {
+        self.samples.len() as f32 / (self.rate.max(1) as f32 * self.channels.max(1) as f32)
+    }
+}
+
 /// The microphone while it records. Its own thread owns the device stream
 /// (it may not move between threads); dropping this ends it.
 pub struct Recording {
     stop: std::sync::mpsc::Sender<()>,
-    done: std::sync::mpsc::Receiver<Result<Clip>>,
+    done: std::sync::mpsc::Receiver<()>,
+    /// Grows while it records.
+    pub clip: Arc<Mutex<Clip>>,
 }
 
 impl Recording {
@@ -349,25 +477,27 @@ impl Recording {
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
         let (done_tx, done) = std::sync::mpsc::channel();
         let (opened_tx, opened) = std::sync::mpsc::channel::<Result<()>>();
+        let clip = Arc::new(Mutex::new(Clip::default()));
+        let to = clip.clone();
         std::thread::Builder::new().name("microphone".into()).spawn(move || {
-            let r = record(stopped, meter, |r| drop(opened_tx.send(r)));
-            let _ = done_tx.send(r);
+            record(stopped, to, meter, |r| drop(opened_tx.send(r)));
+            let _ = done_tx.send(());
         })?;
         opened.recv().map_err(|_| anyhow!("the microphone did not open"))??;
-        Ok(Recording { stop, done })
+        Ok(Recording { stop, done, clip })
     }
 
-    /// Stop and take what was recorded.
-    pub fn finish(self) -> Result<Clip> {
+    /// Stop. What wasn't taken yet is still in `clip`.
+    pub fn stop(&self) {
         let _ = self.stop.send(());
-        self.done.recv_timeout(Duration::from_secs(5)).map_err(|_| anyhow!("the microphone did not stop"))?
+        let _ = self.done.recv_timeout(Duration::from_secs(5));
     }
 }
 
 #[cfg(windows)]
-fn record(stopped: std::sync::mpsc::Receiver<()>, meter: impl Fn(f32) + Send + 'static, opened: impl FnOnce(Result<()>)) -> Result<Clip> {
+fn record(stopped: std::sync::mpsc::Receiver<()>, clip: Arc<Mutex<Clip>>, meter: impl Fn(f32) + Send + 'static, opened: impl FnOnce(Result<()>)) {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    let setup = || -> Result<(cpal::Stream, Arc<Mutex<Vec<f32>>>, u16, u32, String)> {
+    let setup = || -> Result<cpal::Stream> {
         let host = cpal::default_host();
         let device = match std::env::var("MARIGOLD_VOICE_DEVICE") {
             Ok(want) => host.input_devices()?.find(|d| d.name().is_ok_and(|n| n.contains(&want))).with_context(|| format!("no microphone called {want}"))?,
@@ -376,14 +506,10 @@ fn record(stopped: std::sync::mpsc::Receiver<()>, meter: impl Fn(f32) + Send + '
         let name = device.name().unwrap_or_else(|_| "the microphone".into());
         let config = device.default_input_config().with_context(|| format!("{name} can't be opened"))?;
         let (channels, rate) = (config.channels(), config.sample_rate().0);
-        let samples = Arc::new(Mutex::new(Vec::<f32>::with_capacity(rate as usize * channels as usize * 10)));
-        let most = LONGEST.as_secs() as usize * rate as usize * channels as usize;
-        let (sink, mut since, mut chunk) = (samples.clone(), Instant::now(), Vec::<f32>::new());
+        *clip.lock().unwrap() = Clip { samples: Vec::with_capacity(rate as usize * channels as usize * 10), channels, rate, device: name.clone() };
+        let (mut since, mut chunk) = (Instant::now(), Vec::<f32>::new());
         let mut take = move |data: &[f32]| {
-            let mut s = sink.lock().unwrap();
-            let room = most.saturating_sub(s.len());
-            s.extend_from_slice(&data[..data.len().min(room)]);
-            drop(s);
+            clip.lock().unwrap().samples.extend_from_slice(data);
             chunk.extend_from_slice(data);
             if since.elapsed() >= Duration::from_millis(66) {
                 meter(loudness(&chunk));
@@ -400,43 +526,31 @@ fn record(stopped: std::sync::mpsc::Receiver<()>, meter: impl Fn(f32) + Send + '
         }
         .with_context(|| format!("{name} can't be opened"))?;
         stream.play().with_context(|| format!("{name} did not start"))?;
-        Ok((stream, samples, channels, rate, name))
+        Ok(stream)
     };
-    let (stream, samples, channels, rate, device) = match setup() {
-        Ok(s) => {
+    match setup() {
+        Ok(stream) => {
             opened(Ok(()));
-            s
+            // Until it is stopped, or whoever wanted it is gone.
+            let _ = stopped.recv_timeout(LONGEST + Duration::from_secs(1));
+            drop(stream);
         }
-        Err(e) => {
-            let msg = format!("{e:#}");
-            opened(Err(e));
-            bail!(msg)
-        }
-    };
-    let _ = stopped.recv_timeout(LONGEST + Duration::from_secs(1));
-    drop(stream);
-    let samples = std::mem::take(&mut *samples.lock().unwrap());
-    Ok(Clip { samples, channels, rate, device })
+        Err(e) => opened(Err(e)),
+    }
 }
 
 #[cfg(not(windows))]
-fn record(_: std::sync::mpsc::Receiver<()>, _: impl Fn(f32) + Send + 'static, opened: impl FnOnce(Result<()>)) -> Result<Clip> {
+fn record(_: std::sync::mpsc::Receiver<()>, _: Arc<Mutex<Clip>>, _: impl Fn(f32) + Send + 'static, opened: impl FnOnce(Result<()>)) {
     opened(Err(anyhow!("talking works in the Windows app only")));
-    bail!("talking works in the Windows app only")
 }
 
-/// A clip as Whisper gets it, or why it is not worth sending.
-pub fn prepare(clip: &Clip) -> std::result::Result<Vec<u8>, String> {
-    let mut s = to_whisper(&clip.samples, clip.channels, clip.rate);
-    if !said_something(&s) {
-        return Err(if clip.samples.iter().all(|s| *s == 0.0) {
-            format!("No sound came from {}. Is it muted, or is another microphone the one Windows uses?", clip.device)
-        } else {
-            "Nothing was heard. Hold the key while you talk.".into()
-        });
+/// Why there are no words.
+pub fn nothing(sound: bool, device: &str) -> String {
+    if sound {
+        "Nothing was heard. Hold the key while you talk.".into()
+    } else {
+        format!("No sound came from {device}. Is it muted, or is another microphone the one Windows uses?")
     }
-    level(&mut s);
-    Ok(wav(&s))
 }
 
 #[cfg(test)]
@@ -532,29 +646,122 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_clip_names_the_device() {
-        let clip = Clip { samples: vec![0.0; 96_000], channels: 2, rate: 48_000, device: "Microphone Array".into() };
-        assert!(prepare(&clip).unwrap_err().contains("Microphone Array"));
-        let spoke = Clip { samples: tone(48_000, 1.0, 0.2), channels: 1, rate: 48_000, device: "x".into() };
-        assert!(prepare(&spoke).is_ok());
+    fn no_words_say_why() {
+        assert!(nothing(false, "Microphone Array").contains("Microphone Array"));
+        assert!(nothing(true, "Microphone Array").contains("Nothing was heard"));
     }
 
-    /// Needs whisper-server and the model; uses the graphics card for a few seconds.
-    /// `MARIGOLD_VOICE_WAV=/path/to/speech.wav cargo test -- --ignored whisper_writes_it_down`
+    #[test]
+    fn taking_sound_in_pieces_changes_nothing() {
+        for (rate, channels) in [(48_000u32, 2u16), (44_100, 1), (16_000, 1)] {
+            let all = tone(rate, 1.23, 0.4);
+            let mut clip = Clip { channels, rate, ..Default::default() };
+            let mut got = Vec::new();
+            for part in all.chunks(rate as usize / 7) {
+                clip.samples.extend_from_slice(part);
+                got.extend(clip.take(false));
+            }
+            got.extend(clip.take(true));
+            assert!(clip.samples.is_empty());
+            let whole = to_whisper(&all, channels, rate);
+            assert!(got.len().abs_diff(whole.len()) <= 1, "{} {}", got.len(), whole.len());
+        }
+    }
+
+    /// `said` seconds of voice, then `pause` seconds of quiet, for each pair.
+    fn talk(parts: &[(f32, f32)]) -> Vec<f32> {
+        parts.iter().flat_map(|(said, pause)| [tone(RATE, *said, 0.2), vec![0.0; (RATE as f32 * pause) as usize]].concat()).collect()
+    }
+
+    #[test]
+    fn a_long_talk_is_cut_at_its_longest_pause() {
+        assert_eq!(cut(&talk(&[(5.0, 1.0), (10.0, 0.4)])), None, "short enough");
+        // 8 s, a short breath, 6 s, a long one, 7 s.
+        let at = cut(&talk(&[(8.0, 0.4), (6.0, 1.0), (7.0, 0.0)])).unwrap() as f32 / RATE as f32;
+        assert!((14.4..15.4).contains(&at), "{at}");
+        assert_eq!(cut(&tone(RATE, 22.0, 0.2)), None, "a pause may still come");
+        let at = cut(&tone(RATE, 29.0, 0.2)).unwrap() as f32 / RATE as f32;
+        assert!((12.0..28.0).contains(&at), "{at}");
+    }
+
+    #[test]
+    fn nothing_said_is_lost_however_long() {
+        // Five minutes, coming in as it is said. The "words" are how long each piece was.
+        let all = talk(&(0..60).map(|i| (3.0 + (i % 4) as f32 * 0.5, 0.5)).collect::<Vec<_>>());
+        let mut s = Script::default();
+        let (mut longest, mut last, mut kept) = (0.0f32, String::new(), 0);
+        for part in all.chunks(RATE as usize * 2) {
+            s.add(part.to_vec());
+            last = s.write(|p, _| {
+                longest = longest.max(p.len() as f32 / RATE as f32);
+                Ok(p.len().to_string())
+            }).unwrap();
+            // What is finished stays as it was read.
+            let done = s.done.split(' ').filter(|w| !w.is_empty()).count();
+            assert!(done >= kept);
+            kept = done;
+        }
+        assert!(longest <= 30.0, "{longest}");
+        assert!(kept > 8, "{kept}");
+        let written: usize = last.split(' ').map(|n| n.parse::<usize>().unwrap()).sum();
+        assert_eq!(written, all.len());
+    }
+
+    #[test]
+    fn an_error_loses_no_sound() {
+        let mut s = Script::default();
+        s.add(talk(&[(8.0, 0.4), (6.0, 1.0), (7.0, 0.0)]));
+        assert!(s.write(|_, _| bail!("gone")).is_err());
+        assert_eq!(s.write(|_, before| Ok(if before.is_empty() { "one".into() } else { "two".into() })).unwrap(), "one two");
+    }
+
+    #[test]
+    fn silence_is_never_sent() {
+        let mut s = Script::default();
+        s.add(vec![0.0; RATE as usize * 40]);
+        assert_eq!(s.write(|_, _| panic!("sent")).unwrap(), "");
+        assert!(!s.sound);
+    }
+
+    #[test]
+    fn the_hint_is_plain_and_short() {
+        let h = hint("Lanner, \"$(x)\"", &format!("{} the last words", "word ".repeat(200)));
+        assert!(h.ends_with("the last words") && h.contains("Lanner") && !h.contains(['"', '$', '(']));
+        assert!(h.len() < 900 && !h.contains(" ord "), "{h}");
+    }
+
+    /// Needs whisper-server and the model; uses the graphics card for some seconds. A talk comes in as if it were said now,
+    /// but faster, and what was read on the way and at the end is printed.
+    /// `MARIGOLD_VOICE_WAV=/path/to/speech.wav cargo test -- --ignored --nocapture whisper_writes_while_you_talk`
     #[test]
     #[ignore]
-    fn whisper_writes_it_down() {
-        let file = std::env::var("MARIGOLD_VOICE_WAV").expect("MARIGOLD_VOICE_WAV");
-        let (samples, channels, rate) = read_wav(&std::fs::read(file).unwrap()).unwrap();
-        let clip = Clip { samples, channels, rate, device: "file".into() };
+    fn whisper_writes_while_you_talk() {
+        let (samples, channels, rate) = read_wav(&std::fs::read(std::env::var("MARIGOLD_VOICE_WAV").expect("MARIGOLD_VOICE_WAV")).unwrap()).unwrap();
         let w = Whisper::default();
         let starting = w.clone();
         let t = std::thread::spawn(move || starting.ready());
         std::thread::sleep(Duration::from_millis(300));
         assert!(!w.running(), "not running while it starts, and the question did not wait");
         t.join().unwrap().unwrap();
-        let text = w.transcribe(&prepare(&clip).unwrap()).unwrap();
-        assert!(text.to_lowercase().contains("tests"), "{text}");
+        let (mut clip, mut script) = (Clip { channels, rate, ..Default::default() }, Script::default());
+        let words = std::env::var("MARIGOLD_VOICE_WORDS").unwrap_or_default();
+        let (step, mut text, mut slowest) = (rate as usize * channels as usize * 3, String::new(), 0.0f32);
+        let parts = samples.chunks(step).collect::<Vec<_>>();
+        for (i, part) in parts.iter().enumerate() {
+            clip.samples.extend_from_slice(part);
+            script.add(clip.take(i + 1 == parts.len()));
+            let t = Instant::now();
+            text = script.write(|p, before| w.transcribe(p, &hint(&words, before), "en")).unwrap();
+            slowest = slowest.max(t.elapsed().as_secs_f32());
+            if i % 5 == 0 {
+                println!("after {:>3} s ({:.1} s): …{}", (i + 1) * 3, t.elapsed().as_secs_f32(), text.chars().rev().take(70).collect::<Vec<_>>().iter().rev().collect::<String>());
+            }
+        }
+        println!("slowest {slowest:.1} s\n{text}");
+        if let Ok(out) = std::env::var("MARIGOLD_VOICE_OUT") {
+            std::fs::write(out, &text).unwrap();
+        }
+        assert!(text.to_lowercase().contains("tests"));
         assert!(w.running());
         w.stop_if_idle(Duration::ZERO);
         assert!(!w.running());

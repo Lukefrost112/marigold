@@ -157,7 +157,8 @@ cmake --build ~/whisper.cpp/build -j 4 --target whisper-server
 cp ~/whisper.cpp/build/bin/whisper-server ~/.local/bin/
 mkdir -p ~/.local/share/whisper
 curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin</code><button type="button" class="copy" hidden>Copy</button></div>
-<p>Then open Marigold again. This model is for English (190 MB). For other languages take <code>ggml-small-q5_1.bin</code> in both places of the last line instead; then it finds out by itself which language you speak. With an NVIDIA card, add <code>-DGGML_CUDA=1</code> to the first <code>cmake</code> line (it needs NVIDIA’s CUDA toolkit in Linux) and it’s much faster.</p>
+<p>Then open Marigold again. This model is for English (190 MB) and quick enough without a graphics card. <b>With an NVIDIA card</b>, take the large one: it hears names and accents better, and more than English. Add <code>-DGGML_CUDA=1</code> to the first <code>cmake</code> line (it needs NVIDIA’s CUDA toolkit in Linux), and put <code>ggml-large-v3-turbo-q5_0.bin</code> (574 MB) in both places of the last line. When both models are there, Marigold uses the large one.</p>
+<p>The words appear in the box while you speak, so when one is wrong you can say it again in the same breath. The end of the text may still change; what is further back stays. Talk as long as you like. Marigold tells Whisper the names of your sessions, so it spells them right. It listens for the language Windows is set to; for another, set <code>MARIGOLD_WHISPER_LANGUAGE</code> in Windows to two letters like <code>ar</code>, or to <code>auto</code>.</p>
 </section>
 
 <section id="limits">

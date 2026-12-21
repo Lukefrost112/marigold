@@ -254,6 +254,36 @@ try {
       assert.equal(await v.getByRole("textbox", { name: "Message footbridge" }).inputValue(), "");
       await v.locator('nav button.row[aria-label^="notes ("]').click();
       assert.equal(await box.inputValue(), "check the midspan too");
+      // The words come while you talk, where the caret was; keys leave them alone until it's done.
+      const live = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } }), at2 = (w) => live.waitForFunction((w) => document.querySelector(".composer textarea").value === w, w);
+      live.on("pageerror", (e) => problems.push(String(e)));
+      await live.goto(`${at}?livewords`);
+      await live.locator('nav button.row[aria-label^="notes ("]').click();
+      const text = live.getByRole("textbox", { name: "Message notes" });
+      await text.fill("before after");
+      for (let i = 0; i < 6; i++) await live.keyboard.press("ArrowLeft");
+      await live.getByRole("button", { name: "Talk" }).click();
+      await at2("before check after"); await at2("before check the midspan after");
+      await live.keyboard.type("x");
+      assert.doesNotMatch(await text.inputValue(), /x/, "typing doesn't break into it");
+      assert.equal(await live.getByRole("button", { name: "Send" }).isDisabled(), true, "half a sentence can't be sent");
+      await text.focus(); await live.keyboard.press("Enter");
+      await at2("before check the midspan too after");
+      assert.deepEqual(await live.evaluate(() => window.calls.filter((c) => /^(voice|send)/.test(c))), ["voice start", "voice stop true"], "Enter ends the talking and sends nothing");
+      await live.keyboard.type("!");
+      assert.equal(await text.inputValue(), "before check the midspan too! after");
+      // Esc takes back also what was already there.
+      await text.fill("as it was"); await live.getByRole("button", { name: "Talk" }).click();
+      await at2("as it was check"); await live.keyboard.press("Escape");
+      await at2("as it was");
+      // Linux doesn't answer: it says so while you talk, stops listening, and the text stays.
+      await live.goto(`${at}?nolinux`);
+      await live.locator('nav button.row[aria-label^="notes ("]').click();
+      await text.fill("typed"); await live.getByRole("button", { name: "Talk" }).click();
+      await live.getByText("Linux isn't answering").waitFor();
+      assert.equal(await live.getByRole("button", { name: "Talk" }).getAttribute("aria-pressed"), "false");
+      assert.equal(await text.inputValue(), "typed");
+      await live.close();
       // Sent: it is in the chat before Claude has written it down; one that fails is taken out again and stays in the box.
       await box.fill("slow one"); await v.keyboard.press("Enter");
       await v.locator(".you[data-going]", { hasText: "slow one" }).waitFor({ timeout: 300 });

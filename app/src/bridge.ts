@@ -34,8 +34,8 @@ export interface Bridge {
   termClose(id: number): Promise<void>;
   window(what: "minimize" | "maximize" | "close"): Promise<void>;
   onMaximized(f: (on: boolean) => void): () => void;
-  /** Start recording the microphone (in the program, not the page). */
-  voiceStart(): Promise<void>;
+  /** Start recording the microphone (in the program, not the page). `words`: names Whisper should know how to spell. */
+  voiceStart(words: string, language: string): Promise<void>;
   /** Stop; with `keep`, what was said as text (empty: nothing to write down). */
   voiceStop(keep: boolean): Promise<string>;
   /** Ctrl+Alt+Space held down (true), then let go (false). */
@@ -44,6 +44,10 @@ export interface Bridge {
   onVoiceLevel(f: (level: number) => void): () => void;
   /** Whisper is starting: the first time takes seconds. */
   onVoiceWarming(f: () => void): () => void;
+  /** Everything heard so far, about every second while somebody talks. The end of it may still change. */
+  onVoiceWords(f: (text: string) => void): () => void;
+  /** It can't be written down at all, and the recording has stopped. */
+  onVoiceTrouble(f: (why: string) => void): () => void;
   /** Pinned and recent folders. */
   folders(): Promise<Folders>;
   /** Past conversations, newest first. */
@@ -168,11 +172,13 @@ const tauri: Bridge = {
   setHooks: (on) => invoke("set_hooks", { on }),
   synapse: (fast) => invoke("synapse", { fast }),
   onSynapse: (f) => on("synapse", () => f()),
-  voiceStart: () => invoke("voice_start"),
+  voiceStart: (words, language) => invoke("voice_start", { words, language }),
   voiceStop: (keep) => invoke("voice_stop", { keep }),
   onTalk: (f) => on("talk", f),
   onVoiceLevel: (f) => on("voice-level", f),
   onVoiceWarming: (f) => on("voice-warming", () => f()),
+  onVoiceWords: (f) => on("voice-words", f),
+  onVoiceTrouble: (f) => on("voice-trouble", f),
   onMaximized: (f) => on("maximized", f),
   onBar: (f) => on("bar", f),
   onSessions: (f) => on("sessions", f),
