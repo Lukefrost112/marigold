@@ -56,7 +56,7 @@ export const t = {
   nothingSaidText: "Send the first message below.",
   nothingSaidLocked: "What is said in its terminal shows up here.",
   noChat: (agent: string) => `No chat view for ${agent} yet`,
-  noChatText: "Only Claude conversations can be read as a chat so far.",
+  noChatText: "Only Claude and Gemini conversations can be read as a chat.",
   showScreen: "Show its screen",
   notDrawn: "This conversation can't be drawn",
   notDrawnText: "The session is fine. Its own screen is in the terminal: Ctrl+`.",

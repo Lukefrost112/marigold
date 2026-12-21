@@ -1,5 +1,7 @@
 //! A Claude Code conversation, read from its transcript file (one JSON record
-//! per line): prompts, replies, tool calls paired with their results.
+//! per line): prompts, replies, tool calls paired with their results. Antigravity's
+//! `agy` (Gemini) writes one too ([`agy_file`]); its records are told apart by their
+//! `step_index` and turned into the same items ([`Transcript::agy`]).
 //!
 //! The format is Claude Code's own and can change in any release, so parsing is
 //! defensive: unknown records are skipped, a half-written last line is ignored,
@@ -7,7 +9,7 @@
 
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use crate::proto::SubAgent;
 
@@ -117,6 +119,8 @@ pub struct Transcript {
     pub model: Option<String>,
     /// Lines that were not JSON (only the half-written last one, normally).
     pub bad_lines: usize,
+    /// agy's tool calls still without a result, oldest first: its results come in that order, without an id.
+    agy_open: VecDeque<String>,
 }
 
 /// The words of a queued message a person sent (`queued_command`); not another agent's, and not a task's note.
@@ -156,6 +160,11 @@ impl Transcript {
             self.bad_lines += 1;
             return false;
         };
+        if v.get("step_index").is_some() && v.get("source").is_some() {
+            let before = (self.items.len(), self.results());
+            self.agy(&v);
+            return before != (self.items.len(), self.results());
+        }
         if let Some(ms) = v.get("timestamp").and_then(Value::as_str).and_then(parse_iso_ms) {
             self.first_ms.get_or_insert(ms);
             self.last_ms = Some(self.last_ms.map_or(ms, |l| l.max(ms)));
@@ -357,6 +366,95 @@ impl Transcript {
 }
 
 /// The files a tool call is about, and what it shows the person.
+impl Transcript {
+    /// One record of agy's `transcript.jsonl`: `type` USER_INPUT (the words are in `<USER_REQUEST>`),
+    /// PLANNER_RESPONSE (`content`, `tool_calls` with every argument written as JSON in a string), GENERIC
+    /// (the result of the oldest open tool call), CHECKPOINT (a compaction), ERROR_MESSAGE, SYSTEM_MESSAGE.
+    fn agy(&mut self, v: &Value) {
+        let str_of = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("");
+        if let Some(ms) = parse_iso_ms(str_of("created_at")) {
+            self.first_ms.get_or_insert(ms);
+            self.last_ms = Some(self.last_ms.map_or(ms, |l| l.max(ms)));
+        }
+        let content = str_of("content");
+        match str_of("type") {
+            "USER_INPUT" => {
+                let said = content.split_once("<USER_REQUEST>").and_then(|(_, r)| r.split_once("</USER_REQUEST>")).map_or(content, |(r, _)| r);
+                self.user_text(said);
+            }
+            "PLANNER_RESPONSE" => {
+                if let Some(m) = v.get("model").and_then(Value::as_str).filter(|m| !m.is_empty()) {
+                    self.model = Some(m.into());
+                }
+                if !content.trim().is_empty() {
+                    self.items.push(Item::Reply(Text::new(content.trim())));
+                }
+                let step = v.get("step_index").map(|i| i.to_string()).unwrap_or_default();
+                for (n, call) in v.get("tool_calls").and_then(Value::as_array).into_iter().flatten().enumerate() {
+                    let (name, input) = agy_tool(call);
+                    let id = format!("agy-{}-{n}", step.trim_matches('"'));
+                    if self.open.contains_key(&id) || self.agy_open.contains(&id) {
+                        continue;
+                    }
+                    // In the queue even when it isn't shown: its result still comes, in its turn.
+                    self.agy_open.push_back(id.clone());
+                    if name == "Bash" && input.get("command").and_then(Value::as_str).is_some_and(crate::doing::only) {
+                        continue;
+                    }
+                    self.open.insert(id.clone(), self.items.len());
+                    let summary = match input.get("description").and_then(Value::as_str) {
+                        Some(d) if !matches!(name.as_str(), "Read" | "Write" | "Edit") => crate::live::first_line(d, 80),
+                        _ => summarize(&name, &input),
+                    };
+                    let (files, made) = outputs(&name, &input);
+                    self.items.push(Item::Tool(ToolCall { id, name, summary, detail: Text::new(&detail(&input)), files, made, result: None }));
+                }
+            }
+            "GENERIC" => {
+                let Some(id) = self.agy_open.pop_front() else { return };
+                // Two lines of times first, and a command's output after its exit code.
+                let body = content.lines().skip_while(|l| l.starts_with("Created At:") || l.starts_with("Completed At:")).collect::<Vec<_>>().join("\n");
+                let body = body.split_once("Command output:\n").map_or(body.as_str(), |(_, o)| o).trim();
+                let failed = v.get("error").is_some_and(|e| !e.is_null() && e != "") || v.get("exit_code").and_then(|c| c.as_i64().or_else(|| c.as_str()?.parse().ok())).is_some_and(|c| c != 0);
+                self.tool_result(&serde_json::json!({ "tool_use_id": id, "content": body, "is_error": failed }));
+            }
+            "CHECKPOINT" => self.items.push(Item::Note(Text::new("Earlier conversation summarised"))),
+            "ERROR_MESSAGE" => self.items.push(Item::Note(Text::new(&crate::live::first_line(str_of("error"), 80)))),
+            _ => {}
+        }
+    }
+}
+
+/// agy's tool call as Claude Code's tools where they are the same (a command, a file read, written or changed,
+/// a web search), so they look the same in the chat; the others by their own name, with agy's one-line summary.
+fn agy_tool(call: &Value) -> (String, Value) {
+    let args = call.get("args").and_then(Value::as_object).cloned().unwrap_or_default();
+    // Every argument is JSON in a string: "\"ls -la\"".
+    let arg = |k: &str| args.get(k).map(|v| v.as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()).unwrap_or_else(|| v.clone()));
+    let text = |k: &str| arg(k).map(|v| v.as_str().map(str::to_owned).unwrap_or_else(|| v.to_string())).unwrap_or_default();
+    let name = call.get("name").and_then(Value::as_str).unwrap_or("tool");
+    let mut input = match name {
+        "run_command" => return ("Bash".into(), serde_json::json!({ "command": text("CommandLine"), "description": text("toolSummary") })),
+        "read_file" => return ("Read".into(), serde_json::json!({ "file_path": text("Path") })),
+        "write_file" => return ("Write".into(), serde_json::json!({ "file_path": text("Path"), "content": text("Content") })),
+        "edit_file" if args.contains_key("Target") => return ("Edit".into(), serde_json::json!({ "file_path": text("Path"), "old_string": text("Target"), "new_string": text("Replacement") })),
+        "search_web" => return ("WebSearch".into(), serde_json::json!({ "query": text("query") })),
+        _ => serde_json::Map::new(),
+    };
+    for k in args.keys().filter(|k| *k != "toolSummary") {
+        input.insert(k.clone(), arg(k).unwrap_or(Value::Null));
+    }
+    if let Some(d) = arg("toolSummary").and_then(|d| d.as_str().map(str::to_owned)) {
+        input.insert("description".into(), Value::from(d));
+    }
+    (name.into(), Value::Object(input))
+}
+
+/// agy's own record of conversation `id`: `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`.
+pub fn agy_file(id: &str) -> PathBuf {
+    crate::paths::home().join(".gemini/antigravity-cli/brain").join(id).join(".system_generated/logs/transcript.jsonl")
+}
+
 fn outputs(tool: &str, input: &Value) -> (Vec<String>, Option<Made>) {
     let s = |k: &str| input.get(k).and_then(Value::as_str);
     let list = |k: &str| input.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -605,5 +703,55 @@ mod tests {
         let missing = Locate { agent_id: "nope".into(), ..l };
         assert_eq!(missing.find(&root), None);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn agy_records_become_the_same_chat() {
+        let lines = [
+            r#"{"step_index": 0, "source": "SYSTEM", "type": "SYSTEM_MESSAGE", "status": "DONE", "created_at": "2026-12-21T21:01:40Z", "content": "<SYSTEM_MESSAGE>x</SYSTEM_MESSAGE>"}"#,
+            r#"{"step_index": 1, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "created_at": "2026-12-21T21:01:45Z", "content": "<USER_REQUEST>\nList the files.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: now.\n</ADDITIONAL_METADATA>"}"#,
+            r#"{"step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-12-21T21:01:46Z", "model": "gemini-4-neon-high", "content": "Looking.", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "\"marigold doing \\\"Listing files\\\"\"", "toolSummary": "\"Set status\""}}, {"name": "run_command", "args": {"CommandLine": "\"ls\"", "toolSummary": "\"List the folder\""}}]}"#,
+            r#"{"step_index": 3, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-12-21T21:01:47Z", "content": "Created At: a\nCompleted At: b\nCommand exited with code 0.\n\nCommand output:\nok\r\n"}"#,
+            r#"{"step_index": 4, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-12-21T21:01:48Z", "content": "Created At: a\nCompleted At: b\nCommand exited with code 0.\n\nCommand output:\na.txt\nb.txt\n", "exit_code": 0}"#,
+            r#"{"step_index": 5, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-12-21T21:01:49Z", "model": "gemini-4-neon-high", "tool_calls": [{"name": "read_file", "args": {"Path": "\"/p/a.txt\""}}]}"#,
+            r#"{"step_index": 6, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-12-21T21:01:50Z", "content": "Created At: a\nCompleted At: b\nShowing lines 1-1 of 1\n1: hello", "error": "denied"}"#,
+            r#"{"step_index": 7, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "created_at": "2026-12-21T21:01:51Z", "content": "Two files: a.txt and b.txt."}"#,
+            r##"{"step_index": 8, "source": "SYSTEM", "type": "CHECKPOINT", "status": "DONE", "created_at": "2026-12-21T21:01:52Z", "content": "# Resuming"}"##,
+        ];
+        let t = Transcript::from_text(&lines.join("\n"));
+        assert_eq!(t.model.as_deref(), Some("gemini-4-neon-high"));
+        assert!(t.first_ms.is_some() && t.last_ms > t.first_ms);
+        let Item::Prompt(p) = &t.items[0] else { panic!("{:?}", t.items[0]) };
+        assert_eq!(p.text.text, "List the files.", "only the request, not agy's own additions");
+        assert_eq!(t.items[1], Item::Reply(Text::new("Looking.")));
+        let Item::Tool(ls) = &t.items[2] else { panic!("{:?}", t.items[2]) };
+        assert_eq!((ls.name.as_str(), ls.summary.as_str()), ("Bash", "List the folder"), "marigold doing isn't shown");
+        let r = ls.result.as_ref().expect("the second result is the second call's");
+        assert_eq!((r.text.text.as_str(), r.error), ("a.txt\nb.txt", false));
+        let Item::Tool(read) = &t.items[3] else { panic!("{:?}", t.items[3]) };
+        assert_eq!((read.name.as_str(), read.files.clone()), ("Read", vec!["/p/a.txt".to_string()]));
+        assert!(read.result.as_ref().unwrap().error);
+        assert_eq!(t.items[4], Item::Reply(Text::new("Two files: a.txt and b.txt.")));
+        assert!(matches!(&t.items[5], Item::Note(n) if n.text.contains("summarised")));
+        assert_eq!(t.items.len(), 6);
+        assert_eq!(agy_file("c1"), crate::paths::home().join(".gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript.jsonl"));
+    }
+
+    #[test]
+    #[ignore = "reads ~/.gemini on this machine"]
+    fn agy_transcripts_here_pair_every_call() {
+        let root = crate::paths::home().join(".gemini/antigravity-cli/brain");
+        for dir in std::fs::read_dir(root).into_iter().flatten().flatten() {
+            let Ok(text) = std::fs::read_to_string(dir.path().join(".system_generated/logs/transcript.jsonl")) else { continue };
+            let t = Transcript::from_text(&text);
+            let tools: Vec<_> = t.items.iter().filter_map(|i| if let Item::Tool(c) = i { Some(c) } else { None }).collect();
+            let without = tools.iter().filter(|c| c.result.is_none()).count();
+            let generic = text.lines().filter(|l| l.contains(r#""GENERIC""#)).count();
+            // A result that belongs to another kind of call: the pairing slipped.
+            let res = |c: &&&ToolCall| c.result.as_ref().map(|r| r.text.text.clone()).unwrap_or_default();
+            let slipped = tools.iter().filter(|c| (c.name == "Read" && res(c).contains("exited with code")) || (c.name == "Bash" && res(c).starts_with("Showing lines"))).count();
+            println!("{} items, {} tools, {} without result, {} results in file, {} open, {} slipped, bad {}", t.items.len(), tools.len(), without, generic, t.agy_open.len(), slipped, t.bad_lines);
+            assert_eq!(slipped, 0);
+        }
     }
 }

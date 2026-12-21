@@ -515,9 +515,12 @@ try {
     await shot("arabic");
     await page.keyboard.press("Control+b");
     await page.getByRole("button", { name: /research \(Gemini\)/ }).click();
-    await page.getByText("No chat view for Gemini yet").waitFor();
+    // Gemini's conversation is a chat like Claude's, read from agy's own transcript, with its model by name.
+    await page.getByText("The 2019 field study is the one to trust", { exact: false }).waitFor();
+    await page.locator("header.head").getByText("Gemini 4 Neon").waitFor();
     await shot("rail-gemini");
-    await page.getByRole("button", { name: "Show its screen" }).click();
+    await page.keyboard.press("Control+`");
+    await page.getByRole("tab", { name: "research's screen" }).click();
     await page.getByRole("tab", { name: "research's screen", selected: true }).waitFor();
 
     }],

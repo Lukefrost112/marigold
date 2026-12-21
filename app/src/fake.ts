@@ -3,6 +3,11 @@ import { fileKind } from "./logic";
 import type { Setup, ChatEvent, Item, MenuEvent, OpenMenu, Helper, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work } from "./types";
 
 const now = Date.now();
+/** A Gemini session's conversation, read from agy's transcript like Claude's. */
+const geminiSaid: Item[] = [
+  { kind: "you", text: "Compare the three sources on footbridge damping and say which one to trust.", cut: false, from: null },
+  { kind: "reply", text: "Three sources compared. The 2019 field study is the one to trust: it measured the bridge itself, the other two only model it.", cut: false },
+];
 const row = (r: Partial<Row> & Pick<Row, "name" | "status">): Row => ({
   cwd: `/home/me/Projects/${r.name}`, agent: "claude", activity: "", note: "", tool: null, since_ms: now - 45_000, agents: 0, work: { helpers: [], flows: [], jobs: [] }, ...r,
 });
@@ -175,7 +180,7 @@ export const fake: Bridge = {
         return onMenu?.({ session: name, menu: null });
       }
       const items = name === "footbridge" ? chat : name === "shopfront" ? [...chat.slice(1, 8), tool("8", "Bash", "Push the branch", "git push origin fix-support", null)] : chat.slice(1, 8);
-      onChat?.({ session: name, generation: g, first: true, stamp: [1, 1], missing: r.agent !== "claude", update: r.agent === "claude" ? { model: "claude-opus-5-5", from: 0, items, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: name === "footbridge" && location.search.includes("phone") ? 1 : 0 } : null });
+      onChat?.({ session: name, generation: g, first: true, stamp: [1, 1], missing: r.agent === "other", update: r.agent === "gemini" ? { model: "gemini-4-neon-high", from: 0, items: geminiSaid, earlier: false, queue: [], wordless: 0 } : r.agent === "claude" ? { model: "claude-opus-5-5", from: 0, items, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: name === "footbridge" && location.search.includes("phone") ? 1 : 0 } : null });
       onQuestion?.({ session: name, question: r.status === "waiting" ? question : null });
       onMenu?.({ session: name, menu: null });
     }, 10);

@@ -202,6 +202,9 @@ export function asked(text: string): { title: string; kind: string; about: strin
 
 /** "claude-opus-5-5" as people say it: "Opus 5.5". One it doesn't know stays as it is. */
 export function modelName(id: string): string {
+  // agy's: "gemini-4-neon-high" is Gemini 4 Neon (the effort is not part of the name).
+  const [, version, kind] = /^gemini-(\d+(?:\.\d+)?)-([a-z]+)/.exec(id) ?? [];
+  if (version && kind) return `Gemini ${version} ${kind[0]!.toUpperCase()}${kind.slice(1)}`;
   const [, name, major, minor] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[.*\])?$/.exec(id) ?? [];
   return name ? `${name[0]!.toUpperCase()}${name.slice(1)} ${[major, minor].filter(Boolean).join(".")}` : id;
 }

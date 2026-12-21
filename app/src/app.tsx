@@ -461,10 +461,10 @@ export function App() {
                     </header>
                     {chat?.missing ? (
                       <Empty
-                        title={row.agent === "claude" ? t.nothingSaid : t.noChat(t.agents[row.agent])}
-                        text={row.agent === "claude" ? (locked ? t.nothingSaidLocked : t.nothingSaidText) : t.noChatText}
+                        title={row.agent !== "other" ? t.nothingSaid : t.noChat(t.agents[row.agent])}
+                        text={row.agent !== "other" ? (locked ? t.nothingSaidLocked : t.nothingSaidText) : t.noChatText}
                       >
-                        {row.agent !== "claude" && <Button className="soft mt-4" onClick={() => (pickTab("claude", false), setSide(null), setTerminal(() => true))}>{t.showScreen}</Button>}
+                        {row.agent === "other" && <Button className="soft mt-4" onClick={() => (pickTab("claude", false), setSide(null), setTerminal(() => true))}>{t.showScreen}</Button>}
                       </Empty>
                     ) : (
                       <Boundary of={items} fallback={<Empty title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} running={running} sent={onWay.find((w) => !w.queued)?.at} jump={jump} /></Boundary>

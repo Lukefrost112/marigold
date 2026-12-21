@@ -30,7 +30,7 @@ test("what you say while the advisor is asked doesn't hide it; being asked again
   expect(blocks([ask(null), tool("Read"), ask(9)]).length).toBe(2);
 });
 test("a model is called what people call it", () => {
-  expect(["claude-opus-5-5", "claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-fable-5-2[1m]", "gemini-4-neon"].map(modelName)).toEqual(["Opus 5.5", "Haiku 4.5", "Sonnet 5", "Fable 5.2", "gemini-4-neon"]);
+  expect(["claude-opus-5-5", "claude-haiku-4-5-20251001", "claude-sonnet-5", "claude-fable-5-2[1m]", "gemini-4-neon"].map(modelName)).toEqual(["Opus 5.5", "Haiku 4.5", "Sonnet 5", "Fable 5.2", "Gemini 4 Neon"]);
 });
 test("tool calls in a row fold into one line", () => {
   const b = blocks([reply("a"), tool("Bash"), tool("Edit", "x.rs"), reply("b"), tool("Read")]);

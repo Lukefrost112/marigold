@@ -191,10 +191,15 @@ type Read = Mutex<Chats>;
 /// Wakes `follow_chat`, which else looks only every `CHAT_EVERY`.
 static FOLLOWER: OnceLock<std::thread::Thread> = OnceLock::new();
 
-/// The conversation file of a session, when it is Claude's and has one.
+/// The conversation file of a session, when it has one: Claude Code's, or agy's (Gemini).
 fn chat_file(s: &SessionInfo, records: &HashMap<String, HookRecord>) -> Option<PathBuf> {
-    let id = live::record_for(records, s).and_then(|r| r.session_id.clone()).filter(|_| Agent::of(&s.argv) == Agent::Claude)?;
-    Some(transcript::session_file(&s.cwd, &id)).filter(|p| p.is_file())
+    let id = live::record_for(records, s).and_then(|r| r.session_id.clone())?;
+    match Agent::of(&s.argv) {
+        Agent::Claude => Some(transcript::session_file(&s.cwd, &id)),
+        Agent::Gemini => Some(transcript::agy_file(&id)),
+        _ => None,
+    }
+    .filter(|p| p.is_file())
 }
 
 /// Reads the chats nobody has opened yet, one after the other, and those of which only the end was read.
