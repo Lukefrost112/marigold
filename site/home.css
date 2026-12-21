@@ -42,6 +42,10 @@ section { position: relative; }
 
 /* first screen */
 .first { height: max(100svh, 640px); max-height: 1100px; overflow: clip; }
+/* Scrolling plays the rhyme: the first screen stays while the green petals come off, one by one, with the scroll (home.js).
+   Only when motion is welcome and the script runs; otherwise the page is as it was. */
+.scrolly .pin { height: calc(min(max(100svh, 640px), 1100px) + 110svh); }
+.scrolly .pin > .first { position: sticky; top: 0; }
 .top { position: absolute; z-index: 3; left: var(--edge); top: 28px; display: flex; align-items: center; gap: 28px; font-size: 1rem; }
 .top b { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 1.125rem; }
 .mark { width: 28px; height: 28px; } .mark path { fill: var(--p0); stroke: var(--ground); stroke-width: 5; } .mark circle { fill: var(--back); }

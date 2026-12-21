@@ -11,6 +11,36 @@
     }, 350));
   }
 
+  // Scrolling plucks the green petals, one after another, in step with the scroll; back up and they return.
+  // The first screen is held (.pin) for as long as that takes, so the flower stays in view.
+  const pin = $(".pin"), loose = [...flower.querySelectorAll(".p:not(.you)")];
+  if (moves.matches && pin && loose.length) {
+    document.documentElement.classList.add("scrolly");
+    const away = loose.map((p) => {
+      const turn = parseFloat(p.parentNode.getAttribute("transform").slice(7)) * Math.PI / 180;
+      return { p, x: 1300 * Math.sin(turn), y: 1300 * Math.cos(turn) };
+    });
+    // The darker ring behind the petals draws in as they go, keeping its own turn (its transform attribute).
+    const ring = [...flower.querySelectorAll(".k")].map((k) => ({ k, turn: parseFloat(k.getAttribute("transform").slice(7)) }));
+    let asked = false;
+    const draw = () => {
+      asked = false;
+      const room = pin.offsetHeight - first.offsetHeight, done = Math.min(1, Math.max(0, (scrollY - pin.offsetTop) / (room * 0.85)));
+      away.forEach(({ p, x, y }, k) => {
+        if (p.dataset.off) return;
+        const t = Math.min(1, Math.max(0, done * (away.length + 1) - k - 0.5)), e = t * t;
+        p.style.transform = t ? `translate(${x * e + 40 * Math.sin(Math.PI * t)}px, ${y * e}px) rotate(${70 * e}deg)` : "";
+        p.style.opacity = t > 0.75 ? String(1 - (t - 0.75) / 0.25) : "";
+      });
+      ring.forEach(({ k, turn }) => {
+        k.style.transform = done ? `rotate(${turn}deg) scale(${1 - 0.7 * done})` : "";
+        k.style.opacity = done > 0.6 ? String(1 - (done - 0.6) / 0.4) : "";
+      });
+    };
+    addEventListener("scroll", () => { if (!asked) { asked = true; requestAnimationFrame(draw); } }, { passive: true });
+    addEventListener("resize", draw); draw();
+  }
+
   // Pluck a petal and it grows back. The yellow one leads to its question.
   flower.addEventListener("click", (e) => {
     const p = e.target.closest(".p"); if (!p || p.dataset.off) return;
