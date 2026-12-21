@@ -33,7 +33,7 @@ const SPEECH: f32 = 0.3;
 
 /// The model: `MARIGOLD_WHISPER_MODEL`, else the large quick one in `~/.local/share/whisper` (or whichever is there, see [`START`]).
 pub fn model() -> String {
-    std::env::var("MARIGOLD_WHISPER_MODEL").unwrap_or_else(|_| format!("{}/.local/share/whisper/ggml-large-v3-turbo-q5_0.bin", clawd::paths::linux_home()))
+    std::env::var("MARIGOLD_WHISPER_MODEL").unwrap_or_else(|_| format!("{}/.local/share/whisper/ggml-large-v3-turbo-q5_0.bin", marigold_core::paths::linux_home()))
 }
 
 // ---------------------------------------------------------------------------
@@ -404,7 +404,7 @@ fn too_few(text: &str, spoken: f32) -> bool {
 /// can't do (an English-only one) is no error.
 fn post(port: u16, path: &str, wav: &[u8], hint: &str, language: &str) -> Result<String> {
     let url = format!("http://127.0.0.1:{port}/{path}/inference");
-    let mut c = clawd::paths::linux_command("curl");
+    let mut c = marigold_core::paths::linux_command("curl");
     c.args(["-sS", "--fail-with-body", "--max-time", "120", "-F", "file=@-", "-F", "response_format=text", "--form-string", &format!("prompt={hint}"), "--form-string", &format!("language={language}"), &url]);
     let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("could not start curl in WSL")?;
     let mut stdin = child.stdin.take().unwrap();
@@ -419,7 +419,7 @@ fn post(port: u16, path: &str, wav: &[u8], hint: &str, language: &str) -> Result
 }
 
 fn start(port: u16, path: &str) -> Result<Server> {
-    let mut c = clawd::paths::linux_command("sh");
+    let mut c = marigold_core::paths::linux_command("sh");
     c.args(["-c", START, "sh", &model(), &port.to_string(), path]);
     let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("could not start WSL")?;
     let hold = child.stdin.take().unwrap();
@@ -746,8 +746,8 @@ mod tests {
 
     #[test]
     fn the_hint_is_plain_and_short() {
-        let h = hint("Lanner, \"$(x)\"", &format!("{} the last words", "word ".repeat(200)));
-        assert!(h.ends_with("the last words") && h.contains("Lanner") && !h.contains(['"', '$', '(']));
+        let h = hint("Footbridge, \"$(x)\"", &format!("{} the last words", "word ".repeat(200)));
+        assert!(h.ends_with("the last words") && h.contains("Footbridge") && !h.contains(['"', '$', '(']));
         assert!(h.len() < 900 && !h.contains(" ord "), "{h}");
     }
 

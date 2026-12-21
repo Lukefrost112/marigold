@@ -1,6 +1,6 @@
 //! What the owner arranges per session: order, colour, icon, pins and projects.
 //!
-//! One small JSON file, `$XDG_CONFIG_HOME/clawd/desk-sessions.json` (`CLAWD_DESK_PREFS` overrides it), shared by the
+//! One small JSON file, `$XDG_CONFIG_HOME/marigold/desk-sessions.json` (`MARIGOLD_PREFS` overrides it), shared by the
 //! Marigold window, its overlay, Marigold and `marigold icon`. Every change goes through [`SessionPrefs::edit`].
 //!
 //! Entries are keyed by session name. A rename made in a window moves them; a rename made elsewhere (`marigold rename`)
@@ -257,13 +257,10 @@ impl SessionPrefs {
     }
 
     pub fn path() -> PathBuf {
-        if let Some(p) = std::env::var_os("CLAWD_DESK_PREFS") {
+        if let Some(p) = std::env::var_os("MARIGOLD_PREFS") {
             return PathBuf::from(p);
         }
-        let base = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| crate::paths::home().join(".config"));
-        base.join("clawd").join("desk-sessions.json")
+        crate::paths::config_dir().join("desk-sessions.json")
     }
 
     /// Read the file; a missing or broken file is an empty set of prefs.
@@ -408,7 +405,7 @@ impl SessionPrefs {
         Ok(*self != before)
     }
 
-    /// The name a program goes by now, from its own pid or a parent's: `CLAWD_SESSION` keeps the name it was started with.
+    /// The name a program goes by now, from its own pid or a parent's: `MARIGOLD_SESSION` keeps the name it was started with.
     pub fn name_by_pid(&self, pids: &[u32]) -> Option<&str> {
         self.ids.iter().find(|(_, id)| pids.contains(&id.0)).map(|(n, _)| n.as_str())
     }
@@ -511,7 +508,7 @@ mod tests {
 
     #[test]
     fn edits_keep_what_others_wrote_and_what_they_do_not_know() {
-        let dir = std::env::temp_dir().join(format!("clawd-prefs-edit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("marigold-prefs-edit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("p.json");
         std::fs::write(&path, r#"{"order":["a"],"from_the_future":{"x":1}}"#).unwrap();

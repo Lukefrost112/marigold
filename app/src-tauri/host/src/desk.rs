@@ -1,17 +1,17 @@
 //! What Marigold's sidebar had and Marigold now shows too: starting a session (new,
 //! or resuming a past conversation), Claude's and Gemini's limits, and the
-//! Synapse feed. The rules live in `clawd` (shared with Marigold); this only shapes
-//! them for the page. How sessions are arranged is one file both windows write (`clawd::prefs`).
+//! Synapse feed. The rules live in `marigold_core`; this only shapes
+//! them for the page. How sessions are arranged is one file both windows write (`marigold_core::prefs`).
 
 use anyhow::{Context, Result, bail};
 use std::sync::Mutex;
-use clawd::agent::Agent;
-use clawd::history::{self, Conversation};
-use clawd::proto::{self, Request};
-use clawd::synapse_feed::{self as feed, FeedState};
-use clawd::usage::{self, Level};
-use clawd::prefs::{Change, SessionPrefs};
-use clawd::{client, gemini_usage, paths};
+use marigold_core::agent::Agent;
+use marigold_core::history::{self, Conversation};
+use marigold_core::proto::{self, Request};
+use marigold_core::synapse_feed::{self as feed, FeedState};
+use marigold_core::usage::{self, Level};
+use marigold_core::prefs::{Change, SessionPrefs};
+use marigold_core::{client, gemini_usage, paths};
 use serde::Serialize;
 
 // ---------------------------------------------------------------------------
@@ -28,7 +28,7 @@ pub struct Claude {
     pub line: Option<i64>,
     /// Over today's line (the number the pace is checked against is above it).
     pub over: bool,
-    /// the user's own share and everyone else's, when [`clawd::usage::split_path`] says it.
+    /// the user's own share and everyone else's, when [`marigold_core::usage::split_path`] says it.
     pub mine: Option<f64>,
     pub others: Option<f64>,
     /// "calm" | "warn" | "high"
@@ -114,7 +114,7 @@ pub fn setup_from(json: &str) -> Option<Setup> {
 
 pub fn setup() -> Setup {
     #[cfg(unix)]
-    let said = serde_json::to_string(&clawd::setup::here()).map_err(anyhow::Error::from);
+    let said = serde_json::to_string(&marigold_core::setup::here()).map_err(anyhow::Error::from);
     #[cfg(not(unix))]
     let said = client::run_helper(&["where"]);
     if let Some(s) = said.ok().and_then(|s| setup_from(&s)) {
@@ -124,7 +124,7 @@ pub fn setup() -> Setup {
     #[cfg(not(unix))]
     {
         use std::os::windows::process::CommandExt;
-        if let Some(p) = paths::ask_wsl(std::env::var("CLAWD_WSL_DISTRO").ok().as_deref().or(Some(paths::place().distro.as_str()).filter(|d| *d != "Linux"))) {
+        if let Some(p) = paths::ask_wsl(std::env::var("MARIGOLD_WSL_DISTRO").ok().as_deref().or(Some(paths::place().distro.as_str()).filter(|d| *d != "Linux"))) {
             return none("no-helper", p.distro);
         }
         let wsl = std::process::Command::new("wsl.exe").arg("--status").creation_flags(0x0800_0000).output();
@@ -139,7 +139,7 @@ pub fn setup() -> Setup {
 pub fn set_hooks(on: bool) -> anyhow::Result<String> {
     let args: &[&str] = if on { &[] } else { &["--remove"] };
     #[cfg(unix)]
-    return clawd::setup::run(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+    return marigold_core::setup::run(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
     #[cfg(not(unix))]
     client::run_helper(&[&["setup"], args].concat())
 }
@@ -153,7 +153,7 @@ pub fn limits() -> Limits {
         u.mine_low = split.as_deref().and_then(|b| usage::parse_split_low(b, u.resets_at, now));
         let mut c = claude_from(&u, now);
         // The line of the day is a habit of its owner: only for who has asked for it.
-        if !paths::home().join(".config/clawd/pace").exists() {
+        if !paths::config_dir().join("pace").exists() {
             (c.day, c.line, c.over, c.level) = (None, None, false, level(u.level()));
         }
         c
@@ -167,42 +167,21 @@ pub fn limits() -> Limits {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Folders {
-    /// Pinned in Marigold (right-click a session > Pin project).
-    pub pinned: Vec<String>,
     /// Where sessions were started lately, newest first.
     pub recent: Vec<String>,
 }
 
-/// The settings of the window before Marigold (eframe's `app.ron`), for those who had it: its pinned and recent folders.
-fn older_settings() -> Option<String> {
-    #[cfg(windows)]
-    let file = std::path::PathBuf::from(std::env::var_os("APPDATA")?).join("clawd-desk/data/app.ron");
-    #[cfg(not(windows))]
-    let file = std::env::var_os("XDG_DATA_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| paths::home().join(".local/share")).join("clawd-desk/app.ron");
-    std::fs::read_to_string(file).ok()
-}
-
-/// The folders in `key:[...]` of those settings (they are stored as an escaped string in it).
-pub fn ron_list(ron: &str, key: &str) -> Vec<String> {
-    let Some(at) = ron.find(&format!("{key}:[")) else { return Vec::new() };
-    let rest = &ron[at + key.len() + 2..];
-    let Some(end) = rest.find(']') else { return Vec::new() };
-    rest[..end].split(',').map(|s| s.trim().trim_matches('\\').trim_matches('"').trim_matches('\\').to_string()).filter(|s| s.starts_with('/')).collect()
-}
-
-/// Marigold's pinned and recent folders, at once (no scan of past conversations: that takes seconds from Windows).
+/// Where your last conversations were, at once (no scan of past conversations: that takes seconds from Windows).
 pub fn folders() -> Folders {
-    let ron = older_settings().unwrap_or_default();
-    let pinned: Vec<String> = ron_list(&ron, "pinned");
     let mut recent: Vec<String> = Vec::new();
-    // Else where your last conversations were, as the last look at them found it.
+    // As the last look at them found it.
     let past = SCANNED.lock().unwrap().iter().flat_map(|(_, c)| c.iter().map(|c| c.cwd.clone())).collect::<Vec<_>>();
-    for f in ron_list(&ron, "recent_folders").into_iter().chain(past) {
-        if !recent.contains(&f) && !pinned.contains(&f) && recent.len() < 8 && paths::local(&f).is_dir() {
+    for f in past {
+        if !recent.contains(&f) && recent.len() < 8 && paths::local(&f).is_dir() {
             recent.push(f);
         }
     }
-    Folders { pinned, recent }
+    Folders { recent }
 }
 
 /// A past conversation, for the resume list.
@@ -432,9 +411,9 @@ pub fn send_now(name: &str, text: &str) -> Result<()> {
     let ready = || -> Result<()> {
         let mut now = client::request(&Request::List)?.sessions;
         now.retain(|s| s.name == name);
-        clawd::live::apply_from_disk(&mut now);
+        marigold_core::live::apply_from_disk(&mut now);
         let s = now.first().ok_or_else(|| anyhow::anyhow!("{name} is not in the list any more"))?;
-        if let Some(why) = clawd::chat::in_the_way(name, &clawd::chat::live_screen(name)?) {
+        if let Some(why) = marigold_core::chat::in_the_way(name, &marigold_core::chat::live_screen(name)?) {
             bail!("{why}");
         }
         may_send_now(s).map_or(Ok(()), |w| bail!(w))
@@ -480,11 +459,11 @@ pub fn remove(name: &str) -> Result<()> {
 /// the id comes from its hook record before the stop clears it, so two sessions in one folder never swap.
 /// What Restart would send for this session, without sending it: (its own conversation id, the argv).
 pub fn restart_plan(s: &proto::SessionInfo) -> (Option<String>, Vec<String>) {
-    let records = clawd::live::read_all(&clawd::live::status_dir());
-    let id = clawd::live::record_for(&records, s)
+    let records = marigold_core::live::read_all(&marigold_core::live::status_dir());
+    let id = marigold_core::live::record_for(&records, s)
         .and_then(|r| r.session_id.clone())
-        .filter(|id| Agent::of(&s.argv) != Agent::Claude || clawd::transcript::session_file(&s.cwd, id).is_file());
-    let argv = clawd::agent::restart_argv(&s.argv, id.as_deref());
+        .filter(|id| Agent::of(&s.argv) != Agent::Claude || marigold_core::transcript::session_file(&s.cwd, id).is_file());
+    let argv = marigold_core::agent::restart_argv(&s.argv, id.as_deref());
     (id, argv)
 }
 
@@ -539,7 +518,7 @@ pub fn restart(name: &str) -> Result<()> {
 #[derive(Serialize, Clone, Debug)]
 pub struct AgentChat {
     /// New items, as for a session's chat (`from` 0 the first time).
-    pub update: Option<clawd::chat::Update>,
+    pub update: Option<marigold_core::chat::Update>,
     /// Its transcript isn't there (yet): an agent that just started may not have written one.
     pub missing: bool,
     pub running: bool,
@@ -553,14 +532,14 @@ pub struct AgentChat {
 /// Follow subagent `id` of session `s`: one at a time (the panel shows one). `fresh`: start reading again from the
 /// recent part (the panel just opened), else only what is new since the last call.
 pub fn agent_chat(s: &proto::SessionInfo, id: &str, fresh: bool) -> Option<AgentChat> {
-    static TAIL: Mutex<Option<(String, clawd::chat::Tail)>> = Mutex::new(None);
+    static TAIL: Mutex<Option<(String, marigold_core::chat::Tail)>> = Mutex::new(None);
     let a = s.all_agents().find(|a| a.id.as_deref() == Some(id))?;
-    let path = clawd::transcript::Locate::for_agent(a, &s.cwd).and_then(|l| l.find(&clawd::paths::home().join(".claude/projects")));
+    let path = marigold_core::transcript::Locate::for_agent(a, &s.cwd).and_then(|l| l.find(&marigold_core::paths::home().join(".claude/projects")));
     let mut t = TAIL.lock().unwrap();
     let update = match &path {
         Some(p) => {
             if fresh || !matches!(&*t, Some((i, tail)) if i == id && tail.path() == p) {
-                *t = Some((id.to_string(), clawd::chat::Tail::agent(p.clone())));
+                *t = Some((id.to_string(), marigold_core::chat::Tail::agent(p.clone())));
             }
             t.as_mut().and_then(|(_, tail)| tail.poll())
         }
@@ -581,7 +560,7 @@ pub fn agent_chat(s: &proto::SessionInfo, id: &str, fresh: bool) -> Option<Agent
 }
 
 // ---------------------------------------------------------------------------
-// Ask the other agent (a second opinion; the rules are Marigold's, in clawd::ask)
+// Ask the other agent (a second opinion; the rules are Marigold's, in marigold_core::ask)
 // ---------------------------------------------------------------------------
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -609,7 +588,7 @@ pub struct AskPlan {
 }
 
 pub fn ask_plan_from(source: &proto::SessionInfo, sessions: &[proto::SessionInfo]) -> Option<AskPlan> {
-    let d = clawd::ask::AskDialog::new(source, sessions)?;
+    let d = marigold_core::ask::AskDialog::new(source, sessions)?;
     let taken: Vec<String> = sessions.iter().map(|s| s.name.clone()).collect();
     Some(AskPlan {
         source: d.source,
@@ -618,18 +597,18 @@ pub fn ask_plan_from(source: &proto::SessionInfo, sessions: &[proto::SessionInfo
         cwd: d.cwd,
         targets: d.targets.into_iter().map(|(name, s)| AskTarget { name, status: s.label().into() }).collect(),
         target: match d.target {
-            clawd::ask::Target::Existing(n) => Some(n),
-            clawd::ask::Target::New => None,
+            marigold_core::ask::Target::Existing(n) => Some(n),
+            marigold_core::ask::Target::New => None,
         },
         text: d.text,
-        max_chars: clawd::ask::MAX_SENT_CHARS,
+        max_chars: marigold_core::ask::MAX_SENT_CHARS,
     })
 }
 
 /// None for an exited session or a plain program (no other agent to ask).
 pub fn ask_plan(source: &str) -> Result<Option<AskPlan>> {
     let mut sessions = client::request(&Request::List)?.sessions;
-    clawd::live::apply_from_disk(&mut sessions); // the last reply (`note`) comes from the hook records
+    marigold_core::live::apply_from_disk(&mut sessions); // the last reply (`note`) comes from the hook records
     Ok(sessions.iter().find(|s| s.name == source).and_then(|s| ask_plan_from(s, &sessions)))
 }
 
@@ -650,19 +629,19 @@ pub fn ask_send(source: &str, target: Option<&str>, text: &str) -> Result<(Strin
         client::request(&Request::Create { name: name.clone(), cwd: plan.cwd.clone(), argv: agent.argv(None), resume: None, cols: 120, rows: 36 })
             .with_context(|| format!("Could not start {name}"))?;
     }
-    if !new && let Some(why) = clawd::chat::in_the_way(&name, &clawd::chat::live_screen(&name)?) {
+    if !new && let Some(why) = marigold_core::chat::in_the_way(&name, &marigold_core::chat::live_screen(&name)?) {
         bail!("{why}");
     }
-    let r = client::request(&Request::Send { name: name.clone(), from: clawd::agent::APP_WINDOW.into(), text: text.into() });
+    let r = client::request(&Request::Send { name: name.clone(), from: marigold_core::agent::APP_WINDOW.into(), text: text.into() });
     match r {
-        Ok(r) => Ok((name.clone(), clawd::ask::outcome(&name, agent, new, r.text.as_deref()))),
+        Ok(r) => Ok((name.clone(), marigold_core::ask::outcome(&name, agent, new, r.text.as_deref()))),
         Err(e) if new => bail!("Started {name}, but the message was not sent: {e:#}"),
         Err(e) => bail!("Could not send to {name}: {e:#}"),
     }
 }
 
 // ---------------------------------------------------------------------------
-// How the sessions are arranged: order, colours, icons, pins, projects (shared with Marigold's window: clawd::prefs)
+// How the sessions are arranged: order, colours, icons, pins, projects (shared with Marigold's window: marigold_core::prefs)
 // ---------------------------------------------------------------------------
 
 /// How the sessions are arranged. A file that can't be read just now is what it was the last time.
@@ -716,8 +695,8 @@ pub fn picture_ext(bytes: &[u8]) -> Option<&'static str> {
 /// Claude runs in WSL and can't see the Windows clipboard, so a pasted picture is saved where it can open it
 /// (`~/Pictures/clipboard/paste-<ms>.<ext>`, the folder Marigold uses) and the message carries its Linux path.
 pub fn save_picture(bytes: &[u8]) -> Result<String> {
-    let dir = format!("{}/Pictures/clipboard", clawd::paths::linux_home());
-    save_picture_in(&dir, &clawd::paths::local(&dir), bytes, clawd::live::now_ms())
+    let dir = format!("{}/Pictures/clipboard", marigold_core::paths::linux_home());
+    save_picture_in(&dir, &marigold_core::paths::local(&dir), bytes, marigold_core::live::now_ms())
 }
 
 fn save_picture_in(linux_dir: &str, local_dir: &std::path::Path, bytes: &[u8], ms: u64) -> Result<String> {
@@ -851,15 +830,6 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn older_settings_lists() {
-        let ron = r#"(app: "(recent_folders:[\"/home/a/Projects/x\",\"/home/a\"],pinned:[\"/home/a\"],auto_restore:false)")"#;
-        assert_eq!(ron_list(ron, "recent_folders"), ["/home/a/Projects/x", "/home/a"]);
-        assert_eq!(ron_list(ron, "pinned"), ["/home/a"]);
-        assert_eq!(ron_list("pinned:[]", "pinned"), Vec::<String>::new());
-        assert_eq!(ron_list("nothing", "pinned"), Vec::<String>::new());
-    }
-
-    #[test]
     fn browsing_and_making_folders() {
         assert_eq!(tidy("/a//b/./c/../d/"), "/a/b/d");
         assert_eq!(tidy("/../.."), "/");
@@ -897,11 +867,11 @@ mod tests {
     }
 
     /// Against a throwaway keeper with stand-in `claude` / `agy` scripts (they echo, never answer):
-    /// `MARIGOLD_TEST_KEEPER=1 MARIGOLD_FAKE_BIN=<dir with claude and agy> CLAWD_SOCKET=/tmp/x.sock cargo test ask_reaches -- --ignored`.
+    /// `MARIGOLD_TEST_KEEPER=1 MARIGOLD_FAKE_BIN=<dir with claude and agy> MARIGOLD_SOCKET=/tmp/x.sock cargo test ask_reaches -- --ignored`.
     #[test]
     #[ignore]
     fn ask_reaches_the_other_agents_session() {
-        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some() && std::env::var_os("CLAWD_SOCKET").is_some(), "only with a throwaway keeper");
+        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some() && std::env::var_os("MARIGOLD_SOCKET").is_some(), "only with a throwaway keeper");
         let bin = std::env::var("MARIGOLD_FAKE_BIN").expect("stand-in scripts, never the real programs");
         let mk = |name: &str, prog: &str| Request::Create { name: name.into(), cwd: "/tmp".into(), argv: vec![format!("{bin}/{prog}")], resume: None, cols: 80, rows: 24 };
         client::request(&mk("t-claude", "claude")).unwrap();
@@ -910,7 +880,7 @@ mod tests {
         assert_eq!((plan.agent.as_str(), plan.target.as_deref()), ("Gemini", Some("t-gemini")));
         let (to, said) = ask_send("t-claude", Some("t-gemini"), "Is 7.9 mm right?").unwrap();
         assert_eq!(to, "t-gemini");
-        // The hub types only into a session whose hook says it is idle (tested in clawd::hub); a stand-in has no hook,
+        // The hub types only into a session whose hook says it is idle (tested in marigold_core::hub); a stand-in has no hook,
         // so it is queued, and the words say so.
         assert!(said.starts_with("Queued: t-gemini is busy"), "{said}");
         for n in ["t-claude", "t-gemini"] {
@@ -995,11 +965,11 @@ mod tests {
     }
 
     /// Against a throwaway keeper, never the real one:
-    /// `CLAWD_SOCKET=/tmp/x.sock marigold keeper &` then `MARIGOLD_TEST_KEEPER=1 CLAWD_SOCKET=/tmp/x.sock cargo test keeper_actions -- --ignored`.
+    /// `MARIGOLD_SOCKET=/tmp/x.sock marigold keeper &` then `MARIGOLD_TEST_KEEPER=1 MARIGOLD_SOCKET=/tmp/x.sock cargo test keeper_actions -- --ignored`.
     #[test]
     #[ignore]
     fn keeper_actions() {
-        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some() && std::env::var_os("CLAWD_SOCKET").is_some(), "only with a throwaway keeper");
+        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some() && std::env::var_os("MARIGOLD_SOCKET").is_some(), "only with a throwaway keeper");
         let sleep = vec!["sleep".to_string(), "600".to_string()];
         client::request(&Request::Create { name: "t-one".into(), cwd: "/tmp".into(), argv: sleep, resume: None, cols: 80, rows: 24 }).unwrap();
         assert_eq!(rename("t-one", "t-two").unwrap(), "t-two");

@@ -27,7 +27,7 @@ MARIGOLD_FROM="file://$PWD/dist" sh site/install.sh
 
 The last line installs your build in place of the released one. Sessions that are running keep their old service until you end them.
 
-**Before you test the service**, know that `marigold keeper stop` ends every session on this computer. A second service that touches nothing of yours: `CLAWD_SOCKET=/tmp/mine/keeper.sock marigold-keeper`, and the same variable for `marigold`.
+**Before you test the service**, know that `marigold keeper stop` ends every session on this computer. A second service that touches nothing of yours: `MARIGOLD_SOCKET=/tmp/mine/keeper.sock marigold-keeper`, and the same variable for `marigold`.
 
 ## Checks
 
@@ -35,7 +35,7 @@ The last line installs your build in place of the released one. Sessions that ar
 |---|---|
 | `cd app && npx tsc --noEmit && npm test` | Types and logic |
 | `cd app && npm run build && npm run check` | The page in a real browser: every key, every state. `THEME=dark` or `light`. The first time: `npx playwright install chromium` |
-| `cargo test -p clawd` | The service, the hooks, the reading of conversations |
+| `cargo test -p marigold-core` | The service, the hooks, the reading of conversations |
 | `cd app/src-tauri && cargo test -p marigold-host` | The Windows half's logic |
 | `node site/check.mjs` | The website, at five widths. New pictures of the window for it: `node site/shots.mjs` |
 
@@ -52,7 +52,7 @@ GitHub runs all of these for a pull request.
 
 ## Off unless you make a file for it
 
-In `~/.config/clawd`: `pace` (an empty file) shows a daily pace next to the week's use. `feed` holds a shell command that prints messages and who answers them as JSON; the window then runs it every 5 to 30 seconds and shows them in the sidebar. What the JSON looks like is at the top of [synapse_feed.rs](crates/clawd/src/synapse_feed.rs).
+In `~/.config/marigold`: `pace` (an empty file) shows a daily pace next to the week's use. `feed` holds a shell command that prints messages and who answers them as JSON; the window then runs it every 5 to 30 seconds and shows them in the sidebar. What the JSON looks like is at the top of [synapse_feed.rs](crates/core/src/synapse_feed.rs).
 
 ## A release
 

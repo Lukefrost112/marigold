@@ -1,23 +1,23 @@
 //! End-to-end tests: a real keeper on a private socket, running fake programs
 //! (bash one-liners) instead of claude.
 
-use clawd::client;
-use clawd::proto::{self, Request, Status};
+use marigold_core::client;
+use marigold_core::proto::{self, Request, Status};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 fn keeper() {
     static INIT: OnceLock<()> = OnceLock::new();
     INIT.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("clawd-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("marigold-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let sock = dir.join("keeper.sock");
         // SAFETY: set once, before any test talks to the keeper.
-        unsafe { std::env::set_var("CLAWD_SOCKET", &sock) };
+        unsafe { std::env::set_var("MARIGOLD_SOCKET", &sock) };
         // Hook status files and the hub log of these tests stay in the temp dir.
-        unsafe { std::env::set_var("CLAWD_STATUS_DIR", dir.join("status")) };
+        unsafe { std::env::set_var("MARIGOLD_STATUS_DIR", dir.join("status")) };
         unsafe { std::env::set_var("XDG_STATE_HOME", dir.join("state")) };
-        std::thread::spawn(move || clawd::keeper::run(&sock).unwrap());
+        std::thread::spawn(move || marigold_core::keeper::run(&sock).unwrap());
         let deadline = Instant::now() + Duration::from_secs(5);
         while client::connect_existing().is_err() {
             assert!(Instant::now() < deadline, "keeper did not start");
@@ -98,13 +98,13 @@ fn session_survives_detach_and_takes_input() {
 #[test]
 fn kill_stops_the_program() {
     keeper();
-    create("victim", "echo $$ > /tmp/clawd-test-victim.pid; sleep 1000");
-    wait_for(|| std::fs::read_to_string("/tmp/clawd-test-victim.pid").map(|s| !s.trim().is_empty()).unwrap_or(false));
-    let pid: i32 = std::fs::read_to_string("/tmp/clawd-test-victim.pid").unwrap().trim().parse().unwrap();
+    create("victim", "echo $$ > /tmp/marigold-test-victim.pid; sleep 1000");
+    wait_for(|| std::fs::read_to_string("/tmp/marigold-test-victim.pid").map(|s| !s.trim().is_empty()).unwrap_or(false));
+    let pid: i32 = std::fs::read_to_string("/tmp/marigold-test-victim.pid").unwrap().trim().parse().unwrap();
     client::request(&Request::Kill { name: "victim".into() }).unwrap();
     assert!(info("victim").is_none());
     wait_for(|| unsafe { libc::kill(pid, 0) } != 0);
-    let _ = std::fs::remove_file("/tmp/clawd-test-victim.pid");
+    let _ = std::fs::remove_file("/tmp/marigold-test-victim.pid");
 }
 
 #[test]
@@ -229,9 +229,9 @@ fn hub_message_waits_for_idle_then_is_typed_in() {
     assert!(!screen().contains("Marigold hub"), "not typed while unconfirmed: {}", screen());
     // The hooks say it stopped (idle): the pump types it within a few seconds.
     let pid = client::request(&Request::Status { name: "hub-target".into() }).unwrap().session.unwrap().pid.unwrap();
-    let dir = clawd::live::status_dir();
+    let dir = marigold_core::live::status_dir();
     std::fs::create_dir_all(&dir).unwrap();
-    let rec = serde_json::json!({"event": "Stop", "ts": clawd::live::now_ms(), "pids": [pid]});
+    let rec = serde_json::json!({"event": "Stop", "ts": marigold_core::live::now_ms(), "pids": [pid]});
     std::fs::write(dir.join("hub-target.json"), rec.to_string()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(8);
     while !screen().contains("message from the Program session \"hub-sender\"") {
@@ -252,7 +252,7 @@ fn hub_message_waits_for_idle_then_is_typed_in() {
     assert!(refused.unwrap().contains("rate limit"));
     assert!(send("x").is_err(), "still refused");
     assert!(client::request(&Request::Send { name: "hub-target".into(), from: "hub-target".into(), text: "me".into() }).is_err(), "not to itself");
-    let log = std::fs::read_to_string(clawd::hub::log_path()).unwrap();
+    let log = std::fs::read_to_string(marigold_core::hub::log_path()).unwrap();
     assert!(log.contains("hub-sender -> hub-target: queued") && log.contains("delivered (from queue)") && log.contains("refused (rate limit)"), "{log}");
     client::request(&Request::Kill { name: "hub-target".into() }).ok();
     client::request(&Request::Kill { name: "hub-sender".into() }).ok();
@@ -261,9 +261,9 @@ fn hub_message_waits_for_idle_then_is_typed_in() {
 /// Mark a session idle the way its hooks would (a Stop record with its pid).
 fn mark_idle(name: &str) {
     let pid = client::request(&Request::Status { name: name.into() }).unwrap().session.unwrap().pid.unwrap();
-    let dir = clawd::live::status_dir();
+    let dir = marigold_core::live::status_dir();
     std::fs::create_dir_all(&dir).unwrap();
-    let rec = serde_json::json!({"event": "Stop", "ts": clawd::live::now_ms(), "pids": [pid]});
+    let rec = serde_json::json!({"event": "Stop", "ts": marigold_core::live::now_ms(), "pids": [pid]});
     std::fs::write(dir.join(format!("{name}.json")), rec.to_string()).unwrap();
 }
 
@@ -296,7 +296,7 @@ fn hub_never_types_over_a_person_typing() {
         assert!(Instant::now() < deadline, "never delivered after he sent: {}", screen());
         std::thread::sleep(Duration::from_millis(100));
     }
-    let log = std::fs::read_to_string(clawd::hub::log_path()).unwrap();
+    let log = std::fs::read_to_string(marigold_core::hub::log_path()).unwrap();
     assert!(log.contains("typ-sender -> typ-target: queued (the user is typing there)"), "{log}");
     conn.detach();
     client::request(&Request::Kill { name: "typ-target".into() }).ok();
@@ -309,14 +309,14 @@ fn a_renamed_session_still_sends_and_gets_its_mail_by_its_first_name() {
     create("first-name", "sleep 60");
     create("ren-peer", "sleep 60");
     client::request(&Request::Rename { name: "first-name".into(), to: "Renamed-X".into() }).unwrap();
-    // Its CLAWD_SESSION is still "first-name": sending as it is sending as Renamed-X.
+    // Its MARIGOLD_SESSION is still "first-name": sending as it is sending as Renamed-X.
     let r = client::request(&Request::Send { name: "ren-peer".into(), from: "first-name".into(), text: "hi".into() }).unwrap();
     assert_eq!(r.text.as_deref(), Some("queued"));
     // Mail for Renamed-X (not idle-confirmed, so queued) is taken by its hook under the old name.
     client::request(&Request::Send { name: "Renamed-X".into(), from: "ren-peer".into(), text: "for you".into() }).unwrap();
     let mail = client::request(&Request::TakeMail { name: "first-name".into() }).unwrap().text.unwrap_or_default();
     assert!(mail.contains("for you") && mail.contains("\"ren-peer\""), "{mail}");
-    let log = std::fs::read_to_string(clawd::hub::log_path()).unwrap();
+    let log = std::fs::read_to_string(marigold_core::hub::log_path()).unwrap();
     assert!(log.contains("Renamed-X -> ren-peer: queued"), "sender shown by its current name: {log}");
     // Nobody else may take the old name.
     assert!(client::request(&Request::Rename { name: "ren-peer".into(), to: "first-name".into() }).is_err());
@@ -372,13 +372,13 @@ fn a_chat_message_is_refused_over_an_unsent_draft() {
 
 /// The menus and commands of the Claude Code that is installed, through a real keeper: opened, read, left, and the ticked
 /// choice taken for this session only, so no setting changes. Needs a folder that Claude trusts:
-/// `CLAUDE_FOLDER=~/Projects/x cargo test -p clawd --test keeper -- --ignored real_claude_commands --nocapture`
+/// `CLAUDE_FOLDER=~/Projects/x cargo test -p marigold-core --test keeper -- --ignored real_claude_commands --nocapture`
 #[test]
 #[ignore = "needs Claude Code and a trusted folder"]
 fn real_claude_commands() {
-    use clawd::chat;
+    use marigold_core::chat;
     keeper();
-    let claude = clawd::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
+    let claude = marigold_core::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
     let argv = [&claude, "--model", "haiku", "--setting-sources", "project", "--name", "cmdtest"].map(String::from).to_vec();
     client::request(&Request::Create { name: "cmd".into(), cwd: std::env::var("CLAUDE_FOLDER").unwrap(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
     let see = || chat::live_screen("cmd");
@@ -423,13 +423,13 @@ fn real_claude_commands() {
 
 /// Two real subagents and a command (Haiku, about a minute): a message to one of them, one stopped, the command stopped, and
 /// the terminal at its own prompt after each.
-/// `CLAUDE_FOLDER=~/Projects/x cargo test -p clawd --test keeper -- --ignored real_claude_helpers --nocapture`
+/// `CLAUDE_FOLDER=~/Projects/x cargo test -p marigold-core --test keeper -- --ignored real_claude_helpers --nocapture`
 #[test]
 #[ignore = "needs Claude Code and a trusted folder; uses a few tokens"]
 fn real_claude_helpers() {
-    use clawd::{chat, helpers};
+    use marigold_core::{chat, helpers};
     keeper();
-    let claude = clawd::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
+    let claude = marigold_core::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
     let argv = [&claude, "--model", "haiku", "--setting-sources", "project", "--strict-mcp-config", "--name", "cmdtest", "--allowedTools", "Bash(sleep *)", "Agent"].map(String::from).to_vec();
     client::request(&Request::Create { name: "help".into(), cwd: std::env::var("CLAUDE_FOLDER").unwrap(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
     let until = |what: &str, secs: u64, f: &dyn Fn(&str) -> bool| {
@@ -457,7 +457,7 @@ fn real_claude_helpers() {
         until("its own prompt", 1, &at_rest);
     }
     // It was the other one that got the message: its own file has it.
-    let project = clawd::paths::home().join(".claude/projects").join(std::env::var("CLAUDE_FOLDER").unwrap().replace(['/', '.'], "-"));
+    let project = marigold_core::paths::home().join(".claude/projects").join(std::env::var("CLAUDE_FOLDER").unwrap().replace(['/', '.'], "-"));
     let asked = || std::process::Command::new("grep").args(["-rlE", "--include=agent-*.jsonl", "-m1", &format!(r#""text":"{word}"#)]).arg(&project).output().is_ok_and(|o| !o.stdout.is_empty());
     let deadline = Instant::now() + Duration::from_secs(25);
     while !asked() {
@@ -469,15 +469,15 @@ fn real_claude_helpers() {
 
 /// With the real Claude Code and its "trust this folder?" menu (no tokens, and the
 /// folder is not trusted: it answers "No, exit"). Run after a Claude Code update:
-/// `cargo test -p clawd --test keeper -- --ignored real_claude`
+/// `cargo test -p marigold-core --test keeper -- --ignored real_claude`
 #[test]
 #[ignore = "needs Claude Code"]
 fn real_claude_menu_is_read_and_answered() {
-    use clawd::chat;
+    use marigold_core::chat;
     keeper();
-    let dir = std::env::temp_dir().join(format!("clawd-untrusted-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("marigold-untrusted-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let claude = clawd::paths::find_program("claude").expect("claude");
+    let claude = marigold_core::paths::find_program("claude").expect("claude");
     client::request(&Request::Create { name: "real".into(), cwd: dir.to_string_lossy().into(), argv: vec![claude.to_string_lossy().into()], resume: None, cols: 100, rows: 32 }).unwrap();
     let menu = || chat::question(&screen("real"));
     let deadline = Instant::now() + Duration::from_secs(30);

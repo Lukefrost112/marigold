@@ -1,8 +1,8 @@
-//! `clawd`: command-line front end for marigold-keeper.
+//! `marigold`: command-line front end for marigold-keeper.
 
 use anyhow::{Context, Result, bail};
-use clawd::client;
-use clawd::proto::{self, Request, Status};
+use marigold_core::client;
+use marigold_core::proto::{self, Request, Status};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -42,16 +42,16 @@ fn main() {
     // Hook mode first and alone: silent, fast, always exit 0 (see live.rs).
     if args.first().map(String::as_str) == Some("hook") {
         // `marigold hook --agy`: called by Antigravity CLI (see live::from_antigravity).
-        clawd::live::run_hook(args.get(1).map(String::as_str) == Some("--agy"));
+        marigold_core::live::run_hook(args.get(1).map(String::as_str) == Some("--agy"));
         std::process::exit(0);
     }
     // `marigold statusline --agy`: agy's status line (see gemini_usage.rs).
     if args.first().map(String::as_str) == Some("statusline") && args.get(1).map(String::as_str) != Some("--agy") {
-        clawd::setup::statusline(&args[1..]);
+        marigold_core::setup::statusline(&args[1..]);
         std::process::exit(0);
     }
     if args.first().map(String::as_str) == Some("statusline") {
-        clawd::gemini_usage::run();
+        marigold_core::gemini_usage::run();
         std::process::exit(0);
     }
     let code = match run(&args) {
@@ -77,24 +77,25 @@ fn run(args: &[String]) -> Result<i32> {
         "attach" | "a" => attach(need(rest, 0, "name")?),
         "hub" => cmd_hub(),
         // Hidden: relays for Marigold's Windows window (see bridge.rs).
-        "bridge" => clawd::bridge::run_bridge().map(|_| 0),
-        "pipe" => clawd::bridge::run_pipe().map(|_| 0),
+        "bridge" => marigold_core::bridge::run_bridge().map(|_| 0),
+        "pipe" => marigold_core::bridge::run_pipe().map(|_| 0),
         "version" | "--version" | "-V" => {
             println!("marigold {}", env!("CARGO_PKG_VERSION"));
             Ok(0)
         }
         "where" => {
-            println!("{}", serde_json::to_string(&clawd::setup::here())?);
+            marigold_core::before::move_in(&marigold_core::paths::bases());
+            println!("{}", serde_json::to_string(&marigold_core::setup::here())?);
             Ok(0)
         }
         "setup" => {
-            print!("{}", clawd::setup::run(rest)?);
+            print!("{}", marigold_core::setup::run(rest)?);
             Ok(0)
         }
-        "mcp" => clawd::mcp::run().map(|_| 0),
+        "mcp" => marigold_core::mcp::run().map(|_| 0),
         "send" => {
             // From inside a session it is that session; from a plain terminal, "terminal".
-            let from = std::env::var("CLAWD_SESSION").unwrap_or_else(|_| "terminal".into());
+            let from = marigold_core::before::session().and_then(|n| n.into_string().ok()).unwrap_or_else(|| "terminal".into());
             let to = need(rest, 0, "name")?;
             let text = rest[1..].join(" ");
             let r = client::request(&Request::Send { name: to.into(), from, text })?;
@@ -146,13 +147,13 @@ fn need<'a>(args: &'a [String], i: usize, what: &str) -> Result<&'a str> {
 
 /// `marigold icon NAME`, run inside a session: the picture it goes by in Marigold. `none` takes it away.
 fn cmd_icon(icon: Option<&str>) -> Result<i32> {
-    use clawd::prefs::{Change, ICONS, SessionPrefs};
+    use marigold_core::prefs::{Change, ICONS, SessionPrefs};
     let Some(icon) = icon else {
         println!("{}", ICONS.join(" "));
         return Ok(0);
     };
-    let started_as = std::env::var("CLAWD_SESSION").map_err(|_| anyhow::anyhow!("marigold icon works inside a session (this terminal isn't one)"))?;
-    let pids = clawd::live::ancestors();
+    let started_as = marigold_core::before::session().and_then(|n| n.into_string().ok()).ok_or_else(|| anyhow::anyhow!("marigold icon works inside a session (this terminal isn't one)"))?;
+    let pids = marigold_core::live::ancestors();
     let mut why = None;
     SessionPrefs::edit(&SessionPrefs::path(), |p| {
         let name = p.name_by_pid(&pids).unwrap_or(&started_as).to_string();
@@ -209,7 +210,7 @@ fn cmd_new(args: &[String]) -> Result<i32> {
 /// `marigold resume [search] [-d] [--all]`: numbered list of past conversations,
 /// read a number, start (or switch to) the session.
 fn cmd_resume(args: &[String]) -> Result<i32> {
-    use clawd::history;
+    use marigold_core::history;
     let detached = args.iter().any(|a| a == "-d" || a == "--detached");
     let show_all = args.iter().any(|a| a == "--all");
     let query: Vec<&str> = args.iter().map(String::as_str).filter(|a| !a.starts_with('-')).collect();
@@ -281,7 +282,7 @@ fn cmd_ls(json: bool) -> Result<i32> {
         Err(_) => Vec::new(),
     };
     let mut sessions = sessions;
-    clawd::live::apply_from_disk(&mut sessions);
+    marigold_core::live::apply_from_disk(&mut sessions);
     if json {
         println!("{}", serde_json::to_string_pretty(&sessions)?);
         return Ok(0);
@@ -304,11 +305,11 @@ fn cmd_ls(json: bool) -> Result<i32> {
         } else {
             s.cwd.clone()
         };
-        let now = clawd::live::now_ms();
+        let now = marigold_core::live::now_ms();
         let mut what = s.activity.clone();
         if let Some(since) = s.since_ms {
             let secs = now.saturating_sub(since) / 1000;
-            let t = clawd::live::elapsed(secs);
+            let t = marigold_core::live::elapsed(secs);
             what = match s.status {
                 Status::Working | Status::Waiting => format!("{what} · {t}"),
                 _ => format!("{what} · {t} ago"),
@@ -334,10 +335,10 @@ fn cmd_hub() -> Result<i32> {
         return Ok(1);
     }
     let me = std::env::current_exe()?;
-    let file = clawd::paths::runtime_dir().join("hub.kitty-session");
+    let file = marigold_core::paths::runtime_dir().join("hub.kitty-session");
     std::fs::create_dir_all(file.parent().unwrap())?;
     std::fs::write(&file, kitty_session(&me.to_string_lossy(), &sessions))?;
-    let kitty = clawd::paths::find_program("kitty").context("kitty not found")?;
+    let kitty = marigold_core::paths::find_program("kitty").context("kitty not found")?;
     std::process::Command::new(kitty)
         .args(["--detach", "--class", "marigold-hub", "--title", "Marigold", "--session"])
         .arg(&file)
@@ -351,12 +352,12 @@ fn cmd_hub() -> Result<i32> {
 
 /// Build the kitty session file (see `kitty --session` in kitty's docs:
 /// `new_tab <title>`, `cd <dir>`, `launch <cmd>`).
-pub fn kitty_session(clawd_bin: &str, sessions: &[proto::SessionInfo]) -> String {
+pub fn kitty_session(program: &str, sessions: &[proto::SessionInfo]) -> String {
     let mut out = String::from("# written by `marigold hub`\n");
     for s in sessions {
         out.push_str(&format!("new_tab {}\n", s.name));
         out.push_str(&format!("cd {}\n", s.cwd));
-        out.push_str(&format!("launch --title {} {} attach {}\n", s.name, shell_quote(clawd_bin), s.name));
+        out.push_str(&format!("launch --title {} {} attach {}\n", s.name, shell_quote(program), s.name));
     }
     out
 }

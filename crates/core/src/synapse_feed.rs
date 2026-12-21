@@ -2,10 +2,10 @@
 //! and what the reply was, plus the state of the sessions that answer them. Drawn in
 //! Marigold's sidebar. Whichever window polls leaves the answer in [`shared_path`], and the other one reads it.
 //!
-//! It is off unless you have one: a shell command that prints one JSON snapshot, in `~/.config/clawd/feed`
-//! (or `CLAWD_SYNAPSE_FEED`). A background thread runs it inside Linux, killed after 12 s: every [`FAST`]
+//! It is off unless you have one: a shell command that prints one JSON snapshot, in `~/.config/marigold/feed`
+//! (or `MARIGOLD_SYNAPSE_FEED`). A background thread runs it inside Linux, killed after 12 s: every [`FAST`]
 //! while the panel is open, every [`SLOW`] otherwise and after a failure. The UI thread only reads the last
-//! result. `CLAWD_SYNAPSE=0` turns it off.
+//! result. `MARIGOLD_SYNAPSE=0` turns it off.
 
 use serde::{Deserialize, Deserializer};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -348,9 +348,9 @@ pub struct FeedPoller {
 }
 
 impl FeedPoller {
-    /// `None` when there is no [`command`], or it is turned off (`CLAWD_SYNAPSE=0`). `wake` runs after every poll (a window redraws).
+    /// `None` when there is no [`command`], or it is turned off (`MARIGOLD_SYNAPSE=0`). `wake` runs after every poll (a window redraws).
     pub fn start(wake: impl Fn() + Send + 'static) -> Option<Self> {
-        if std::env::var_os("CLAWD_SYNAPSE").is_some_and(|v| v == "0") {
+        if std::env::var_os("MARIGOLD_SYNAPSE").is_some_and(|v| v == "0") {
             return None;
         }
         let cmd = command()?;
@@ -442,8 +442,8 @@ fn share(text: &str) {
 
 /// The owner's command, if there is one.
 pub fn command() -> Option<String> {
-    let file = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| crate::paths::home().join(".config")).join("clawd/feed");
-    std::env::var("CLAWD_SYNAPSE_FEED").ok().or_else(|| std::fs::read_to_string(file).ok()).map(|c| c.trim().to_string()).filter(|c| !c.is_empty())
+    let file = crate::paths::config_dir().join("feed");
+    std::env::var("MARIGOLD_SYNAPSE_FEED").ok().or_else(|| std::fs::read_to_string(file).ok()).map(|c| c.trim().to_string()).filter(|c| !c.is_empty())
 }
 
 /// Run the feed command, killed after `timeout`; `None` on any failure. The
@@ -598,11 +598,11 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(3), "killed at the timeout");
     }
 
-    /// A real snapshot from `CLAWD_FEED_SAMPLE` (never committed: it holds private chats).
+    /// A real snapshot from `MARIGOLD_FEED_SAMPLE` (never committed: it holds private chats).
     #[test]
-    #[ignore = "reads a real feed.py snapshot from CLAWD_FEED_SAMPLE"]
+    #[ignore = "reads a real feed.py snapshot from MARIGOLD_FEED_SAMPLE"]
     fn parses_a_real_snapshot() {
-        let Ok(path) = std::env::var("CLAWD_FEED_SAMPLE") else { return };
+        let Ok(path) = std::env::var("MARIGOLD_FEED_SAMPLE") else { return };
         let s = parse(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert!(!s.messages.is_empty());
         assert!(s.messages.iter().all(|m| m.stage() != Stage::Other), "every status is known");

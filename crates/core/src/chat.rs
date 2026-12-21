@@ -143,7 +143,7 @@ fn user_item(t: &Text) -> Option<ChatItem> {
     if s.starts_with("This session is being continued from a previous conversation") {
         return note("Earlier conversation summarised".into());
     }
-    if let Some((head, body)) = s.strip_prefix("[Marigold hub: message ").or_else(|| s.strip_prefix("[Omni hub: message ")).and_then(|r| r.split_once('\n')) {
+    if let Some((head, body)) = s.strip_prefix("[Marigold hub: message ").or_else(|| s.strip_prefix(crate::before::HUB)).and_then(|r| r.split_once('\n')) {
         // The sender's name is the first quoted word (none: sent from a terminal).
         let who = head.split('"').nth(1).unwrap_or("a terminal").to_string();
         return Some(ChatItem::You { text: body.trim().to_string(), cut: t.cut, from: Some(who) });
@@ -914,24 +914,24 @@ mod tests {
         assert_eq!(from(&crate::hub::envelope("research", "Gemini", "Done.")), ("Done.".into(), Some("research".into())));
     }
 
-    /// `marigold peek <session> > f; CLAWD_SCREEN=f cargo test -p clawd -- --ignored a_real_menu`
+    /// `marigold peek <session> > f; MARIGOLD_SCREEN=f cargo test -p marigold-core -- --ignored a_real_menu`
     /// with Claude Code showing a menu, after a Claude Code update.
     #[test]
     #[ignore = "needs a real screen"]
     fn a_real_menu_still_becomes_buttons() {
-        let screen = std::fs::read_to_string(std::env::var("CLAWD_SCREEN").unwrap()).unwrap();
+        let screen = std::fs::read_to_string(std::env::var("MARIGOLD_SCREEN").unwrap()).unwrap();
         let q = question(&screen).expect("no question found");
         eprintln!("{q:#?}");
         assert!(screen.contains(&q.anchor));
     }
 
-    /// `CLAWD_TRANSCRIPT=<file> cargo test -p clawd -- --ignored a_real` after a
+    /// `MARIGOLD_TRANSCRIPT=<file> cargo test -p marigold-core -- --ignored a_real` after a
     /// Claude Code update: prints counts only, never what was said.
     #[test]
     #[ignore = "needs a real transcript"]
     fn a_real_conversation_still_parses() {
         let start = std::time::Instant::now();
-        let u = Tail::recent(std::env::var("CLAWD_TRANSCRIPT").unwrap().into()).poll().unwrap();
+        let u = Tail::recent(std::env::var("MARIGOLD_TRANSCRIPT").unwrap().into()).poll().unwrap();
         let n = |f: fn(&ChatItem) -> bool| u.items.iter().filter(|i| f(i)).count();
         let (you, reply) = (n(|i| matches!(i, ChatItem::You { .. })), n(|i| matches!(i, ChatItem::Reply(_))));
         let (tool, open) = (n(|i| matches!(i, ChatItem::Tool(_))), n(|i| matches!(i, ChatItem::Tool(c) if c.result.is_none())));
@@ -987,7 +987,7 @@ mod tests {
     #[test]
     fn pictures_do_not_push_the_conversation_out() {
         use serde_json::json;
-        let path = std::env::temp_dir().join(format!("clawd-tail-pictures-{}.jsonl", std::process::id()));
+        let path = std::env::temp_dir().join(format!("marigold-tail-pictures-{}.jsonl", std::process::id()));
         let you = |n: usize| json!({"type":"user","message":{"role":"user","content":format!("message {n}")}}).to_string() + "\n";
         let mut text: String = (0..60).map(you).collect();
         let picture = json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":[{"type":"image","source":{"data":"A".repeat(5_000_000)}}]}]}});
@@ -1006,7 +1006,7 @@ mod tests {
 
     #[test]
     fn the_tail_sends_only_what_changed() {
-        let path = std::env::temp_dir().join(format!("clawd-chat-{}.jsonl", std::process::id()));
+        let path = std::env::temp_dir().join(format!("marigold-chat-{}.jsonl", std::process::id()));
         let mut f = std::fs::File::create(&path).unwrap();
         let mut t = Tail::new(path.clone(), WINDOW);
         assert_eq!(t.poll().unwrap().items, [], "an empty chat is drawn too");
@@ -1227,7 +1227,7 @@ mod tests {
 
     #[test]
     fn queued_messages_show_until_claude_takes_them() {
-        let path = std::env::temp_dir().join(format!("clawd-queue-{}.jsonl", std::process::id()));
+        let path = std::env::temp_dir().join(format!("marigold-queue-{}.jsonl", std::process::id()));
         let mut f = std::fs::File::create(&path).unwrap();
         let q = |op: &str, more: &str| format!(r#"{{"type":"queue-operation","operation":"{op}","timestamp":"2026-12-20T08:00:00.000Z"{more}}}"#);
         writeln!(f, "{}\n{}", user("go"), q("dequeue", "")).unwrap(); // one from before the file's start: no harm
@@ -1264,7 +1264,7 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
-    /// How long the real conversations take to open: `CHATS=a.jsonl:b.jsonl cargo test --release -p clawd --lib real_chats -- --ignored --nocapture`.
+    /// How long the real conversations take to open: `CHATS=a.jsonl:b.jsonl cargo test --release -p marigold-core --lib real_chats -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn real_chats_open_fast() {

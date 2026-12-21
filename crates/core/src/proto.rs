@@ -1,4 +1,4 @@
-//! Wire protocol between `marigold-keeper` and its clients (`clawd`, Clawd Desk).
+//! Wire protocol between `marigold-keeper` and its clients (`marigold`, the window).
 //!
 //! Every connection starts with ONE request line: a JSON object followed by `\n`.
 //! The keeper answers with ONE JSON response line.
@@ -14,7 +14,7 @@
 //! Keeper -> client: `OUTPUT` (bytes from the program), `EXIT` (exit code as i32 BE).
 //!
 //! You can poke the keeper by hand with socat:
-//! `echo '{"cmd":"list"}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/clawd/keeper.sock`
+//! `echo '{"cmd":"list"}' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/marigold/keeper.sock`
 
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
@@ -237,7 +237,7 @@ pub struct SubAgent {
     /// `agent_type` / `subagent_type` ("general-purpose", "Explore", ...).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
-    /// The Agent tool's `description` ("Builder – Clawd reorder"), else the type.
+    /// The Agent tool's `description` ("Builder – list reorder"), else the type.
     pub desc: String,
     /// Unix ms it started.
     pub started: u64,

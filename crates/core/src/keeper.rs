@@ -36,7 +36,7 @@ enum Msg {
 
 struct Session {
     name: String,
-    /// The name it was created with: its `CLAWD_SESSION`, which its hooks and
+    /// The name it was created with: its `MARIGOLD_SESSION`, which its hooks and
     /// its `marigold mcp` keep using after a rename.
     born_name: String,
     /// A person left text in the prompt line (typed, not yet sent).
@@ -391,10 +391,10 @@ impl Keeper {
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
-        cmd.env("CLAWD_SESSION", &name);
+        cmd.env("MARIGOLD_SESSION", &name);
         // If the keeper was started from inside a Claude Code session, do not leak
         // that session's markers into the new one.
-        for var in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAWD_SOCKET"] {
+        for var in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "MARIGOLD_SOCKET", crate::before::SESSION] {
             cmd.env_remove(var);
         }
         let mut child = pair.slave.spawn_command(cmd).with_context(|| format!("could not start {}", argv[0]))?;
@@ -698,7 +698,7 @@ static BOUND: std::sync::OnceLock<(std::path::PathBuf, u64)> = std::sync::OnceLo
 
 /// On shutdown, remove the socket this keeper bound, and only while it is still
 /// ours. Before 21 Dec it removed the default path (`paths::socket_path()`),
-/// which in a keeper started by `clawd` (CLAWD_SOCKET removed) is the real
+/// which in a keeper started by `marigold` (MARIGOLD_SOCKET removed) is the real
 /// keeper's socket: stopping a test keeper cut the real one off.
 fn remove_own_socket() {
     use std::os::unix::fs::MetadataExt;

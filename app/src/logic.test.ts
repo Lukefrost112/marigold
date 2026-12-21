@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 vi.mock("./bridge", () => ({ bridge: {} }));
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
 import { applyUpdate, asked, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl } from "./logic";
-import rust from "../../crates/clawd/src/prefs.rs?raw";
+import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
 import { ICONS } from "./icons";
 import { asCommand, began, came, ended, leave, goingIn as goingOf, menuKeys, suggest, went } from "./commands";

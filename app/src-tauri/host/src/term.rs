@@ -88,7 +88,7 @@ pub fn shell(cwd: &str) -> CommandBuilder {
     #[cfg(windows)]
     {
         let mut c = CommandBuilder::new("wsl.exe");
-        c.args(["-d", &clawd::paths::wsl_distro(), "--cd", if there { cwd } else { "~" }]);
+        c.args(["-d", &marigold_core::paths::wsl_distro(), "--cd", if there { cwd } else { "~" }]);
         c.env("COLORTERM", "truecolor");
         c.env("WSLENV", "COLORTERM");
         c
@@ -96,7 +96,7 @@ pub fn shell(cwd: &str) -> CommandBuilder {
     #[cfg(not(windows))]
     {
         let mut c = CommandBuilder::new_default_prog();
-        c.cwd(if there { cwd.to_string() } else { clawd::paths::linux_home() });
+        c.cwd(if there { cwd.to_string() } else { marigold_core::paths::linux_home() });
         c.env("TERM", "xterm-256color");
         c.env("COLORTERM", "truecolor");
         c
@@ -219,7 +219,7 @@ mod tests {
         c
     }
     fn wsl() -> String {
-        std::env::var("CLAWD_WSL_DISTRO").unwrap_or_else(|_| "Debian".into())
+        std::env::var("MARIGOLD_WSL_DISTRO").unwrap_or_else(|_| "Debian".into())
     }
     fn open(t: &Terms, script: &str) -> (u32, Receiver<Event>) {
         let (tx, rx) = channel();

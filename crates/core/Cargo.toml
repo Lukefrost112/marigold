@@ -1,5 +1,5 @@
 [package]
-name = "clawd"
+name = "marigold-core"
 version.workspace = true
 edition.workspace = true
 license = "MIT"
@@ -15,7 +15,7 @@ anyhow.workspace = true
 libc = "0.2"
 
 [lib]
-name = "clawd"
+name = "marigold_core"
 path = "src/lib.rs"
 
 [[bin]]

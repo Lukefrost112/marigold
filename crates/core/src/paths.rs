@@ -2,21 +2,19 @@
 
 use std::path::PathBuf;
 
-/// Folder for the socket: `$XDG_RUNTIME_DIR/clawd` (a tmpfs that is private to the user).
+/// Folder for the socket: `$XDG_RUNTIME_DIR/marigold` (a tmpfs that is private to the user).
 /// On Windows: the same folder inside WSL, read through `\\wsl.localhost`.
 #[cfg(unix)]
 pub fn runtime_dir() -> PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(format!("/tmp/clawd-{}", unsafe { libc::getuid() })));
-    base.join("clawd")
+        .unwrap_or_else(|| PathBuf::from(format!("/tmp/marigold-{}", unsafe { libc::getuid() })));
+    crate::before::runtime(&base)
 }
 #[cfg(not(unix))]
 pub fn runtime_dir() -> PathBuf {
-    match std::env::var("CLAWD_WSL_UID") {
-        Ok(uid) => local(&format!("/run/user/{uid}/clawd")),
-        Err(_) => local(&place().runtime),
-    }
+    let noted = std::env::var("MARIGOLD_WSL_UID").map(|uid| format!("/run/user/{uid}/marigold")).unwrap_or_else(|_| place().runtime);
+    crate::before::folder(&local(crate::before::noted_runtime(&noted)))
 }
 
 // ---------------------------------------------------------------------------
@@ -54,13 +52,13 @@ pub fn place() -> Place {
     }
     if known.1.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
         let written = std::env::current_exe().ok().and_then(|e| std::fs::read_to_string(e.with_file_name("place.json")).ok());
-        known.0 = written.as_deref().and_then(read_place).or_else(|| ask_wsl(std::env::var("CLAWD_WSL_DISTRO").ok().as_deref()));
+        known.0 = written.as_deref().and_then(read_place).or_else(|| ask_wsl(std::env::var("MARIGOLD_WSL_DISTRO").ok().as_deref()));
         known.1 = Some(Instant::now());
         if let Some(p) = &known.0 {
             return p.clone();
         }
     }
-    Place { distro: "Linux".into(), home: format!("/home/{}", std::env::var("USERNAME").unwrap_or_default().to_lowercase()), runtime: "/run/user/1000/clawd".into() }
+    Place { distro: "Linux".into(), home: format!("/home/{}", std::env::var("USERNAME").unwrap_or_default().to_lowercase()), runtime: "/run/user/1000/marigold".into() }
 }
 
 /// Ask the distro (None: the default one) for its name, its home folder and its runtime folder. None: it has no answer.
@@ -71,18 +69,18 @@ pub fn ask_wsl(distro: Option<&str>) -> Option<Place> {
     if let Some(d) = distro {
         c.args(["-d", d]);
     }
-    c.args(["--exec", "sh", "-c", r#"printf '{"distro":"%s","home":"%s","runtime":"%s/clawd"}\n' "$WSL_DISTRO_NAME" "$HOME" "${XDG_RUNTIME_DIR:-/tmp/clawd-$(id -u)}""#]);
+    c.args(["--exec", "sh", "-c", r#"printf '{"distro":"%s","home":"%s","runtime":"%s/marigold"}\n' "$WSL_DISTRO_NAME" "$HOME" "${XDG_RUNTIME_DIR:-/tmp/marigold-$(id -u)}""#]);
     let out = c.creation_flags(0x0800_0000).stdin(std::process::Stdio::null()).output().ok()?;
     read_place(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// The WSL distro Marigold talks to (`CLAWD_WSL_DISTRO` overrides it).
+/// The WSL distro Marigold talks to (`MARIGOLD_WSL_DISTRO` overrides it).
 #[cfg(not(unix))]
 pub fn wsl_distro() -> String {
-    std::env::var("CLAWD_WSL_DISTRO").unwrap_or_else(|_| place().distro)
+    std::env::var("MARIGOLD_WSL_DISTRO").unwrap_or_else(|_| place().distro)
 }
 
-/// The home folder as Linux (and the keeper) sees it, e.g. `/home/ana` (`CLAWD_LINUX_HOME` overrides it).
+/// The home folder as Linux (and the keeper) sees it, e.g. `/home/ana` (`MARIGOLD_LINUX_HOME` overrides it).
 pub fn linux_home() -> String {
     #[cfg(unix)]
     {
@@ -90,7 +88,7 @@ pub fn linux_home() -> String {
     }
     #[cfg(not(unix))]
     {
-        std::env::var("CLAWD_LINUX_HOME").unwrap_or_else(|_| place().home)
+        std::env::var("MARIGOLD_LINUX_HOME").unwrap_or_else(|_| place().home)
     }
 }
 
@@ -134,20 +132,42 @@ pub fn linux_command(program: &str) -> std::process::Command {
     }
 }
 
-/// The keeper's socket. `CLAWD_SOCKET` overrides it (tests use this).
+/// The keeper's socket. `MARIGOLD_SOCKET` overrides it (tests use this).
 pub fn socket_path() -> PathBuf {
-    match std::env::var_os("CLAWD_SOCKET") {
+    match std::env::var_os("MARIGOLD_SOCKET") {
         Some(p) => PathBuf::from(p),
         None => runtime_dir().join("keeper.sock"),
     }
 }
 
-/// Log file used when the keeper is started automatically by `clawd`.
+/// Log file used when the keeper is started automatically by `marigold`.
 pub fn log_path() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".local/state"));
-    base.join("clawd").join("keeper.log")
+    crate::before::folder(&state_base()).join("keeper.log")
+}
+
+fn config_base() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"))
+}
+
+fn state_base() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/state"))
+}
+
+/// `~/.config/marigold`: how the sessions are arranged, `pace`, `feed`.
+pub fn config_dir() -> PathBuf {
+    crate::before::folder(&config_base())
+}
+
+/// Where Marigold has a folder of its own that stays.
+pub fn bases() -> [PathBuf; 2] {
+    [config_base(), state_base()]
+}
+
+/// Where a keeper listens that isn't told otherwise, whatever runs from before.
+#[cfg(unix)]
+pub fn own_socket() -> PathBuf {
+    let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("/tmp/marigold-{}", unsafe { libc::getuid() })));
+    base.join("marigold/keeper.sock")
 }
 
 /// Find a program the way a login shell would, also looking in `~/.local/bin` and
@@ -222,7 +242,7 @@ fn is_executable(p: &std::path::Path) -> bool {
     std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
 
-/// A sibling binary of the running executable (e.g. `marigold-keeper` next to `clawd`),
+/// A sibling binary of the running executable (e.g. `marigold-keeper` next to `marigold`),
 /// falling back to PATH.
 pub fn sibling_binary(name: &str) -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
@@ -251,7 +271,7 @@ mod tests {
 
     #[test]
     fn only_a_place_is_a_place() {
-        let p = read_place("{\"distro\":\"Debian\",\"home\":\"/home/ana\",\"runtime\":\"/run/user/1000/clawd\",\"more\":1}\n").unwrap();
+        let p = read_place("{\"distro\":\"Debian\",\"home\":\"/home/ana\",\"runtime\":\"/run/user/1000/marigold\",\"more\":1}\n").unwrap();
         assert_eq!((p.distro.as_str(), p.home.as_str()), ("Debian", "/home/ana"));
         for bad in ["", "There is no distribution with the supplied name.", "{\"distro\":\"\",\"home\":\"/home/ana\",\"runtime\":\"/x\"}", "{\"distro\":\"D\",\"home\":\"\",\"runtime\":\"/x\"}"] {
             assert_eq!(read_place(bad), None, "{bad}");

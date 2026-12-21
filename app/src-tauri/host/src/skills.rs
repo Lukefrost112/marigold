@@ -85,7 +85,7 @@ fn skills_in(dir: &Path) -> Vec<(String, String)> {
 }
 
 fn claude_dir() -> PathBuf {
-    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| clawd::paths::home().join(".claude"))
+    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| marigold_core::paths::home().join(".claude"))
 }
 
 /// The settings file the switches write: `MARIGOLD_CLAUDE_SETTINGS` (tests and trials), else `~/.claude/settings.json`.
@@ -119,7 +119,7 @@ fn plugins(dir: &Path) -> Vec<(String, PathBuf)> {
         .as_object()
         .into_iter()
         .flatten()
-        .filter_map(|(id, installs)| Some((id.clone(), clawd::paths::local(installs.get(0)?["installPath"].as_str()?))))
+        .filter_map(|(id, installs)| Some((id.clone(), marigold_core::paths::local(installs.get(0)?["installPath"].as_str()?))))
         .collect();
     out.sort();
     out

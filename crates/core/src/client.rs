@@ -35,9 +35,12 @@ pub fn connect_existing() -> Result<Stream> {
 /// Connect to the keeper, starting it in the background if it is not running.
 #[cfg(unix)]
 pub fn connect() -> Result<UnixStream> {
-    let socket = paths::socket_path();
+    let mut socket = paths::socket_path();
     if let Ok(s) = UnixStream::connect(&socket) {
         return Ok(s);
+    }
+    if crate::before::forget_dead_socket(&socket) {
+        socket = paths::socket_path();
     }
     start_keeper(&socket)?;
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -80,7 +83,7 @@ pub fn start_keeper(socket: &Path) -> Result<()> {
         .stdin(std::process::Stdio::null())
         .stdout(logf.try_clone()?)
         .stderr(logf)
-        .env_remove("CLAWD_SOCKET");
+        .env_remove("MARIGOLD_SOCKET");
     unsafe {
         cmd.pre_exec(|| {
             libc::setsid();
@@ -248,15 +251,15 @@ pub mod wsl {
 
     /// Where the helper is inside Linux.
     pub fn helper() -> String {
-        std::env::var("CLAWD_WSL_CLAWD").unwrap_or_else(|_| format!("{}/.local/bin/marigold", crate::paths::linux_home()))
+        std::env::var("MARIGOLD_WSL_PROGRAM").unwrap_or_else(|_| format!("{}/.local/bin/marigold", crate::paths::linux_home()))
     }
 
-    /// `wsl.exe -d <distro> -- <clawd> <what>`. `CLAWD_WSL_CLAWD` overrides the
-    /// Linux path of `clawd` (default `~/.local/bin/clawd`).
+    /// `wsl.exe -d <distro> -- <marigold> <what>`. `MARIGOLD_WSL_PROGRAM` overrides the
+    /// Linux path of `marigold` (default `~/.local/bin/marigold`).
     fn relay(what: &str) -> Result<Child> {
-        let clawd = helper();
+        let marigold = helper();
         Command::new("wsl.exe")
-            .args(["-d", &crate::paths::wsl_distro(), "--", &clawd, what])
+            .args(["-d", &crate::paths::wsl_distro(), "--", &marigold, what])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

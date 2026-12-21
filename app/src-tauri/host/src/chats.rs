@@ -1,7 +1,7 @@
 //! The chats that were read already, kept: going back to a session shows it at once, and only what was written since
 //! has to be read. Reading a long one through `\\wsl.localhost` takes a second or more.
 
-use clawd::chat::Tail;
+use marigold_core::chat::Tail;
 use std::path::Path;
 
 /// So many are kept; the one that was looked at longest ago makes room.

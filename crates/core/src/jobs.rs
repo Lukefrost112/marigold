@@ -135,7 +135,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_process_that_is_gone_has_ended() {
-        let out = std::env::temp_dir().join(format!("clawd-job-{}", std::process::id()));
+        let out = std::env::temp_dir().join(format!("marigold-job-{}", std::process::id()));
         let mut child = std::process::Command::new("sleep").arg("30").stdout(std::fs::File::create(&out).unwrap()).spawn().unwrap();
         let mut jobs = vec![Job { id: "b1".into(), output: Some(out.to_string_lossy().into()), ..Default::default() }, Job { id: "b2".into(), output: Some("/nowhere".into()), ..Default::default() }];
         let me = [std::process::id()];

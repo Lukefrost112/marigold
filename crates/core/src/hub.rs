@@ -22,7 +22,7 @@
 //! - **Rate limit per direction**: [`MAX_PER_WINDOW`] messages from A to B in
 //!   [`WINDOW_MS`]; two agents answering each other forever stop there.
 //! - **Logged**: every send, queue, delivery, refusal and drop goes to
-//!   `~/.local/state/clawd/hub.log`.
+//!   `~/.local/state/marigold/hub.log`.
 
 use std::collections::{HashMap, VecDeque};
 

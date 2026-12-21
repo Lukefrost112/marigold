@@ -72,15 +72,21 @@ fn read(path: &Path) -> Result<Map<String, Value>> {
     }
 }
 
-/// One of ours, also by the program's first name (`clawd hook`).
+/// One of ours, also by the program's first name.
 fn ours(hook: &Value) -> bool {
+    let name = program_of(hook);
+    name == "marigold" || crate::before::is_us(name)
+}
+
+/// The program of a hook that says `<program> hook`, without its folder; else nothing.
+fn program_of(hook: &Value) -> &str {
     let command = hook.get("command").and_then(Value::as_str).unwrap_or("");
     let (program, rest) = match command.trim_start().strip_prefix('"').and_then(|c| c.split_once('"')) {
         Some(quoted) => quoted,
         None => command.trim_start().split_once(' ').unwrap_or((command, "")),
     };
     let name = program.rsplit('/').next().unwrap_or("");
-    matches!(name, "marigold" | "clawd") && rest.split_whitespace().next() == Some("hook")
+    if rest.split_whitespace().next() == Some("hook") { name } else { "" }
 }
 
 fn has(settings: &Map<String, Value>, event: &str) -> bool {
@@ -93,9 +99,16 @@ pub fn reports(settings: &Map<String, Value>) -> bool {
     ["UserPromptSubmit", "Notification", "Stop"].iter().all(|e| has(settings, e))
 }
 
-/// Add what is missing. `Err`: the file holds something else where the hooks belong.
+/// Add what is missing, and call ours by the name of today. `Err`: the file holds something else where the hooks belong.
 pub fn add(settings: &mut Map<String, Value>, command: &str) -> Result<usize> {
     let mut added = 0;
+    let groups = settings.get_mut("hooks").and_then(Value::as_object_mut).into_iter().flat_map(|h| h.values_mut()).filter_map(Value::as_array_mut).flatten();
+    for hook in groups.filter_map(|g| g.get_mut("hooks")?.as_array_mut()).flatten() {
+        if crate::before::is_us(program_of(hook)) {
+            hook["command"] = json!(command);
+            added += 1;
+        }
+    }
     for event in EVENTS {
         if has(settings, event) {
             continue;
@@ -299,18 +312,21 @@ mod tests {
 
     #[test]
     fn only_ours_are_ours() {
-        for (c, yes) in [("marigold hook", true), ("clawd hook", true), ("/home/ana/.local/bin/marigold hook", true), ("\"/home/a b/marigold\" hook", true), ("marigold ls", false), ("other hook", false), ("echo marigold hook", false), ("", false)] {
+        for (c, yes) in [("marigold hook", true), (crate::before::HOOK, true), ("/home/ana/.local/bin/marigold hook", true), ("\"/home/a b/marigold\" hook", true), ("marigold ls", false), ("other hook", false), ("echo marigold hook", false), ("", false)] {
             assert_eq!(ours(&json!({ "command": c })), yes, "{c}");
         }
         // One group with ours and another's: only ours goes.
-        let mut s = map(json!({ "hooks": { "Stop": [{ "hooks": [{ "command": "clawd hook" }, { "command": "ding" }] }] } }));
+        let mut s = map(json!({ "hooks": { "Stop": [{ "hooks": [{ "command": crate::before::HOOK }, { "command": "ding" }] }] } }));
+        let mut named = s.clone();
+        assert_eq!(add(&mut named, "marigold hook").unwrap(), EVENTS.len(), "one renamed, the others new");
+        assert_eq!(named["hooks"]["Stop"], json!([{ "hooks": [{ "command": "marigold hook" }, { "command": "ding" }] }]));
         assert_eq!(remove(&mut s), 1);
         assert_eq!(s["hooks"]["Stop"][0]["hooks"], json!([{ "command": "ding" }]));
     }
 
     #[test]
     fn a_file_we_do_not_understand_is_left_alone() {
-        let dir = std::env::temp_dir().join(format!("clawd-setup-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("marigold-setup-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("settings.json");
         for text in ["{ // a comment\n}", "[1]"] {

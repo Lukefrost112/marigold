@@ -3,12 +3,12 @@
 //! into it through the keeper, without ever resizing it.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use clawd::agent::Agent;
-use clawd::chat::{self, Question, Tail, Update};
-use clawd::live::{self, HookRecord};
-use clawd::prefs::{Change, Project, SessionPrefs, TagColor};
-use clawd::proto::{Request, SessionInfo, Status};
-use clawd::{client, transcript};
+use marigold_core::agent::Agent;
+use marigold_core::chat::{self, Question, Tail, Update};
+use marigold_core::live::{self, HookRecord};
+use marigold_core::prefs::{Change, Project, SessionPrefs, TagColor};
+use marigold_core::proto::{Request, SessionInfo, Status};
+use marigold_core::{client, transcript};
 use marigold_host::chats::{Chats, Stamp};
 use marigold_host::desk::{self, Folders, Limits, Past, Synapse};
 use marigold_host::files::{self, Served, Shown};
@@ -539,7 +539,7 @@ fn window(w: WebviewWindow, what: &str) {
     };
 }
 
-/// What a new session can start from: Marigold's pinned and recent folders.
+/// What a new session can start from: the folders of your last conversations.
 #[tauri::command(async)]
 fn folders() -> Folders {
     desk::folders()
@@ -549,14 +549,14 @@ fn folders() -> Folders {
 #[tauri::command(async)]
 fn past() -> Vec<Past> {
     let sessions = client::request(&Request::List).map(|r| r.sessions).unwrap_or_default();
-    desk::past(&desk::conversations(), &sessions, clawd::usage::now_secs() as u64)
+    desk::past(&desk::conversations(), &sessions, marigold_core::usage::now_secs() as u64)
 }
 
 /// A folder as it was typed (`~/x`), in full; an error when there is none like it.
 #[tauri::command(async)]
 fn expand_folder(folder: String) -> Result<String, String> {
     let full = desk::expand(&folder);
-    if clawd::paths::local(&full).is_dir() { Ok(full) } else { Err(format!("Folder not found: {folder}. Choose another folder.")) }
+    if marigold_core::paths::local(&full).is_dir() { Ok(full) } else { Err(format!("Folder not found: {folder}. Choose another folder.")) }
 }
 
 /// The folders in one, for "Browse…"; and a new one.
@@ -621,7 +621,7 @@ fn job_output(db: State<'_, Db>, session: String, id: String) -> Option<work::Pr
 
 /// The terminal may be showing one of its subagents: what is meant for the session goes to the session.
 fn to_session(name: &str) -> Result<(), String> {
-    clawd::helpers::to_session(&mut clawd::helpers::Live(name)).map_err(|e| format!("{e:#}"))
+    marigold_core::helpers::to_session(&mut marigold_core::helpers::Live(name)).map_err(|e| format!("{e:#}"))
 }
 
 fn known(db: &Db, session: &str) -> Result<SessionInfo, String> {
@@ -710,8 +710,8 @@ fn set_hooks(on: bool) -> Result<String, String> {
     desk::set_hooks(on).map_err(|e| format!("{e:#}"))
 }
 
-/// Synapse's poller; `None` when it is off (`CLAWD_SYNAPSE=0`, and in test runs).
-struct Feed(Option<clawd::synapse_feed::FeedPoller>);
+/// Synapse's poller; `None` when it is off (`MARIGOLD_SYNAPSE=0`, and in test runs).
+struct Feed(Option<marigold_core::synapse_feed::FeedPoller>);
 
 /// Talking: the microphone while it records, Whisper, and the bar's key.
 #[derive(Default)]
@@ -996,7 +996,7 @@ fn smoke_desk(args: &[String]) -> Option<()> {
         let png = b"\x89PNG\r\n\x1a\nmarigold-smoke".to_vec();
         match desk::save_picture(&png) {
             Ok(linux) => {
-                let local = clawd::paths::local(&linux);
+                let local = marigold_core::paths::local(&linux);
                 let back = std::fs::read(&local).map(|b| b == png).unwrap_or(false);
                 let _ = std::fs::remove_file(&local);
                 format!("{linux}: read back {back}, deleted {}", !local.exists())
@@ -1012,7 +1012,7 @@ fn smoke_desk(args: &[String]) -> Option<()> {
     report += &time("your order (read only)", &mut || desk::prefs().order.join(", "));
     report += &time("restart (read only)", &mut || match desk::restart_plans() { Ok(l) => format!("{} sessions\n  {}", l.len(), l.join("\n  ")), Err(e) => format!("{e:#}") });
     report += &time("subagent (read only)", &mut || {
-        let Ok(r) = clawd::client::request(&clawd::proto::Request::List) else { return "no keeper".into() };
+        let Ok(r) = marigold_core::client::request(&marigold_core::proto::Request::List) else { return "no keeper".into() };
         let mut sessions = r.sessions;
         live::apply_from_disk(&mut sessions);
         let found = sessions.iter().find_map(|s| s.all_agents().filter_map(|a| a.id.clone()).last().map(|id| (s, id)));
@@ -1029,7 +1029,7 @@ fn smoke_desk(args: &[String]) -> Option<()> {
         Ok(r) => r.sessions.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", "),
         Err(e) => format!("{e:#}"),
     });
-    let synapse = clawd::synapse_feed::FeedPoller::start(|| {});
+    let synapse = marigold_core::synapse_feed::FeedPoller::start(|| {});
     report += &time("synapse", &mut || {
         let Some(p) = &synapse else { return "off".into() };
         for _ in 0..150 {
@@ -1102,7 +1102,7 @@ fn main() {
             }
             // Synapse, read-only: Marigold's poller and this one share one answer file.
             let to = app.handle().clone();
-            let poller = if test_run() { None } else { clawd::synapse_feed::FeedPoller::start(move || drop(to.emit("synapse", ()))) };
+            let poller = if test_run() { None } else { marigold_core::synapse_feed::FeedPoller::start(move || drop(to.emit("synapse", ()))) };
             app.manage(Feed(poller));
             // Past conversations take seconds to read from Windows: read them now, so Resume opens at once.
             if !test_run() {

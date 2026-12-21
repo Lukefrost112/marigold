@@ -1,9 +1,9 @@
 //! What runs under a session: its subagents, its workflows with their phases, and the commands it left in the background.
 //! The page draws it ("Running", above the message box); a message to a subagent and Stop go through Claude's own screen
-//! ([`clawd::helpers`]).
+//! ([`marigold_core::helpers`]).
 use anyhow::{Context, Result, bail};
-use clawd::helpers::{self, Live};
-use clawd::proto::{self, SubAgent};
+use marigold_core::helpers::{self, Live};
+use marigold_core::proto::{self, SubAgent};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom};
 
@@ -157,7 +157,7 @@ pub struct Printed {
 /// None: Claude Code didn't say where it goes, or the file is gone.
 pub fn printed(s: &proto::SessionInfo, id: &str) -> Option<Printed> {
     let out = s.jobs.iter().find(|j| j.id == id)?.output.as_ref()?;
-    tail(&clawd::paths::local(out)).ok()
+    tail(&marigold_core::paths::local(out)).ok()
 }
 
 fn tail(path: &std::path::Path) -> std::io::Result<Printed> {
@@ -166,7 +166,7 @@ fn tail(path: &std::path::Path) -> std::io::Result<Printed> {
     f.seek(SeekFrom::Start(from))?;
     let mut raw = Vec::new();
     f.take(SHOWN).read_to_end(&mut raw)?;
-    let mut text = clawd::chat::plain_text(&String::from_utf8_lossy(&raw));
+    let mut text = marigold_core::chat::plain_text(&String::from_utf8_lossy(&raw));
     if from > 0
         && let Some(i) = text.find('\n')
     {

@@ -16,21 +16,21 @@ fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
 
 #[test]
 fn stop_removes_only_the_keepers_own_socket() {
-    let dir = std::env::temp_dir().join(format!("clawd-shutdown-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("marigold-shutdown-{}", std::process::id()));
     let own = dir.join("own.sock");
-    // What paths::socket_path() gives a keeper without CLAWD_SOCKET: here a stand-in
+    // What paths::socket_path() gives a keeper without MARIGOLD_SOCKET: here a stand-in
     // file for the real keeper's socket.
-    let default = dir.join("run/clawd/keeper.sock");
+    let default = dir.join("run/marigold/keeper.sock");
     std::fs::create_dir_all(default.parent().unwrap()).unwrap();
     std::fs::write(&default, b"the real keeper's socket").unwrap();
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_marigold-keeper"))
         .arg("--socket")
         .arg(&own)
-        .env_remove("CLAWD_SOCKET") // the way `clawd` starts it
+        .env_remove("MARIGOLD_SOCKET") // the way `marigold` starts it
         .env("XDG_RUNTIME_DIR", dir.join("run"))
         .env("XDG_STATE_HOME", dir.join("state"))
-        .env("CLAWD_STATUS_DIR", dir.join("status"))
+        .env("MARIGOLD_STATUS_DIR", dir.join("status"))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -38,8 +38,8 @@ fn stop_removes_only_the_keepers_own_socket() {
     wait_for("the keeper's socket", || Path::new(&own).exists());
 
     // SAFETY: this test binary has one test; nothing else reads the variable.
-    unsafe { std::env::set_var("CLAWD_SOCKET", &own) };
-    clawd::client::request(&clawd::proto::Request::Shutdown).unwrap();
+    unsafe { std::env::set_var("MARIGOLD_SOCKET", &own) };
+    marigold_core::client::request(&marigold_core::proto::Request::Shutdown).unwrap();
     wait_for("the keeper to exit", || child.try_wait().unwrap().is_some());
 
     assert!(!own.exists(), "the keeper's own socket is removed");

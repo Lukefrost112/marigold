@@ -106,7 +106,7 @@ A control that can't work is not drawn: no microphone without Whisper, no choice
 
 ## Starting sessions, the limits and the feed (21 Dec)
 
-The rules come from `crates/clawd` (`usage`, `synapse_feed`).
+The rules come from `crates/core` (`usage`, `synapse_feed`).
 
 - **New session**: the + beside Sessions, Ctrl+Shift+N, or Ctrl+K. One dialog with two tabs, New and Resume (Ctrl+Shift+R).
   New: agent (Claude or Gemini), folder (pinned ones first, then recent ones, as chips), a name that follows the
@@ -114,9 +114,9 @@ The rules come from `crates/clawd` (`usage`, `synapse_feed`).
   says why under the form and keeps everything typed. Resume: search every word; a conversation already running is switched
   to, never started twice.
 - **Limits** at the bottom of the sidebar: Claude's week as a thin bar and how much is left. With a daily share set (a number in
-  `~/.config/clawd/pace`), a tick marks today's line and words say under or over it, not colour alone. Gemini's 5-hour and weekly numbers when Google
+  `~/.config/marigold/pace`), a tick marks today's line and words say under or over it, not colour alone. Gemini's 5-hour and weekly numbers when Google
   reported them and their window hasn't ended.
-- **The feed** ("Synapse", for helpers that answer elsewhere; only there with a command in `~/.config/clawd/feed`) above them, folded by default (it remembers): one line with the bots as dots (filled online, ring offline) and
+- **The feed** ("Synapse", for helpers that answer elsewhere; only there with a command in `~/.config/marigold/feed`) above them, folded by default (it remembers): one line with the bots as dots (filled online, ring offline) and
   "N waiting" in a neutral badge. The marigold stays for sessions waiting on *you*. Open, it lists 4 messages, one line each
   (state as a shape: ring open, clock no answer for 3 min, check answered, dash skipped), a click opens the answer.
   Read-only. While open it polls every 5 s, else 30 s.
@@ -161,13 +161,13 @@ stand above finished ones, so each went away at the moment it was worth a look. 
 back), or it has ended (below).
 
 Inside each group (waiting on you, the others, exited) sessions follow the order you dragged them into
-(`~/.config/clawd/desk-sessions.json`, `order`). Sessions it doesn't list come after, in the keeper's order. `--desk-smoke` prints it.
+(`~/.config/marigold/desk-sessions.json`, `order`). Sessions it doesn't list come after, in the keeper's order. `--desk-smoke` prints it.
 
 ## Ask the other agent (21 Dec)
 
 The session menu of a running Claude session offers "Ask Gemini about this…" (and the other way round). The dialog picks the
 newest running session of the other agent, or offers a new one in the same folder; the text starts with an empty line for the
-question, then the session's last finished reply, quoted and marked as another agent's output (the rules are in `clawd::ask`).
+question, then the session's last finished reply, quoted and marked as another agent's output (the rules are in `marigold_core::ask`).
 Ctrl+Enter sends it through the hub, marked as from this window. The dialog then says what happened
 ("Sent to …", or queued while the other agent is busy) and offers to open that session. A failed send keeps the text.
 The end-to-end test runs on a throwaway keeper with stand-in `claude`/`agy` scripts that echo, so no real agent answers.
@@ -223,7 +223,7 @@ New screen or action: add its task to `walk.plan.mjs` first. `page.check.mjs`, p
 
 Click one: it opens in a drawer over the chat (below the title bar), live while it runs. A subagent can be written to while it works: the
 message goes through its session, and the drawer says so. A command shows the end of its output. Each says what Stop does to it before it does.
-The drawer takes the focus itself. The host follows one at a time (`clawd::jobs`, `clawd::helpers`, `host/src/work.rs`).
+The drawer takes the focus itself. The host follows one at a time (`marigold_core::jobs`, `marigold_core::helpers`, `host/src/work.rs`).
 
 ## Talking into the message box (21 Dec)
 

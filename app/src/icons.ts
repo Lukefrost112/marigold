@@ -6,7 +6,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 
-/** What a session can go by. The names are `ICONS` in crates/clawd/src/prefs.rs: the session picks one with `marigold icon`. */
+/** What a session can go by. The names are `ICONS` in crates/core/src/prefs.rs: the session picks one with `marigold icon`. */
 export const ICONS: Record<string, IconSvgElement> = {
   book: BookOpen01Icon, brain: Brain02Icon, brush: PaintBrush01Icon, bug: Bug01Icon, calculator: Calculator01Icon, calendar: Calendar03Icon, camera: Camera01Icon,
   chart: ChartLineData01Icon, chat: BubbleChatIcon, clock: Clock01Icon, cloud: CloudIcon, code: SourceCodeIcon, compass: Compass01Icon, database: DatabaseIcon,

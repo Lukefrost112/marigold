@@ -372,7 +372,7 @@ fn detail(input: &Value) -> String {
     }
 }
 
-/// One line about a tool call's input: Clawd's usual description (command,
+/// One line about a tool call's input: the usual description (command,
 /// file name, pattern, host), else the first telling string field.
 pub fn summarize(tool: &str, input: &Value) -> String {
     let d = crate::live::describe_tool(tool, input);
@@ -536,7 +536,7 @@ mod tests {
     }
     #[test]
     fn the_file_is_found_by_hint_slug_or_search() {
-        let root = std::env::temp_dir().join(format!("clawd-tr-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("marigold-tr-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("-other-place/sid1/subagents");
         std::fs::create_dir_all(&dir).unwrap();
@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn a_workflow_agents_file_is_found_under_subagents_workflows() {
-        let root = std::env::temp_dir().join(format!("clawd-tr-wf-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("marigold-tr-wf-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let run = root.join("-home-u-x/sid1/subagents/workflows/wf_test-1");
         std::fs::create_dir_all(&run).unwrap();

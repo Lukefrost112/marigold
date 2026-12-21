@@ -1,8 +1,8 @@
-//! Clawd: keep Claude Code sessions alive in the background.
+//! Keep Claude Code sessions alive in the background.
 //!
 //! - [`keeper`]: the daemon that owns every session in a PTY.
 //! - [`history`]: past Claude conversations (for resume).
-//! - [`client`]: talk to the keeper (used by the `clawd` CLI and Clawd Desk).
+//! - [`client`]: talk to the keeper (used by the command line and the window).
 //! - [`proto`]: the wire protocol.
 //! - [`live`]: live status from Claude Code hooks (`marigold hook`).
 //! - [`status`]: guess idle / working / waiting from the screen text.
@@ -10,6 +10,7 @@
 
 pub mod agent;
 pub mod ask;
+pub mod before;
 #[cfg(unix)]
 pub mod bridge;
 pub mod chat;

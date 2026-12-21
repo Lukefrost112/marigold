@@ -6,7 +6,7 @@ description = "Marigold without its window: terminals, files, limits, what runs"
 
 [dependencies]
 anyhow = "1"
-clawd = { path = "../../../crates/clawd" }
+marigold-core = { path = "../../../crates/core" }
 portable-pty = "0.9"
 serde = { version = "1", features = ["derive"] }
 # preserve_order: writing ~/.claude/settings.json keeps its keys where they were.

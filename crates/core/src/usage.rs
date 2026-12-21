@@ -65,7 +65,7 @@ impl Usage {
         }
     }
 
-    /// A daily pace (off unless `~/.config/clawd/pace` is there): day N of the weekly window allows N x 10%
+    /// A daily pace (off unless `~/.config/marigold/pace` is there): day N of the weekly window allows N x 10%
     /// (day 1 = 10%, day 7 = 70%). `(day, line)`, or `None` when the reset time
     /// is unknown or `now` is outside the window (stale file).
     pub fn daily_line(&self, now: i64) -> Option<(i64, i64)> {
@@ -109,7 +109,7 @@ impl Usage {
 }
 
 pub fn path() -> PathBuf {
-    if let Some(p) = std::env::var_os("CLAWD_USAGE_FILE") {
+    if let Some(p) = std::env::var_os("MARIGOLD_USAGE_FILE") {
         return PathBuf::from(p);
     }
     crate::paths::home().join(".local/state/claude-usage.json")

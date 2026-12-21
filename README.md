@@ -50,7 +50,7 @@ The window isn't signed, so Windows may call the publisher unknown, and a PC wit
 
 | Folder | What |
 |---|---|
-| [`crates/clawd`](crates/clawd) | The Linux half, in Rust. `marigold-keeper` holds the sessions, each in a terminal of its own, and answers on a socket in your user's folder. `marigold` is the command, the hooks and the MCP server |
+| [`crates/core`](crates/core) | The Linux half, in Rust. `marigold-keeper` holds the sessions, each in a terminal of its own, and answers on a socket in your user's folder. `marigold` is the command, the hooks and the MCP server |
 | [`app`](app) | The window: React, in a Tauri frame ([`src-tauri`](app/src-tauri)). It talks to the keeper through `wsl.exe` |
 | [`site`](site) | The website |
 

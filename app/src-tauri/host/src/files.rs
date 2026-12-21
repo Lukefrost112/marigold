@@ -116,7 +116,7 @@ pub fn absolute(path: &str, cwd: &str) -> String {
         p = format!("/mnt/{}/{}", (b[0] as char).to_ascii_lowercase(), p[3..].replace('\\', "/"));
     }
     if p == "~" || p.starts_with("~/") {
-        p = format!("{}{}", clawd::paths::linux_home(), &p[1..]);
+        p = format!("{}{}", marigold_core::paths::linux_home(), &p[1..]);
     } else if !p.starts_with('/') {
         p = format!("{}/{p}", cwd.trim_end_matches('/'));
     }
@@ -139,7 +139,7 @@ pub fn local(linux: &str) -> PathBuf {
     {
         return PathBuf::from(format!("{}:\\{}", drive.to_ascii_uppercase(), rest.get(2..).unwrap_or("").replace('/', "\\")));
     }
-    clawd::paths::local(linux)
+    marigold_core::paths::local(linux)
 }
 
 /// Where a path through links leads. Windows does not follow links inside WSL,
@@ -147,7 +147,7 @@ pub fn local(linux: &str) -> PathBuf {
 fn follow(linux: &str) -> Option<String> {
     #[cfg(windows)]
     {
-        let out = clawd::paths::linux_command("realpath").args(["-ez", "--", linux]).output().ok()?;
+        let out = marigold_core::paths::linux_command("realpath").args(["-ez", "--", linux]).output().ok()?;
         let p = String::from_utf8(out.stdout).ok()?;
         return Some(p.trim_end_matches('\0').to_string()).filter(|p| !p.is_empty());
     }
@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn paths_as_conversations_write_them() {
-        let home = clawd::paths::linux_home();
+        let home = marigold_core::paths::linux_home();
         let a = |p: &str| absolute(p, "/w/proj/");
         assert_eq!(a("/a/b.rs"), "/a/b.rs");
         assert_eq!(a("src/x.rs:12"), "/w/proj/src/x.rs");
@@ -442,7 +442,7 @@ mod tests {
         let (d, linux) = dir();
         std::fs::write(d.0.join("real.md"), "here").unwrap();
         // Made by Linux, also when Windows runs this.
-        let run = |p: &str, args: &[&str]| assert!(clawd::paths::linux_command(p).args(args).status().unwrap().success());
+        let run = |p: &str, args: &[&str]| assert!(marigold_core::paths::linux_command(p).args(args).status().unwrap().success());
         run("ln", &["-s", "real.md", &format!("{linux}/link.md")]);
         run("ln", &["-s", &linux, &format!("{linux}/folder")]);
         run("ln", &["-s", "round", &format!("{linux}/round")]);

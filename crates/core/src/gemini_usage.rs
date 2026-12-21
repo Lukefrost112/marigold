@@ -41,9 +41,9 @@ pub struct GeminiUsage {
     pub weekly: Option<Window>,
 }
 
-/// The JSON file. `CLAWD_GEMINI_USAGE_FILE` overrides it (tests).
+/// The JSON file. `MARIGOLD_GEMINI_USAGE_FILE` overrides it (tests).
 pub fn path() -> PathBuf {
-    if let Some(p) = std::env::var_os("CLAWD_GEMINI_USAGE_FILE") {
+    if let Some(p) = std::env::var_os("MARIGOLD_GEMINI_USAGE_FILE") {
         return PathBuf::from(p);
     }
     crate::paths::home().join(".local/state/gemini-usage.json")
@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_arg_points_agy_at_clawd() {
+    fn the_settings_arg_points_agy_at_marigold() {
         let v: Value = serde_json::from_str(&settings_arg()).unwrap();
         assert_eq!(v["statusLine"]["command"], STATUSLINE_COMMAND);
     }

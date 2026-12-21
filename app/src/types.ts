@@ -1,4 +1,4 @@
-/** What the Rust side sends (src-tauri/src/main.rs, host/src/files.rs, clawd::chat, clawd::transcript). */
+/** What the Rust side sends (src-tauri/src/main.rs, host/src/files.rs, marigold_core::chat, marigold_core::transcript). */
 export type Agent = "claude" | "gemini" | "other";
 export type Status = "idle" | "working" | "waiting" | "exited";
 
@@ -14,7 +14,7 @@ export interface Row {
   agents: number;
   /** What runs under it, or did a moment ago. */
   work: Work;
-  /** How it is arranged (crates/clawd/src/prefs.rs); a page without the program behind it may leave these out. */
+  /** How it is arranged (crates/core/src/prefs.rs); a page without the program behind it may leave these out. */
   color?: Tag | null;
   icon?: string | null;
   pinned?: boolean;
@@ -115,7 +115,7 @@ export interface Setup { state: "ready" | "no-wsl" | "no-linux" | "no-helper" | 
 export interface Limits { claude: Claude | null; gemini: { five_hour: LimitWindow | null; week: LimitWindow | null } | null }
 /** The folders in one folder; `more` aren't shown. */
 export interface Listing { path: string; folders: string[]; more: number }
-export interface Folders { pinned: string[]; recent: string[] }
+export interface Folders { recent: string[] }
 export interface Past { id: string; title: string; project: string; cwd: string; ago: string; prompts: number | null; open_as: string | null }
 export interface Bot { name: string; label: string; online: boolean; turns: number | null; context: string | null; error: string | null; quiet_s: number }
 export interface Step { ago_s: number; kind: string; detail: string }

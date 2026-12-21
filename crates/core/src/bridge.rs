@@ -115,7 +115,7 @@ mod tests {
     fn fake_keeper(reply: fn(&str) -> String) -> (std::path::PathBuf, TempDir) {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!("clawd-bridge-test-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!("marigold-bridge-test-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("k.sock");
         let dir = TempDir(dir);

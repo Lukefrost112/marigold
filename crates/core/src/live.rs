@@ -2,17 +2,17 @@
 //!
 //! Claude Code runs `marigold hook` on its hook events (see `setup.rs`, "Live status
 //! (hooks)"). The hook reads the event JSON from stdin and, only inside a keeper
-//! session (`CLAWD_SESSION` set), writes one small JSON file per session:
-//! `$XDG_RUNTIME_DIR/clawd/status/<session>.json` ([`HookRecord`]).
+//! session (`MARIGOLD_SESSION` set), writes one small JSON file per session:
+//! `$XDG_RUNTIME_DIR/marigold/status/<session>.json` ([`HookRecord`]).
 //!
-//! The clients (Clawd Desk's feed, `marigold ls`) read those files and combine them
+//! The clients (the window's feed, `marigold ls`) read those files and combine them
 //! with the keeper's screen-text guess ([`crate::status`]) in [`derive`]. The
 //! keeper itself is unchanged, so this works with a keeper that is already
 //! running.
 //!
 //! Why the session name and not the folder: two sessions can share a folder (and
 //! Claude's `cwd` changes when it `cd`s), so a folder cannot say which session an
-//! event belongs to. `CLAWD_SESSION` is set by the keeper per session and is
+//! event belongs to. `MARIGOLD_SESSION` is set by the keeper per session and is
 //! inherited by Claude and its hook processes. The file also records the hook's
 //! ancestor pids; a record is only trusted for a session whose program pid is in
 //! that list, so a reused name (or a renamed session) never shows someone else's
@@ -276,9 +276,9 @@ pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// `$CLAWD_STATUS_DIR`, else `$XDG_RUNTIME_DIR/clawd/status`.
+/// `$MARIGOLD_STATUS_DIR`, else `$XDG_RUNTIME_DIR/marigold/status`.
 pub fn status_dir() -> PathBuf {
-    match std::env::var_os("CLAWD_STATUS_DIR") {
+    match std::env::var_os("MARIGOLD_STATUS_DIR") {
         Some(p) => PathBuf::from(p),
         None => crate::paths::runtime_dir().join("status"),
     }
@@ -301,7 +301,7 @@ pub fn run_hook(agy: bool) {
         // Printed first, whatever happens below: an empty answer = "no opinion".
         println!("{{}}");
     }
-    let Some(name) = std::env::var_os("CLAWD_SESSION") else { return };
+    let Some(name) = crate::before::session() else { return };
     let Some(name) = name.to_str().filter(|n| crate::proto::valid_name(n)).map(str::to_owned) else { return };
     let mut input = Vec::new();
     // Write's tool_input carries the whole file; cap what we read.
@@ -889,7 +889,7 @@ pub fn read_all(dir: &Path) -> HashMap<String, HookRecord> {
 }
 
 /// Replace each session's status with the derived one. Looks the record up by
-/// name, then (a renamed session keeps its old `CLAWD_SESSION`) by pid.
+/// name, then (a renamed session keeps its old `MARIGOLD_SESSION`) by pid.
 pub fn apply(sessions: &mut [SessionInfo], records: &HashMap<String, HookRecord>, now: u64) {
     for s in sessions.iter_mut() {
         let rec = record_for(records, s);
@@ -948,7 +948,7 @@ pub fn apply_from_disk(sessions: &mut [SessionInfo]) -> HashMap<String, HookReco
 }
 
 /// The hook record that belongs to this session: by name, else (a renamed
-/// session keeps its old `CLAWD_SESSION`) by its program's pid.
+/// session keeps its old `MARIGOLD_SESSION`) by its program's pid.
 pub fn record_for<'a>(records: &'a HashMap<String, HookRecord>, s: &SessionInfo) -> Option<&'a HookRecord> {
     records.get(&s.name).filter(|r| belongs_to(r, s)).or_else(|| {
         let pid = s.pid?;
@@ -1049,10 +1049,10 @@ mod tests {
         // The session launches a background agent (Agent tool), Claude Code starts it.
         let r = ev_at(json!({"hook_event_name":"UserPromptSubmit","session_id":"s"}), None, 1_000);
         let r = ev_at(json!({"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Agent",
-            "tool_input":{"description":"Builder – Clawd reorder","prompt":"...","subagent_type":"general-purpose"}}), Some(&r), 2_000);
+            "tool_input":{"description":"Builder – list reorder","prompt":"...","subagent_type":"general-purpose"}}), Some(&r), 2_000);
         assert_eq!(r.event, "PreToolUse", "the launch is the session's own tool call");
         assert_eq!(r.agents.len(), 1);
-        assert_eq!((r.agents[0].desc.as_str(), r.agents[0].id.as_deref()), ("Builder – Clawd reorder", None));
+        assert_eq!((r.agents[0].desc.as_str(), r.agents[0].id.as_deref()), ("Builder – list reorder", None));
         let r = ev_at(json!({"hook_event_name":"SubagentStart","session_id":"s","agent_id":"agent-1","agent_type":"general-purpose"}), Some(&r), 2_100);
         assert_eq!(r.agents[0].id.as_deref(), Some("agent-1"), "SubagentStart links the id");
         assert_eq!((r.event.as_str(), r.ts), ("PreToolUse", 2_000), "the session's state and time stay");
@@ -1244,7 +1244,7 @@ mod tests {
 
     #[test]
     fn finishing_marks_the_workflow_done_from_the_run_file_and_the_journal_labels_it_while_running() {
-        let tmp = std::env::temp_dir().join(format!("clawd-wf-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("marigold-wf-test-{}", std::process::id()));
         let session = tmp.join("s");
         let dir = session.join("subagents/workflows/wf_test-1");
         std::fs::create_dir_all(&dir).unwrap();
@@ -1289,8 +1289,8 @@ mod tests {
         let pre = |tool: &str, input: Value| {
             rec(json!({"hook_event_name":"PreToolUse","session_id":"abc","tool_name":tool,"tool_input":input}))
         };
-        let r = pre("Bash", json!({"command":"cargo test -p clawd","description":"Run the clawd tests"}));
-        assert_eq!((r.tool.as_deref(), r.detail.as_str()), (Some("Bash"), "Run the clawd tests"));
+        let r = pre("Bash", json!({"command":"cargo test -p marigold-core","description":"Run the tests"}));
+        assert_eq!((r.tool.as_deref(), r.detail.as_str()), (Some("Bash"), "Run the tests"));
         assert_eq!(r.session_id.as_deref(), Some("abc"));
         let long = "x".repeat(200);
         assert_eq!(pre("Bash", json!({ "command": long })).detail.chars().count(), 60);

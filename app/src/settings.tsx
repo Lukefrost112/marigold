@@ -13,7 +13,11 @@ import { Button, Icon, IconButton, cn, searchFirst } from "./ui";
 // ---------------------------------------------------------------------------
 
 export interface Prefs { theme: "system" | "light" | "dark"; size: 90 | 100 | 110 | 125; synapse: boolean; limits: boolean }
-const KEY = "omni-prefs";
+const KEY = "marigold-prefs";
+// What it was called before 0.1.4: moved once.
+const OLD = "omni-prefs", old = localStorage.getItem(OLD);
+if (old && !localStorage.getItem(KEY)) localStorage.setItem(KEY, old);
+localStorage.removeItem(OLD);
 const DEFAULT: Prefs = { theme: "system", size: 100, synapse: true, limits: true };
 let prefs: Prefs = (() => {
   try {

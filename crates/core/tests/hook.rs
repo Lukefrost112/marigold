@@ -1,23 +1,23 @@
 //! `marigold hook` as Claude Code runs it: the real binary, JSON on stdin.
-//! Every test writes into its own temp status dir (CLAWD_STATUS_DIR), never the real one.
+//! Every test writes into its own temp status dir (MARIGOLD_STATUS_DIR), never the real one.
 
-use clawd::live::HookRecord;
+use marigold_core::live::HookRecord;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 fn tmp(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("clawd-hook-test-{}-{tag}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("marigold-hook-test-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }
 
 fn run(session: Option<&str>, dir: &PathBuf, stdin: &str) -> (Output, Duration) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_marigold"));
-    cmd.arg("hook").env("CLAWD_STATUS_DIR", dir).env_remove("CLAWD_SESSION");
+    cmd.arg("hook").env("MARIGOLD_STATUS_DIR", dir).env_remove("MARIGOLD_SESSION").env_remove(marigold_core::before::SESSION);
     if let Some(s) = session {
-        cmd.env("CLAWD_SESSION", s);
+        cmd.env("MARIGOLD_SESSION", s);
     }
     let t = Instant::now();
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
@@ -28,7 +28,7 @@ fn run(session: Option<&str>, dir: &PathBuf, stdin: &str) -> (Output, Duration) 
 }
 
 #[test]
-fn without_clawd_session_it_is_a_silent_no_op() {
+fn outside_a_session_it_is_a_silent_no_op() {
     let dir = tmp("noop");
     let (out, took) = run(None, &dir, r#"{"hook_event_name":"UserPromptSubmit","prompt":"hi"}"#);
     assert!(out.status.success());

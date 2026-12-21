@@ -1,6 +1,6 @@
 //! `marigold mcp`: the Marigold hub as an MCP server (stdio, JSON-RPC 2.0, one JSON
 //! message per line). Claude Code and Antigravity CLI start it for each session;
-//! it inherits `CLAWD_SESSION`, which is how the hub knows who is sending (the
+//! it inherits `MARIGOLD_SESSION`, which is how the hub knows who is sending (the
 //! sender is never a tool argument, so an agent can't pose as another).
 //!
 //! Tools:
@@ -87,7 +87,7 @@ fn call(hub: &dyn Hub, me: Option<&str>, name: &str, args: &Value) -> Value {
             if lines.is_empty() { "No sessions.".to_string() } else { lines.join("\n") }
         }),
         "send_message" => match me {
-            None => Err(anyhow::anyhow!("this agent is not running inside a Marigold session (no CLAWD_SESSION), so it can't send")),
+            None => Err(anyhow::anyhow!("this agent is not running inside a Marigold session (no MARIGOLD_SESSION), so it can't send")),
             Some(me) => hub.send(&arg("to"), me, &arg("text")).map(|what| match what.as_str() {
                 "queued" => format!("Queued: {} is busy. A Claude session gets it at its next tool call; a Gemini session when it goes idle (dropped after 15 min).", arg("to")),
                 _ => format!("Delivered to {}. Its answer, if any, will arrive as a new message in your session.", arg("to")),
@@ -139,7 +139,7 @@ pub fn handle(hub: &dyn Hub, me: Option<&str>, msg: &Value) -> Option<Value> {
 
 /// `marigold mcp`
 pub fn run() -> anyhow::Result<()> {
-    let me = std::env::var("CLAWD_SESSION").ok().filter(|n| crate::proto::valid_name(n));
+    let me = crate::before::session().and_then(|n| n.into_string().ok()).filter(|n| crate::proto::valid_name(n));
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {

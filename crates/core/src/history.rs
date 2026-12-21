@@ -249,7 +249,7 @@ fn resolve_dir(name: &str) -> Option<String> {
         }
         let rest = rest.strip_prefix('-')?;
         let mut entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
-        // Longest names first, so `clawd-desk` beats `clawd` when both exist.
+        // Longest names first, so `notes-app` beats `notes` when both exist.
         entries.sort_by_key(|e| std::cmp::Reverse(e.file_name().len()));
         for e in entries {
             let n = e.file_name().to_string_lossy().into_owned();
@@ -505,7 +505,7 @@ mod tests {
 
     #[test]
     fn resolve_dir_walks_ambiguous_dashes() {
-        let base = std::env::temp_dir().join(format!("clawd-res-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("marigold-res-{}", std::process::id()));
         std::fs::create_dir_all(base.join("my-proj/sub")).unwrap();
         let enc = encode_dir(&base.join("my-proj/sub").to_string_lossy());
         assert_eq!(resolve_dir(&enc).unwrap(), base.join("my-proj/sub").to_string_lossy());
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn a_second_look_reads_only_what_changed() {
-        let root = std::env::temp_dir().join(format!("clawd-known-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("marigold-known-{}", std::process::id()));
         let dir = root.join("-home-a");
         std::fs::create_dir_all(&dir).unwrap();
         let line = |t: &str, e: &str| format!("{}\n", serde_json::json!({"type": "user", "cwd": "/home/a", "entrypoint": e, "message": {"content": t}}));
@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn big_file_reads_head_and_tail_only() {
-        let dir = std::env::temp_dir().join(format!("clawd-history-{}", std::process::id())).join("-tmp-big");
+        let dir = std::env::temp_dir().join(format!("marigold-history-{}", std::process::id())).join("-tmp-big");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("big-1.jsonl");
         let mut s = String::new();

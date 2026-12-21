@@ -209,7 +209,7 @@ export const fake: Bridge = {
     if (f.includes("nowhere")) throw `Folder not found: ${f}. Choose another folder.`;
     return f.replace(/^~/, "/home/me").replace(/\/+$/, "");
   },
-  // The rules are the program's (crates/clawd/src/prefs.rs, tested there); this does just enough to look at.
+  // The rules are the program's (crates/core/src/prefs.rs, tested there); this does just enough to look at.
   arrange: async (c) => {
     calls.push(`arrange ${JSON.stringify(c)}`);
     const r = "name" in c && c.name ? rows.find((r) => r.name === c.name) : undefined;
@@ -384,7 +384,7 @@ export const fake: Bridge = {
   stopSession: async (name) => void calls.push(`stop ${name}`),
   restartSession: async (name) => void calls.push(`restart ${name}`),
   removeSession: async (name) => void calls.push(`remove ${name}`),
-  folders: async () => ({ pinned: ["/home/me/Projects/footbridge"], recent: ["/home/me/Projects/notes", "/home/me/Projects/shopfront", "/home/me"] }),
+  folders: async () => ({ recent: ["/home/me/Projects/footbridge", "/home/me/Projects/notes", "/home/me/Projects/shopfront", "/home/me"] }),
   past: async () => [
     { id: "a1", title: "Fix the deflection plot near the support", project: "footbridge", cwd: "/home/me/Projects/footbridge", ago: "2 h ago", prompts: 14, open_as: null },
     { id: "a2", title: "Summarise the week's notes", project: "notes", cwd: "/home/me/Projects/notes", ago: "yesterday", prompts: 6, open_as: "notes" },

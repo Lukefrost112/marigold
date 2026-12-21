@@ -25,7 +25,7 @@ function add(kind, name, version, licence, dir) {
 for (const [manifest, target] of [["Cargo.toml", "x86_64-unknown-linux-musl"], ["app/src-tauri/Cargo.toml", "x86_64-pc-windows-gnu"]]) {
   const m = JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--locked", "--filter-platform", target, "--manifest-path", join(root, manifest)], { maxBuffer: 1 << 28 }));
   const of = new Map(m.packages.map((p) => [p.id, p])), nodes = new Map(m.resolve.nodes.map((n) => [n.id, n]));
-  const start = m.packages.filter((p) => (manifest === "Cargo.toml" ? p.name === "clawd" : p.name === "marigold")).map((p) => p.id), seen = new Set();
+  const start = m.packages.filter((p) => (manifest === "Cargo.toml" ? p.name === "marigold-core" : p.name === "marigold")).map((p) => p.id), seen = new Set();
   while (start.length) {
     const id = start.pop();
     if (seen.has(id)) continue;

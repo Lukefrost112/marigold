@@ -1,4 +1,5 @@
 import { ArrowDown01Icon, ArrowRight01Icon, ArrowUp01Icon, Add01Icon, Delete02Icon, Folder01Icon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { ContextMenu, Dialog } from "radix-ui";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { bridge } from "./bridge";
@@ -16,9 +17,14 @@ export interface Arranging { sections: Section[]; projects: Project[]; arrange: 
 export const Arrange = createContext<Arranging>({ sections: [], projects: [], arrange: () => {} });
 export const useArrange = () => useContext(Arrange);
 
+// As large as the tile itself, with the drawing in its middle: a small one apart from it is rounded to other pixels at 90% or
+// 125%, and sits a little off. The middle of the flower is its ring, half a step under the middle of its outline.
+const SIDE = (24 * 32) / 18, EDGE = (24 - SIDE) / 2, LOWER: Record<string, number> = { flower: 0.5 };
+const Centred = ({ name }: { name: string }) => <HugeiconsIcon icon={ICONS[name]!} size="100%" strokeWidth={1.8} viewBox={`${EDGE} ${EDGE + (LOWER[name] ?? 0)} ${SIDE} ${SIDE}`} aria-hidden />;
+
 /** What a session goes by: its icon, or its initials until it has one, in its colour. */
 export const Face = ({ row }: { row: Row }) => (
-  <span className="face" data-tag={row.color ?? undefined} aria-hidden>{row.icon && ICONS[row.icon] ? <Icon i={ICONS[row.icon]!} size={18} /> : initials(row.name)}</span>
+  <span className="face" data-tag={row.color ?? undefined} aria-hidden>{row.icon && ICONS[row.icon] ? <Centred name={row.icon} /> : initials(row.name)}</span>
 );
 
 export const Dot = ({ tag }: { tag: Tag }) => <span className="tag-dot" data-tag={tag} aria-hidden />;
@@ -60,7 +66,7 @@ export function ProjectDialog({ open, project, session, onClose }: { open: boole
   const [folders, setFolders] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (!project) void bridge.folders().then((f) => setFolders([...new Set([...(session ? [session.cwd] : []), ...f.pinned, ...f.recent])].slice(0, 6)));
+    if (!project) void bridge.folders().then((f) => setFolders([...new Set([...(session ? [session.cwd] : []), ...f.recent])].slice(0, 6)));
   }, [project, session]);
   const save = async () => {
     try {

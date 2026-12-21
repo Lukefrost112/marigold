@@ -1,4 +1,4 @@
-import { Cancel01Icon, Folder01Icon, PinIcon, Search01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Folder01Icon, Search01Icon } from "@hugeicons/core-free-icons";
 import { Dialog } from "radix-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bridge } from "./bridge";
@@ -49,7 +49,7 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
   useEffect(() => {
     void bridge.folders().then((f) => {
       setFolders(f);
-      setFolder((now) => now || f.pinned[0] || f.recent[0] || "~");
+      setFolder((now) => now || f.recent[0] || "~");
     });
   }, []);
   useEffect(() => {
@@ -84,11 +84,11 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
         </div>
       </fieldset>}
       <FolderField label={t.folder} value={folder} onChange={pick} onBrowse={() => setBrowsing(true)} />
-      {folders && (folders.pinned.length > 0 || folders.recent.length > 0) && (
+      {folders && folders.recent.length > 0 && (
         <div className="flex flex-wrap gap-1" aria-label={t.folders} role="group">
-          {[...folders.pinned.map((f) => [f, true] as const), ...folders.recent.map((f) => [f, false] as const)].map(([f, pinned]) => (
+          {folders.recent.map((f) => (
             <button key={f} type="button" className={cn("chip", folder === f && "on")} aria-pressed={folder === f} title={f} onClick={() => pick(f)}>
-              <Icon i={pinned ? PinIcon : Folder01Icon} size={16} /><span className="cut" dir="ltr">{short(f)}</span>
+              <Icon i={Folder01Icon} size={16} /><span className="cut" dir="ltr">{short(f)}</span>
             </button>
           ))}
         </div>

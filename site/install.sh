@@ -84,7 +84,10 @@ install() {
     tar -xzf "$tmp/marigold-windows-x86_64.tar.gz" -C "$tmp"
     mkdir -p "$APP"
     # Windows lets a program that runs be renamed, not overwritten.
-    [ -f "$APP/marigold.exe" ] && mv -f "$APP/marigold.exe" "$APP/marigold.exe.old"
+    # The one set aside last time may still be open; then this one gets a name of its own.
+    rm -f "$APP"/marigold.exe.old* 2>/dev/null || true
+    aside=$APP/marigold.exe.old; [ -e "$aside" ] && aside=$aside-$(date +%s)
+    [ -f "$APP/marigold.exe" ] && mv -f "$APP/marigold.exe" "$aside"
     cp "$tmp/marigold.exe" "$APP/marigold.exe"
     cp "$tmp/WebView2Loader.dll" "$APP/WebView2Loader.dll" 2>/dev/null || [ -f "$APP/WebView2Loader.dll" ] || stop "could not write to $APP"
     # Which Linux it belongs to: there may be more than one.
@@ -99,7 +102,7 @@ install() {
     yes) "$BIN/marigold" setup ;;
     no) ;;
     *)
-      if "$BIN/marigold" where | grep -q '"hooks":true'; then :
+      if "$BIN/marigold" where | grep -q '"hooks":true'; then "$BIN/marigold" setup >/dev/null || true   # by today's name
       elif ask "Let Claude Code tell Marigold when it needs you? This adds hooks to ~/.claude/settings.json (a copy is kept)."; then "$BIN/marigold" setup
       else say "Not added. You can do it later: marigold setup"; fi ;;
   esac
@@ -132,14 +135,14 @@ remove() {
   fi
   if [ $WSL = yes ] && [ -d "${APP:?}" ]; then
     powershell 'Get-Process marigold -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\Programs\Marigold\*" } | Stop-Process; Start-Sleep -Milliseconds 500; Remove-Item -ErrorAction SilentlyContinue ([Environment]::GetFolderPath("Programs") + "\Marigold.lnk")' >/dev/null || true
-    rm -f "${APP:?}/marigold.exe" "${APP:?}/marigold.exe.old" "${APP:?}/WebView2Loader.dll" "${APP:?}/place.json"
+    rm -f "${APP:?}/marigold.exe" "${APP:?}"/marigold.exe.old* "${APP:?}/WebView2Loader.dll" "${APP:?}/place.json"
     rmdir "${APP:?}" 2>/dev/null || true
     # What its web view kept: the size of the text, drafts, which hints were shown.
     rm -rf "${APP%/Programs/*}/io.github.lukefrost112.marigold"
   fi
   say "Marigold is gone, also what you had written and not sent. Left where they are:"
   say "  your conversations (they are Claude Code's) and ~/.claude/settings.json.before-marigold"
-  say "  ~/.config/clawd (how the list was arranged) and ~/.local/state/clawd (the service's notes)"
+  say "  ~/.config/marigold (how the list was arranged) and ~/.local/state/marigold (the service's notes)"
   [ -d "$HOME/Pictures/clipboard" ] && say "  ~/Pictures/clipboard (pictures you pasted)"
   if grep -qs '"marigold"' "$HOME/.claude.json"; then say "If you gave Claude Code Marigold's tools:  claude mcp remove marigold"; fi
   return 0
