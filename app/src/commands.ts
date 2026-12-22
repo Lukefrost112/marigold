@@ -13,24 +13,28 @@ export function asCommand(text: string): { shell: boolean; name: string; input: 
 }
 
 export interface Cmd { name: string; takes: string; what: string; skill: boolean }
-const OWN: Cmd[] = t.commands.map(([name, takes, what]) => ({ name, takes, what, skill: false }));
+const own = (list: typeof t.commands): Cmd[] => list.map(([name, takes, what]) => ({ name, takes, what, skill: false }));
+const OWN = own(t.commands), AGY = own(t.geminiCommands);
+/** Gemini's own, which leave nothing in its conversation; its skills do, as the message they are. */
+export const isGeminis = (command: string) => AGY.some((c) => c.name === command);
 
-let all = OWN;
+let all = { claude: OWN, gemini: AGY };
 let asked = 0;
 const told = new Set<() => void>();
-/** Claude Code's commands worth having in a chat, then the skills that are on. The list is not complete: any other can be typed. */
-export function useCommands(open: boolean): Cmd[] {
+/** The agent's commands worth having in a chat, then its skills that are on. The list is not complete: any other can be typed. */
+export function useCommands(open: boolean, agent: "claude" | "gemini"): Cmd[] {
   const list = useSyncExternalStore((f) => (told.add(f), () => void told.delete(f)), () => all);
   if (open && Date.now() - asked > 30_000) {
     asked = Date.now();
     void bridge.skills().then(({ groups }) => {
-      const own = new Set(OWN.map((c) => c.name));
-      const skills = groups.flatMap((g) => (g.on ? g.skills.filter((s) => s.on).map((s) => ({ name: `/${g.kind === "yours" || s.name.includes(":") ? "" : g.kind === "synced" ? "anthropic-skills:" : `${g.title}:`}${s.name}`, takes: "", what: s.description, skill: true })) : []));
-      all = [...OWN, ...skills.filter((s) => !own.has(s.name))];
+      const mine = (own: Cmd[], skills: Cmd[]) => [...own, ...skills.filter((s) => !own.some((c) => c.name === s.name))];
+      const agy = groups.filter((g) => g.kind === "gemini").flatMap((g) => g.skills.map((s) => ({ name: `/${s.name}`, takes: "", what: s.description, skill: true })));
+      const skills = groups.filter((g) => g.kind !== "gemini").flatMap((g) => (g.on ? g.skills.filter((s) => s.on).map((s) => ({ name: `/${g.kind === "yours" || s.name.includes(":") ? "" : g.kind === "synced" ? "anthropic-skills:" : `${g.title}:`}${s.name}`, takes: "", what: s.description, skill: true })) : []));
+      all = { claude: mine(OWN, skills), gemini: mine(AGY, agy) };
       told.forEach((f) => f());
     }, () => {});
   }
-  return list;
+  return list[agent];
 }
 
 /** For "/mo": what starts so, then a skill whose own name does ("/x:mo…"), then what has it somewhere. */
@@ -91,14 +95,15 @@ export function came(name: string, items: Item[]) {
 /** Nothing came back: some commands only do something on Claude's own screen. */
 export const slow = (g: Going, busy: boolean) => !g.shell && !g.queued && !g.end && !busy && Date.now() - g.at > 10_000;
 
-/** The keys a menu takes, from its last line: "↑/↓ to navigate · s to use this session only · esc to cancel". Esc is Close, and
+/** The keys a menu takes, from its last line: "↑/↓ to navigate · s to use this session only · esc to cancel", or Gemini's "Keyboard: ↑/↓ Navigate  enter Select". Esc is Close, and
  *  "/" wants to be typed after. */
 export function menuKeys(hint: string): { keys: string[]; label: string }[] {
   const NAMES: Record<string, string> = { "↑": "up", "↓": "down", "←": "left", "→": "right", enter: "enter", space: "space", tab: "tab" };
-  return hint.split(" · ").flatMap((part) => {
-    const m = /^(\S+) to (.+)$/.exec(part.trim());
-    if (!m || /^esc$/i.test(m[1]!)) return [];
+  return hint.replace(/^Keyboard: /, "").split(/ · |\s{2,}/).flatMap((part) => {
+    const m = /^(\S+) (to )?(.+)$/.exec(part.trim());
+    // Gemini's "k Kill Task" is a letter that ends something: in the terminal.
+    if (!m || /^esc$/i.test(m[1]!) || (!m[2] && /^[a-z]$/.test(m[1]!))) return [];
     const keys = m[1]!.split("/").map((k) => NAMES[k.toLowerCase()] ?? (/^[a-z]$/.test(k) ? k : ""));
-    return keys.length && keys.every(Boolean) ? [{ keys, label: m[2]! }] : [];
+    return keys.length && keys.every(Boolean) ? [{ keys, label: m[3]! }] : [];
   });
 }

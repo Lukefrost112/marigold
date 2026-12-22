@@ -1,0 +1,36 @@
+      ▄▀▀▄        Antigravity CLI 1.6.1
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini Helium (Medium)
+   ▄▀▀    ▀▀▄     /home/me/tides
+  ▄▀▀      ▀▀▄
+
+> /config
+  ⎿  Exited /config command
+
+> /help
+  ⎿  Exited /help command
+
+> /skills
+  ⎿  Exited /skills command
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   CLI    Other   (tab to cycle)
+
+  Conversations
+  Type to search conversations...  (type title:<query> to filter by title)
+> Tide table for March                                                                             6 steps        9h ago
+  Rename the photos                                                                                5 steps        9h ago
+  Build error in the parser                                                                            15 steps        9h ago
+  Why is the test slow                                                                            29 steps        9h ago
+  Weekly notes                                                                         tides    1222 steps        1d ago
+  Fix the footer                                                                       tides     824 steps         Dec 5
+  Port the script                                                                      tides       2 steps         Dec 5
+  Colour scheme                                                                          hub       6 steps         Dec 5
+  Read the log file                                                                    agy-test      10 steps         Dec 5
+
+Keyboard: ↑/↓ Navigate  ←/→ Page  ctrl+f Grouped View  enter Select  f2 Rename  f4 Delete  tab Switch Tab
+  esc Go back / Clear search
+
+                                                                                           auto · Gemini Helium · medium

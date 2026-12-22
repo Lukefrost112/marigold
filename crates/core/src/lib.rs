@@ -36,7 +36,6 @@ pub mod proto;
 #[cfg(unix)]
 pub mod setup;
 pub mod status;
-pub mod synapse_feed;
 pub mod transcript;
 pub mod usage;
 pub mod workflow;

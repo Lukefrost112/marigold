@@ -104,10 +104,10 @@
 <section id="write">
 <h2>Writing to Claude</h2>
 <ul>
-  <li><b>While it works</b>, what you send waits above the box until Claude reads it. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, or “Send now”, hands it over at once.</li>
+  <li><b>While it works</b>, what you send waits above the box until your agent reads it. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, or “Send now”, hands it over at once.</li>
   <li><b>Pictures and files:</b> paste a screenshot, or drop files on the window. They go with your next message.</li>
-  <li><b>Claude Code’s commands:</b> type <code>/</code> and choose, for example <code>/model</code> or <code>/compact</code>.</li>
-  <li><b>A shell command:</b> begin with <code>!</code>, as in <code>!git status</code>. Claude reads what comes out.</li>
+  <li><b>The agent’s own commands:</b> type <code>/</code> and choose, for example <code>/model</code>. Claude Code and Gemini each have their own list. A menu they open comes up as buttons, or as its screen with the keys it takes.</li>
+  <li><b>A shell command</b> (Claude Code): begin with <code>!</code>, as in <code>!git status</code>. Claude reads what comes out.</li>
   <li><b>The small bar:</b> <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> opens a one-line window over whatever you’re doing, to send something to a session or answer it.</li>
 </ul>
 <p>What you began to write stays with its session, also when you go to another.</p>
@@ -164,9 +164,9 @@ curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co
 
 <section id="limits">
 <h2>Limits, skills, Gemini</h2>
-<p><b>How much of the week is used</b> can stand at the foot of the sidebar. Claude Code only tells its own status line, so Marigold has to sit in it. Your status line, if you have one, stays as it is:</p>
+<p><b>How much of the week is used</b> stands at the foot of the sidebar, a bar for each agent you use. Gemini’s is there by itself. Claude Code only tells its own status line, so Marigold has to sit in it. Your status line, if you have one, stays as it is:</p>
 <div class="cmd"><code>marigold setup --limits</code><button type="button" class="copy" hidden>Copy</button></div>
-<p><b>Skills:</b> Settings has a page with every skill Claude Code can load, and a switch for each of yours and each plugin.</p>
+<p><b>Skills:</b> Settings has a page with every skill Claude Code can load, and a switch for each of yours and each plugin. Gemini’s are listed too; it has no switches for them.</p>
 <p><b>Gemini:</b> Marigold works with Google’s Antigravity in the terminal (<code>agy</code>) as well as with Claude Code, or instead of it. Install it in the same Linux with <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>, run <code>agy</code> once to sign in, then <code>marigold setup</code> so it says when it works and when it is done. With both, New session asks which one; with Gemini alone, every session is Gemini. Its conversation shows as a chat like Claude’s: what you wrote, its answers, and every command and file it touched. When it asks (to run a command, to trust a folder), its question comes with buttons, and a message is held back until it is answered, as with Claude. Resume lists its old conversations next to Claude’s, and each goes on in its own agent. You can also ask one agent about what the other said. <code>marigold resume</code> in the terminal finds Claude Code conversations only.</p>
 </section>
 

@@ -116,19 +116,15 @@ export interface LimitWindow { percent: number; resets: string | null }
 /** What is missing first, on this machine. */
 export interface Setup { state: "ready" | "no-wsl" | "no-linux" | "no-helper" | "no-agent" | "no-sign-in"; distro: string; hooks: boolean; claude: boolean; gemini: boolean; voice: boolean }
 
-export interface Limits { claude: Claude | null; gemini: { five_hour: LimitWindow | null; week: LimitWindow | null } | null }
+export interface Limits { claude: Claude | null; gemini: { five_hour: LimitWindow | null; week: LimitWindow | null; level: "calm" | "warn" | "high" } | null }
 /** The folders in one folder; `more` aren't shown. */
 export interface Listing { path: string; folders: string[]; more: number }
 export interface Folders { recent: string[] }
 export interface Past { id: string; title: string; project: string; cwd: string; ago: string; prompts: number | null; open_as: string | null; agent: "claude" | "gemini" }
-export interface Bot { name: string; label: string; online: boolean; turns: number | null; context: string | null; error: string | null; quiet_s: number }
-export interface Step { ago_s: number; kind: string; detail: string }
-export interface Msg { id: number; source: string; chat: string; who: string; text: string; stage: string; open: boolean; late: boolean; by: string | null; reply: string; replies: string[]; ago_s: number; steps: Step[] }
-export interface Synapse { state: "loading" | "ok" | "offline"; age_s: number | null; paused: boolean; waiting: number; bots: Bot[]; messages: Msg[] }
 
 /** The Skills page (host/src/skills.rs). */
 export interface Skill { name: string; description: string; on: boolean; switch: boolean }
-export interface SkillGroup { kind: "yours" | "plugin" | "synced"; title: string; plugin: string | null; on: boolean; skills: Skill[] }
+export interface SkillGroup { kind: "yours" | "plugin" | "synced" | "gemini"; title: string; plugin: string | null; on: boolean; skills: Skill[] }
 export interface Skills { groups: SkillGroup[]; problem: string | null }
 
 /** Ask the other agent: what the dialog starts with. `target` null: a new session (`new_name`) in `cwd`. */

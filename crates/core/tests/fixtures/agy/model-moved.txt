@@ -1,0 +1,36 @@
+
+> /tasks
+  ⎿  Exited /tasks command
+
+> /effort
+  ⎿  Effort isn't adjustable for Orchestrator (Neon).
+
+> /model
+  ⎿  Exited /model command
+
+> /model
+  ⎿  Exited /model command
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Switch Model
+
+  Search:  
+          ────────────────────
+
+  Gemini Neon
+  Gemini Carbon
+  Gemini Helium
+  Gemini Hydrogen
+  Orchestrator      (current)
+  Claude Opus 5.5
+> Claude Sonnet 5.5
+
+  Effort  ◂        ●━━━━━━━━━━━━━━◉──────────────○        ▸
+                  low          medium          high      
+            Balanced speed and reasoning quality for most tasks
+
+Keyboard: ↑/↓ Navigate  ←/→ Effort  enter Select  esc Go Back
+
+                                                                                auto · Orchestrator · Gemini Neon · high

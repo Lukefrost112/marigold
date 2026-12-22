@@ -398,13 +398,14 @@ export function App() {
   const canType = !!row && (row.agent === "claude" || row.agent === "gemini") && !locked && row.status === "idle" && !menu;
   const openWork = (which: Which) => setAgentView({ session: row!.name, which });
   const folders = useMemo(() => new Set(rows.map((r) => r.cwd)), [rows]);
-  const waiting = row?.status === "waiting";
+  // One of Gemini's menus counts as waiting for its service; here it is the menu that you opened.
+  const waiting = row?.status === "waiting" && !menu;
   // Its question comes a moment after the chat.
   const unreadable = useLasting(waiting && !question && !!chat, 800, row?.name);
   // At its prompt it has read everything.
   const queued = chat?.session === name && (waiting || row?.status === "working") ? [...chat!.queue.map((q) => (going.some((g) => g.input === `! ${q}`) ? `! ${q}` : q)), ...onWay.filter((w) => w.queued).map((w) => w.text)] : [];
   const wordless = chat?.session === name && (waiting || row?.status === "working") ? chat!.wordless : 0;
-  const sendQueued = queued.length + wordless > 0 && row!.status === "working" && row!.agent === "claude" && !locked ? () => (setError(null), void bridge.sendNow(row!.name, "").catch((e) => setError(String(e)))) : undefined;
+  const sendQueued = queued.length + wordless > 0 && row!.status === "working" && !locked ? () => (setError(null), void bridge.sendNow(row!.name, "").catch((e) => setError(String(e)))) : undefined;
   const beside = row && (terminal
     ? <TerminalPanel row={row} folders={folders} tab={tab} setTab={pickTab} grab={grab} onClose={toggleTerminal} />
     : side && <Side now={side} cwd={cwd} made={made} files={files} changes={edits} onPick={setSide} onClose={hideSide} onKey={shortcut} onError={setError} />);
@@ -474,11 +475,11 @@ export function App() {
                     )}
                     <div className="dock">
                       <Opens>{error && <Problem onClose={() => (setError(null), settle())}>{error}</Problem>}</Opens>
-                      <Opens>{waiting && question && <Ask name={row.name} question={question} items={items ?? []} locked={locked} onError={setError} />}</Opens>
+                      <Opens>{waiting && question && <Ask name={row.name} agent={t.agents[row.agent]} question={question} items={items ?? []} locked={locked} onError={setError} />}</Opens>
                       <Opens>{unreadable && <p className="strip bg-(--tint)">{t.unreadable(statusLine(row), row.name)}</p>}</Opens>
-                      <Opens>{!waiting && menu && <MenuCard name={row.name} title={shown.at(-1)?.input} menu={menu} onMenu={turn} onError={setError} />}</Opens>
+                      <Opens>{!waiting && menu && <MenuCard name={row.name} agent={t.agents[row.agent]} title={shown.at(-1)?.input} menu={menu} onMenu={turn} onError={setError} />}</Opens>
                       <Strip show={!showOverview} key={`runs ${row.name}`} row={row} now={now} onOpen={openWork} />
-                      <Opens>{queued.length + wordless > 0 && <Queue messages={queued} wordless={wordless} onNow={sendQueued} />}</Opens>
+                      <Opens>{queued.length + wordless > 0 && <Queue title={t.queue(t.agents[row.agent])} messages={queued} wordless={wordless} onNow={sendQueued} />}</Opens>
                       {row.status === "exited" ? <Ended name={row.name} /> : locked ? (
                         <OldService>{t.readOnly}</OldService>
                       ) : <Composer key={row.name} row={row} blocked={waiting} menu={!!menu} shell={shown.some((g) => g.shell && !g.end)} locked={false} onError={setError} onNow={sendQueued} />}

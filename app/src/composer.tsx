@@ -77,12 +77,12 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
   };
   const goes = !working || text.trim() !== "" || pics.length > 0;
   // Claude reads what is sent while it works when it gets to it; Ctrl+Enter doesn't wait for that.
-  const atOnce = working && row.agent === "claude";
+  const atOnce = working && row.agent !== "other";
   // "/": what it can be. Esc puts the list away until something else is typed.
-  const claude = row.agent === "claude" && !gone && !locked;
+  const agent = row.agent !== "other" && !gone && !locked ? row.agent : null;
   const [put, setPut] = useState("");
-  const typing = claude && !compact && !menu && !blocked && /^\/[\w:-]*$/.test(text) && put !== text;
-  const all = useCommands(typing);
+  const typing = !!agent && !compact && !menu && !blocked && /^\/[\w:-]*$/.test(text) && put !== text;
+  const all = useCommands(typing, agent ?? "claude");
   const list = typing ? suggest(text, all) : [];
   const [at, setAt] = useState("");
   // What is marked is what Enter takes. Something that only has the word in it is marked when you go to it: "/help" is
@@ -93,14 +93,15 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
     setDraft(row.name, c.name + " ");
     ref.current?.focus();
   };
-  const command = claude ? asCommand(text) : null;
+  // Gemini has no "!" from here: it reads that as a message.
+  const asked = agent ? asCommand(text) : null, command = agent === "gemini" && asked && (asked.shell || !all.some((c) => c.name === asked.name)) ? null : asked;
   const says = !command || list.length ? null : command.shell ? (working ? t.runsInShellNext : t.runsInShell)(shortPath(row.cwd)) : all.find((c) => c.name === command.name)?.what || t.runsAsCommand;
   const send = async (now = false) => {
     if (!can) return now && !text.trim() && !pics.length && !sending ? onNow?.() : undefined;
     ref.current?.focus(); // now, not when it is done: by then you may be in your terminal
     onError(null);
     try {
-      if (await sendDraft(row.name, now && atOnce, claude, working)) onSent?.();
+      if (await sendDraft(row.name, now && atOnce, agent ?? "other", working)) onSent?.();
     } catch (e) {
       onError(here.current ? String(e) : t.notDelivered(row.name, String(e)));
     }

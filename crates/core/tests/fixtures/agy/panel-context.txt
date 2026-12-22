@@ -1,0 +1,27 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.1
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini Helium (Medium)
+   ▄▀▀    ▀▀▄     /home/me/tides
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+└ Context Usage
+□ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □     Gemini Helium (Medium) · 0/512.0k tokens (0.0%)
+□ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □     Auto-compact at 512.0k tokens (server default)
+□ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □     To override, set AGY_CLI_AUTO_COMPACT_OVERRIDE (e.g. 800000,
+□ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □     800K, 80%)
+□ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □     Estimated usage (awaiting generation)
+□ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □     ◉ User messages: 0 tokens (0.0%)
+□ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □     ◉ Agent responses: 0 tokens (0.0%)
+□ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □     ◉ Tool calls: 0 tokens (0.0%)
+□ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □     □ Free space: 512.0k (100.0%)
+
+System files · auto-loaded
+ └ ~/.gemini/GEMINI.md
+
+Related: /artifact · /skill · /rewind
+  ↑/↓ Scroll · pgup/pgdown Page · ctrl+end Bottom · ctrl+home Top · esc Close
+                                                                                           auto · Gemini Helium · medium

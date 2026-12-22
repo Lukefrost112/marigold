@@ -325,7 +325,7 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
         <div ref={inner} className="inner">
           <div ref={top} />
           {loading && <Loading />}
-          {earlier && from === 0 && <small className="mb-6 block text-center">{t.earlier}</small>}
+          {earlier && from === 0 && <small className="mb-6 block text-center">{t.earlier(t.agents[row.agent])}</small>}
           {list.slice(from).map((b, i) => (
             <div key={b.key} data-key={b.key} className={cn("turn", gap(b, list[from + i - 1]))}>{b.kind === "tools" ? <Tools tools={b.tools} /> : b.item.kind === "advice" ? <Advised item={b.item} now={now} /> : <Turn item={b.item} />}</div>
           ))}
@@ -359,8 +359,8 @@ function Loading() {
   );
 }
 
-/** Claude's question, in the place where you write, with its own choices as buttons. */
-export function Ask({ name, question, items, locked, onError }: { name: string; question: Question; items: Item[]; locked: boolean; onError: (e: string) => void }) {
+/** The agent's question, in the place where you write, with its own choices as buttons. */
+export function Ask({ name, agent, question, items, locked, onError }: { name: string; agent: string; question: Question; items: Item[]; locked: boolean; onError: (e: string) => void }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => setBusy(false), [question]);
   const pick = (index: number) => {
@@ -407,7 +407,7 @@ export function Ask({ name, question, items, locked, onError }: { name: string; 
   return (
     <section ref={card} dir="auto" tabIndex={-1} aria-label={t.needs(name)} className="ask scroller">
       {/* All of it in the direction of the question. */}
-      <h2 ref={read} tabIndex={-1}>{run && /^Do you want to proceed\?$/.test(title) ? t.wantsToRun(name) : title || t.needsAnswer}</h2>
+      <h2 ref={read} tabIndex={-1}>{run && /^Do you want to proceed\?$/.test(title) ? t.wantsToRun(name) : title || t.needsAnswer(agent)}</h2>
       {(kind || (apart && run.rest)) && <small className="[overflow-wrap:anywhere]">{[kind, apart && run.rest].filter(Boolean).join(" · ")}</small>}
       {about && (
         <div className="what" dir={run ? "ltr" : "auto"}>
@@ -428,8 +428,8 @@ export function Ask({ name, question, items, locked, onError }: { name: string; 
   );
 }
 
-/** What you sent while Claude works, until it reads it. */
-export function Queue({ title = t.queue, messages, wordless = 0, onNow }: { title?: string; messages: string[]; wordless?: number; onNow?: () => void }) {
+/** What you sent while the agent works, until it reads it. */
+export function Queue({ title, messages, wordless = 0, onNow }: { title: string; messages: string[]; wordless?: number; onNow?: () => void }) {
   return (
     <section className="queue" aria-label={title}>
       <header><small className="flex flex-1 items-center gap-2"><Dots />{title}</small>{onNow && <Button onClick={onNow}>{t.sendNow}<small><kbd dir="ltr">Ctrl+Enter</kbd></small></Button>}</header>

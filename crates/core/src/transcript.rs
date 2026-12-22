@@ -452,7 +452,15 @@ fn agy_tool(call: &Value) -> (String, Value) {
 
 /// agy's own record of conversation `id`: `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`.
 pub fn agy_file(id: &str) -> PathBuf {
-    crate::paths::home().join(".gemini/antigravity-cli/brain").join(id).join(".system_generated/logs/transcript.jsonl")
+    agy_file_in(&agy_brain(), id)
+}
+
+pub fn agy_brain() -> PathBuf {
+    crate::paths::home().join(".gemini/antigravity-cli/brain")
+}
+
+pub fn agy_file_in(brain: &Path, id: &str) -> PathBuf {
+    brain.join(id).join(".system_generated/logs/transcript.jsonl")
 }
 
 fn outputs(tool: &str, input: &Value) -> (Vec<String>, Option<Made>) {

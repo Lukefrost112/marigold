@@ -379,7 +379,7 @@
   .barframe[data-busy]::after { content: ""; position: absolute; inset: 0; padding: 2px; pointer-events: none; background: conic-gradient(from var(--turn), var(--lights), var(--accent)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: turn 4s steps(120) infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .btn, .go, .stop, .fold > svg, .part-head svg, .syn-head > svg, .running-line > svg, .claude-limit .bar > i, .phases b { transition: none; }
+  .btn, .go, .stop, .fold > svg, .part-head svg, .running-line > svg, .limit .bar > i, .phases b { transition: none; }
   :is(.dialog, .drawer, .shade, .cover) { animation: show 0.12s ease-out; }
 }
 @keyframes aside { from { translate: 48px 0; } }
@@ -490,33 +490,18 @@
   .past:hover { background: var(--lift); }
   .past:disabled { opacity: 0.6; }
 
-  /* The sidebar's foot (foot.tsx): Synapse, then the limits. */
+  /* The sidebar's foot (foot.tsx): the limits. */
   .foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 14px; border-top: 1px solid var(--outline); }
-  .syn-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 4px 12px; border-radius: 14px; }
-  .syn-head:hover { background: color-mix(in srgb, var(--lift) 55%, transparent); }
-  .syn-head > svg { color: var(--dim); transition: rotate var(--m) var(--spring); }
-  .syn-head[aria-expanded="true"] > svg { rotate: 180deg; }
-  .bot { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--dim); }
-  .bot[data-on] { background: var(--text); box-shadow: none; }
-  .waiting { font-size: 13px; padding: 0 8px; border-radius: 8px; background: var(--lift); color: var(--text); }
-  .syn-body { display: flex; flex-direction: column; gap: 4px; max-height: 38vh; overflow-y: auto; padding-bottom: 4px; }
-  .syn-list { display: flex; flex-direction: column; }
-  .syn-msg { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 12px; border-radius: 12px; font-size: 13px; line-height: 20px; }
-  .syn-msg:hover { background: color-mix(in srgb, var(--lift) 55%, transparent); }
-  .syn-state { flex: none; display: grid; color: var(--dim); }
-  .syn-msg.late .syn-state { color: var(--text); }
-  .syn-more { padding: 2px 12px 8px 36px; font-size: 13px; line-height: 20px; user-select: text; }
-  .syn-more p { white-space: pre-line; }
   .small-text { align-self: flex-start; min-height: 32px; padding: 2px 12px; font-size: 13px; color: var(--dim); }
   .limits { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px 0; }
   .limit-words { display: flex; gap: 10px; font-size: 13px; line-height: 20px; color: var(--dim); font-variant-numeric: tabular-nums; }
   .limit-words > :first-child { color: var(--text); }
   /* The same bar as a workflow's phases (.phases): one kind of "how far" in the whole window. */
-  .claude-limit .bar { position: relative; height: 5px; margin: 5px 0 4px; border-radius: 3px; background: color-mix(in srgb, var(--text) 16%, transparent); }
-  .claude-limit .bar > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 3px; background: var(--focus); transition: width var(--l) var(--spring); }
-  .claude-limit .bar > b { position: absolute; top: -3px; width: 2px; height: 10px; margin-inline-start: -1px; border-radius: 1px; background: var(--text); }
-  .claude-limit[data-over] .bar > i, .claude-limit[data-level="high"] .bar > i { background: var(--danger); }
-  .claude-limit[data-over] small > :first-child { color: var(--danger); }
+  .limit .bar { position: relative; height: 5px; margin: 5px 0 4px; border-radius: 3px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+  .limit .bar > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 3px; background: var(--focus); transition: width var(--l) var(--spring); }
+  .limit .bar > b { position: absolute; top: -3px; width: 2px; height: 10px; margin-inline-start: -1px; border-radius: 1px; background: var(--text); }
+  .limit[data-over] .bar > i, .limit[data-level="high"] .bar > i { background: var(--danger); }
+  .limit[data-over] small > :first-child { color: var(--danger); }
 }
 @media (forced-colors: active) {
   .pick-folder li[aria-selected="true"], .head-tab[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }

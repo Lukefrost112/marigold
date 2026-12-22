@@ -1,6 +1,5 @@
 //! What Marigold's sidebar had and Marigold now shows too: starting a session (new,
-//! or resuming a past conversation), Claude's and Gemini's limits, and the
-//! Synapse feed. The rules live in `marigold_core`; this only shapes
+//! or resuming a past conversation), and Claude's and Gemini's limits. The rules live in `marigold_core`; this only shapes
 //! them for the page. How sessions are arranged is one file both windows write (`marigold_core::prefs`).
 
 use anyhow::{Context, Result, bail};
@@ -8,7 +7,6 @@ use std::sync::Mutex;
 use marigold_core::agent::Agent;
 use marigold_core::history::{self, Conversation};
 use marigold_core::proto::{self, Request};
-use marigold_core::synapse_feed::{self as feed, FeedState};
 use marigold_core::usage::{self, Level};
 use marigold_core::prefs::{Change, SessionPrefs};
 use marigold_core::{client, gemini_usage, paths};
@@ -45,6 +43,8 @@ pub struct Window {
 pub struct Gemini {
     pub five_hour: Option<Window>,
     pub week: Option<Window>,
+    /// Of the one the bar shows: the week, else the five hours.
+    pub level: &'static str,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -78,8 +78,19 @@ pub fn claude_from(u: &usage::Usage, now: i64) -> Claude {
 /// Google's own numbers; a window whose reset has passed is no longer true, so it is left out.
 pub fn gemini_from(g: &gemini_usage::GeminiUsage, now: i64) -> Option<Gemini> {
     let w = |w: &Option<gemini_usage::Window>| w.as_ref().filter(|w| w.resets_at > now).map(|w| Window { percent: w.used_percent.round(), resets: usage::local_day_time(w.resets_at) });
-    let g = Gemini { five_hour: w(&g.five_hour), week: w(&g.weekly) };
-    (g.five_hour.is_some() || g.week.is_some()).then_some(g)
+    let (five_hour, week) = (w(&g.five_hour), w(&g.weekly));
+    let percent = week.as_ref().or(five_hour.as_ref())?.percent;
+    Some(Gemini { level: level(usage::Usage { percent, resets_at: None, mine: None, mine_low: None }.level()), five_hour, week })
+}
+
+/// Ask agy itself, when its numbers are old (it says them on its own only while a session of Marigold's runs). It takes
+/// a second or two: never on the way to an answer for the page.
+pub fn refresh_limits() {
+    #[cfg(unix)]
+    let _ = gemini_usage::refresh();
+    // An older helper doesn't know this, and changes nothing.
+    #[cfg(not(unix))]
+    let _ = client::run_helper(&["limits"]);
 }
 
 // ---------------------------------------------------------------------------
@@ -243,7 +254,7 @@ pub fn conversations() -> Vec<Conversation> {
     }
     let mut c = known.scan(&history::projects_dir());
     // Gemini's: one small file.
-    c.extend(history::agy_scan(&history::agy_history(), marigold_core::transcript::agy_file));
+    c.extend(history::agy_scan(&history::agy_history(), &marigold_core::transcript::agy_brain()));
     c.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.id.cmp(&b.id)));
     *SCANNED.lock().unwrap() = Some((std::time::Instant::now(), c.clone()));
     c
@@ -374,9 +385,9 @@ pub fn start(name: &str, folder: &str, agent: Agent, resume: Option<String>, lat
     if let Some(why) = check(name, &folder, &taken()?, |f| paths::local(f).is_dir()) {
         bail!(why);
     }
-    let resume = match (resume, latest && agent == Agent::Claude) {
+    let resume = match (resume, latest) {
         (Some(id), _) => Some(id),
-        (None, true) => conversations().into_iter().find(|c| c.agent == Agent::Claude && c.cwd.trim_end_matches('/') == folder.trim_end_matches('/')).map(|c| c.id),
+        (None, true) => conversations().into_iter().find(|c| c.agent == agent && c.cwd.trim_end_matches('/') == folder.trim_end_matches('/')).map(|c| c.id),
         _ => None,
     };
     client::request(&request(name, &folder, agent, resume))?;
@@ -419,11 +430,14 @@ pub fn rename(name: &str, to: &str) -> Result<String> {
 /// Claude Code's own "send now" (Ctrl+Enter there). A plain terminal can't tell that from Enter, so it is its other
 /// binding: Ctrl+X Ctrl+S.
 const SEND_NOW: &str = "\x18\x13";
+/// agy's: Alt+M, which it says itself beside the last message in its queue.
+const AGY_SEND_NOW: &str = "\x1bm";
+const AGY_SAYS_NOW: &str = "(alt+m to send immediately)";
 
-/// What Claude has in its queue goes to it now, `text` with it. Only while it works: the keys must never land in a
+/// What the agent has in its queue goes to it now, `text` with it. Only while it works: the keys must never land in a
 /// question on its screen.
 pub fn send_now(name: &str, text: &str) -> Result<()> {
-    let ready = || -> Result<()> {
+    let ready = || -> Result<Agent> {
         let mut now = client::request(&Request::List)?.sessions;
         now.retain(|s| s.name == name);
         marigold_core::live::apply_from_disk(&mut now);
@@ -431,10 +445,10 @@ pub fn send_now(name: &str, text: &str) -> Result<()> {
         if let Some(why) = marigold_core::chat::in_the_way(name, &marigold_core::chat::live_screen(name)?) {
             bail!("{why}");
         }
-        may_send_now(s).map_or(Ok(()), |w| bail!(w))
+        may_send_now(s).map_or(Ok(Agent::of(&s.argv)), |w| bail!(w))
     };
     let keys = |text: &str, enter| client::request(&Request::Input { name: name.into(), text: text.into(), enter, expect: None });
-    ready()?;
+    let agent = ready()?;
     if !text.is_empty() {
         keys(text, true)?;
         std::thread::sleep(std::time::Duration::from_millis(300)); // it has to be in the queue first
@@ -443,6 +457,18 @@ pub fn send_now(name: &str, text: &str) -> Result<()> {
             return Ok(());
         }
     }
+    if agent == Agent::Gemini {
+        // Only while it offers it: with nothing in the queue the key would do something else. When it doesn't, it has
+        // read the message already: no failure, or the text would come back and be sent twice.
+        for _ in 0..10 {
+            if marigold_core::chat::live_screen(name)?.contains(AGY_SAYS_NOW) {
+                let _ = client::request(&Request::Input { name: name.into(), text: AGY_SEND_NOW.into(), enter: false, expect: Some(AGY_SAYS_NOW.into()) });
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+        return Ok(());
+    }
     keys(SEND_NOW, false)?;
     Ok(())
 }
@@ -450,7 +476,7 @@ pub fn send_now(name: &str, text: &str) -> Result<()> {
 /// Why not, in words.
 pub fn may_send_now(s: &proto::SessionInfo) -> Option<String> {
     match s.status {
-        _ if Agent::of(&s.argv) != Agent::Claude => Some("Only Claude can be sent to at once.".into()),
+        _ if Agent::of(&s.argv) == Agent::Other => Some("Only Claude and Gemini can be sent to at once.".into()),
         proto::Status::Working => None,
         proto::Status::Waiting => Some(format!("{} asks you something: answer that first.", s.name)),
         _ => Some(format!("{} isn't working on anything now: just send it.", s.name)),
@@ -728,117 +754,6 @@ fn save_picture_in(linux_dir: &str, local_dir: &std::path::Path, bytes: &[u8], m
     Ok(format!("{linux_dir}/{name}"))
 }
 
-// ---------------------------------------------------------------------------
-// Synapse
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Bot {
-    pub name: String,
-    pub label: String,
-    pub online: bool,
-    pub turns: Option<u64>,
-    pub context: Option<String>,
-    pub error: Option<String>,
-    pub quiet_s: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Step {
-    pub ago_s: u64,
-    pub kind: String,
-    pub detail: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Msg {
-    pub id: i64,
-    pub source: String,
-    pub chat: String,
-    pub who: String,
-    pub text: String,
-    /// "in" … "answered", or "skipped" / "closed".
-    pub stage: String,
-    pub open: bool,
-    /// Routed or claimed for 3 minutes without an answer.
-    pub late: bool,
-    pub by: Option<String>,
-    pub reply: String,
-    pub replies: Vec<String>,
-    pub ago_s: u64,
-    pub steps: Vec<Step>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-pub struct Synapse {
-    /// "loading" | "ok" | "offline" (the last answer is kept)
-    pub state: &'static str,
-    pub age_s: Option<u64>,
-    pub paused: bool,
-    pub waiting: usize,
-    pub bots: Vec<Bot>,
-    pub messages: Vec<Msg>,
-}
-
-/// A leading `@cld` / `@claude` says who it is for, not what it says.
-fn without_tag(text: &str) -> String {
-    let t = text.trim_start();
-    for tag in ["@cld", "@claude", "@Claude", "@CLD"] {
-        if let Some(rest) = t.strip_prefix(tag) {
-            return rest.trim_start_matches([',', ':', ' ']).to_string();
-        }
-    }
-    t.to_string()
-}
-
-pub fn synapse_from(st: &FeedState) -> Synapse {
-    let Some(snap) = &st.snapshot else {
-        return Synapse { state: if st.tried { "offline" } else { "loading" }, ..Default::default() };
-    };
-    let now = st.server_now();
-    let ago = |t: f64| (now - t).max(0.0) as u64;
-    let messages: Vec<Msg> = snap
-        .messages
-        .iter()
-        .filter(|m| m.stage() != feed::Stage::Ignored)
-        .map(|m| Msg {
-            id: m.id,
-            source: m.source_label().to_string(),
-            chat: m.chat.clone(),
-            who: m.who.clone(),
-            text: without_tag(&m.text),
-            stage: m.status_word(),
-            open: m.stage().open(),
-            late: m.stale(now),
-            by: m.responder().map(feed::agent_label),
-            reply: m.reply_line(),
-            replies: m.replies.clone(),
-            ago_s: ago(m.created),
-            steps: m.events.iter().map(|e| Step { ago_s: ago(e.ts), kind: e.kind.clone(), detail: feed::first_line(&e.detail) }).collect(),
-        })
-        .collect();
-    Synapse {
-        state: if st.failed { "offline" } else { "ok" },
-        age_s: st.age_secs(),
-        paused: snap.paused(),
-        waiting: messages.iter().filter(|m| m.open).count(),
-        bots: snap
-            .bots()
-            .into_iter()
-            .map(|a| Bot {
-                name: feed::bot_short(&a.agent),
-                label: feed::agent_label(&a.agent),
-                online: a.online && a.connected != Some(false),
-                turns: a.turns,
-                context: a.context_tokens.map(feed::tokens_short),
-                error: a.last_error.clone().filter(|e| !e.trim().is_empty()),
-                quiet_s: a.age_s,
-            })
-            .collect(),
-        messages,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -980,6 +895,45 @@ mod tests {
     }
 
     /// Against a throwaway keeper, never the real one:
+    /// A running session of a throwaway keeper, at work: `MARIGOLD_TEST_KEEPER=1 MARIGOLD_NOW='name:the message' cargo test sends_now_live -- --ignored`.
+    #[test]
+    #[ignore]
+    fn sends_now_live() {
+        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some(), "only with a throwaway keeper");
+        let v = std::env::var("MARIGOLD_NOW").unwrap();
+        let (name, text) = v.split_once(':').unwrap();
+        send_now(name, text).unwrap();
+    }
+
+    /// The same with a menu that has choices: `MARIGOLD_PICK=name:index`.
+    #[test]
+    #[ignore]
+    fn picks_in_a_menu_live() {
+        use marigold_core::chat;
+        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some(), "only with a throwaway keeper");
+        let v = std::env::var("MARIGOLD_PICK").unwrap();
+        let (name, i) = v.split_once(':').unwrap();
+        let q = chat::menu(&chat::live_screen(name).unwrap()).and_then(|m| m.question).expect("a menu with choices");
+        let i = i.parse().unwrap();
+        chat::choose(&q, i, false, || chat::live_screen(name), |k, a| client::request(&Request::Input { name: name.into(), text: k.into(), enter: false, expect: Some(a.into()) }).map(drop)).unwrap();
+        println!("picked {:?}", q.choices[i].label);
+    }
+
+    /// The same with a menu open: it is seen as one, nothing may be typed, and it closes.
+    #[test]
+    #[ignore]
+    fn closes_a_menu_live() {
+        use marigold_core::chat;
+        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some(), "only with a throwaway keeper");
+        let name = std::env::var("MARIGOLD_MENU").unwrap();
+        let screen = || chat::live_screen(&name);
+        let m = chat::menu(&screen().unwrap()).expect("a menu");
+        assert!(chat::in_the_way(&name, &screen().unwrap()).is_some());
+        chat::close_menu(screen, |k, a| client::request(&Request::Input { name: name.clone(), text: k.into(), enter: false, expect: Some(a.into()) }).map(drop)).unwrap();
+        assert_eq!(chat::in_the_way(&name, &screen().unwrap()), None);
+        println!("closed {:?}", m.text.lines().next());
+    }
+
     /// `MARIGOLD_SOCKET=/tmp/x.sock marigold keeper &` then `MARIGOLD_TEST_KEEPER=1 MARIGOLD_SOCKET=/tmp/x.sock cargo test keeper_actions -- --ignored`.
     #[test]
     #[ignore]
@@ -1059,34 +1013,12 @@ mod tests {
     }
 
     #[test]
-    fn synapse_view() {
-        let text = r#"{"now": 1000, "paused": null, "agents": [{"agent": "helper", "age_s": 3, "online": true, "session": true, "turns": 12, "context_tokens": 25300}, {"agent": "laptop", "age_s": 9, "online": true}],
-          "messages": [
-            {"id": 2, "source": "whatsapp", "who": "Sam", "text": "@cld when is the quiz?", "status": "routed", "target": "helper", "created": 700, "updated": 700, "events": [{"ts": 701, "kind": "routed", "detail": "to helper"}]},
-            {"id": 1, "source": "discord", "who": "Lee", "text": "thanks", "status": "ignored", "created": 600},
-            {"id": 0, "source": "whatsapp", "who": "Dana", "text": "notes?", "status": "answered", "answered_by": "laptop", "replies": ["Here they are\nmore"], "created": 500}
-          ]}"#;
-        let st = FeedState { snapshot: Some(feed::parse(text).unwrap()), tried: true, frozen: true, ..Default::default() };
-        let s = synapse_from(&st);
-        assert_eq!(s.state, "ok");
-        assert_eq!(s.messages.len(), 2, "ignored ones are hidden");
-        assert_eq!(s.messages[0].text, "when is the quiz?");
-        assert!(s.messages[0].late && s.messages[0].open, "routed 5 minutes ago");
-        assert_eq!(s.waiting, 1);
-        assert_eq!(s.messages[1].reply, "Here they are");
-        assert_eq!(s.messages[1].by.as_deref(), Some("laptop"));
-        assert_eq!(s.bots.len(), 1, "only the sessions that answer");
-        assert_eq!((s.bots[0].name.as_str(), s.bots[0].context.as_deref()), ("main", Some("25k")));
-        assert_eq!(synapse_from(&FeedState::default()).state, "loading");
-        assert_eq!(synapse_from(&FeedState { tried: true, failed: true, ..Default::default() }).state, "offline");
-    }
-
-    #[test]
-    fn send_now_only_goes_to_a_claude_at_work() {
+    fn send_now_only_goes_to_an_agent_at_work() {
         let s = |status, program: &str| proto::SessionInfo { name: "a".into(), argv: vec![program.into()], status, ..Default::default() };
         assert_eq!(may_send_now(&s(proto::Status::Working, "claude")), None);
         assert!(may_send_now(&s(proto::Status::Waiting, "claude")).unwrap().contains("answer"));
         assert!(may_send_now(&s(proto::Status::Idle, "claude")).is_some());
-        assert!(may_send_now(&s(proto::Status::Working, "agy")).is_some());
+        assert_eq!(may_send_now(&s(proto::Status::Working, "agy")), None);
+        assert!(may_send_now(&s(proto::Status::Working, "bash")).is_some());
     }
 }

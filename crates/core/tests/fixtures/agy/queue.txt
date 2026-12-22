@@ -1,0 +1,18 @@
+      ▄▀▀▄        Antigravity CLI 1.6.1
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Orchestrator (Neon)
+   ▄▀▀    ▀▀▄     /home/me/tides
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Write a story of 900 words about a lighthouse. No tools.
+
+⣾  Plan mode constraints apply since the request requires no external tools or execution. Direct textual response ... 2s
+
+▸ First: also mention a cat.
+▸ Second: a rather long message, so that it does not fit on one single line of this termi... (alt+m to send immediately)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Press up to edit queued messages                                              auto · Orchestrator · Gemini Neon · high

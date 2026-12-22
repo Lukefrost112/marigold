@@ -1,4 +1,4 @@
-//! The Skills page: every skill Claude Code can load, and a switch for each.
+//! The Skills page: every skill Claude Code can load, and a switch for each; and those of agy (Gemini).
 //!
 //! - Your own skills (`~/.claude/skills/<name>/SKILL.md`) turn off through `skillOverrides` in
 //!   `~/.claude/settings.json` (`"<name>": "off"`; no entry = on). Other values ("name-only",
@@ -27,7 +27,7 @@ pub struct Skill {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Group {
-    /// "yours" | "plugin" | "synced"
+    /// "yours" | "plugin" | "synced" | "gemini"
     pub kind: &'static str,
     /// "Your skills", a plugin's name, or "From claude.ai".
     pub title: String,
@@ -159,8 +159,26 @@ pub fn list() -> Skills {
     if !synced.is_empty() {
         groups.push(Group { kind: "synced", title: "From claude.ai".into(), plugin: None, on: true, skills: synced });
     }
+    groups.extend(gemini(&marigold_core::paths::home()));
     groups.retain(|g| !g.skills.is_empty() || g.plugin.is_some());
     Skills { groups, problem }
+}
+
+/// What agy (Gemini) loads, from the folders its /skills names. It has no setting to turn one off, so there are no switches.
+fn gemini(home: &Path) -> Option<Group> {
+    let agy = home.join(".gemini/antigravity-cli");
+    if !agy.is_dir() {
+        return None;
+    }
+    let mut skills: Vec<Skill> = Vec::new();
+    for dir in [home.join(".agents/skills"), agy.join("skills"), home.join(".gemini/skills")] {
+        for (name, description) in skills_in(&dir) {
+            if !skills.iter().any(|s| s.name == name) {
+                skills.push(Skill { name, description, on: true, switch: false });
+            }
+        }
+    }
+    Some(Group { kind: "gemini", title: "Gemini".into(), plugin: None, on: true, skills })
 }
 
 /// What changes in the settings: a skill of yours, or a plugin.
@@ -258,6 +276,20 @@ mod tests {
         assert_eq!(front_matter("---\nname: \"q\"\n---\n"), Some(("q".into(), String::new())));
         assert_eq!(front_matter("# no front matter"), None);
         assert_eq!(front_matter("---\ndescription: no name\n---\n"), None);
+    }
+
+    #[test]
+    fn geminis_skills_come_from_its_folders() {
+        let home = std::env::temp_dir().join(format!("marigold-agy-skills-{}", std::process::id()));
+        assert!(gemini(&home).is_none(), "no agy here");
+        for (dir, name) in [(".agents/skills", "tdd"), (".gemini/antigravity-cli/skills", "tides"), (".gemini/skills", "tdd")] {
+            let at = home.join(dir).join(name);
+            std::fs::create_dir_all(&at).unwrap();
+            std::fs::write(at.join("SKILL.md"), format!("---\nname: {name}\ndescription: from {dir}\n---\n")).unwrap();
+        }
+        let g = gemini(&home).unwrap();
+        assert_eq!(g.skills.iter().map(|s| (s.name.as_str(), s.description.as_str(), s.switch)).collect::<Vec<_>>(), [("tdd", "from .agents/skills", false), ("tides", "from .gemini/antigravity-cli/skills", false)]);
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

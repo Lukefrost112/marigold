@@ -52,7 +52,7 @@ GitHub runs all of these for a pull request.
 
 ## Off unless you make a file for it
 
-In `~/.config/marigold`: `pace` (an empty file) shows a daily pace next to the week's use. `feed` holds a shell command that prints messages and who answers them as JSON; the window then runs it every 5 to 30 seconds and shows them in the sidebar. What the JSON looks like is at the top of [synapse_feed.rs](crates/core/src/synapse_feed.rs).
+In `~/.config/marigold`: `pace` (an empty file) shows a daily pace next to the week's use.
 
 ## A release
 

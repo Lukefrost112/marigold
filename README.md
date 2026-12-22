@@ -43,7 +43,7 @@ curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh -s -- --remov
 | Windows | the window in `%LOCALAPPDATA%\Programs\Marigold`, and a line in the Start menu. No administrator |
 | Claude Code | hooks in `~/.claude/settings.json`, after it asked you. The file from before Marigold is kept beside it |
 | Antigravity (Gemini) | one entry, `marigold-status`, in `~/.gemini/config/hooks.json`, after it asked you. The file from before Marigold is kept beside it |
-| Internet | the installer downloads the release and compares it with its checksums. Marigold itself never connects, has no account and reports nothing. Claude Code connects as it always does; a web page Claude made for you may load fonts or scripts from a few known addresses when you open it |
+| Internet | the installer downloads the release and compares it with its checksums. Marigold itself never connects, has no account and reports nothing. Claude Code and Antigravity connect as they always do, and Marigold runs `agy usage` every ten minutes to show how much is left; a web page Claude made for you may load fonts or scripts from a few known addresses when you open it |
 
 The window isn't signed, so Windows may call the publisher unknown, and a PC with Smart App Control on won't start it.
 

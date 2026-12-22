@@ -313,6 +313,7 @@ export const fake: Bridge = {
       { kind: "plugin", title: "memory-helper", plugin: "memory-helper@example", on: true, skills: [{ name: "memory-helper:search", description: "Search what earlier sessions learned.", on: true, switch: false }] },
       { kind: "plugin", title: "lsp-tools", plugin: "lsp-tools@example", on: false, skills: [] },
       { kind: "synced", title: "From claude.ai", plugin: null, on: true, skills: [{ name: "pdf", description: "Read, fill and make PDF files.", on: true, switch: false }] },
+      { kind: "gemini", title: "Gemini", plugin: null, on: true, skills: [{ name: "tide-tables", description: "Read a tide table and say when the water is low.", on: true, switch: false }] },
     ],
   }),
   setSkill: async (name, on) => {
@@ -427,10 +428,10 @@ export const fake: Bridge = {
     return name;
   },
   limits: async () => location.search.includes("nolimits") ? { claude: null, gemini: null } : {
-    claude: location.search.includes("over")
+    claude: location.search.includes("noclaude") ? null : location.search.includes("over")
       ? { percent: 41, resets: "Thu 01:00", day: 3, line: 30, over: true, mine: null, others: null, level: "high" }
       : { percent: 23, resets: "Thu 01:00", day: 3, line: location.search.includes("pace") ? 30 : null, over: false, mine: null, others: null, level: "calm" },
-    gemini: { five_hour: { percent: 12, resets: "Sat 03:10" }, week: { percent: 30, resets: "Tue 09:00" } },
+    gemini: { five_hour: { percent: 12, resets: "Sat 03:10" }, week: { percent: 30, resets: "Tue 09:00" }, level: "calm" },
   },
   onLimits: () => () => {},
   // ?setup=no-wsl (no-linux, no-helper, no-agent): what is missing. ?nohooks: the agents don't report. ?noclaude: Gemini only. ?first: no sessions yet.
@@ -441,18 +442,6 @@ export const fake: Bridge = {
     hooks_ = on;
     return "Claude Code reports to Marigold now.";
   },
-  synapse: async () => !location.search.includes("synapse") || location.search.includes("nosynapse") ? null : {
-    state: location.search.includes("synapseoff") ? "offline" : "ok", age_s: location.search.includes("synapseoff") ? 140 : 3, paused: false, waiting: 1,
-    bots: [{ name: "main", label: "Helper", online: true, turns: 12, context: "25k", error: null, quiet_s: 3 }, { name: "team", label: "Helper · team", online: true, turns: 4, context: "9k", error: null, quiet_s: 8 }, { name: "public", label: "Helper · public", online: false, turns: null, context: null, error: null, quiet_s: 900 }],
-    messages: [
-      { id: 4, source: "WhatsApp", chat: "Study group", who: "Sam", text: "when is the quiz moved to?", stage: "routed", open: true, late: true, by: "Helper", reply: "waiting for an answer", replies: [], ago_s: 240, steps: [{ ago_s: 240, kind: "in", detail: "" }, { ago_s: 238, kind: "routed", detail: "to helper" }] },
-      { id: 3, source: "Discord", chat: "general", who: "Lee", text: "can someone share the lab sheet", stage: "answered", open: false, late: false, by: "Helper · public", reply: "reply sent (Discord, text not logged)", replies: [], ago_s: 1100, steps: [] },
-      { id: 2, source: "WhatsApp", chat: "Study group", who: "Dana", text: "notes for chapter 4?", stage: "answered", open: false, late: false, by: "laptop", reply: "Here they are: the summary and the solved sheet.", replies: ["Here they are: the summary and the solved sheet.\nAsk if anything is unclear."], ago_s: 3600, steps: [{ ago_s: 3600, kind: "in", detail: "" }, { ago_s: 3590, kind: "claimed", detail: "laptop" }, { ago_s: 3540, kind: "answered", detail: "" }] },
-      { id: 1, source: "WhatsApp", chat: "Study group", who: "Sam", text: "thanks!", stage: "skipped", open: false, late: false, by: null, reply: "skipped · no question", replies: [], ago_s: 7200, steps: [] },
-      { id: 0, source: "Handoff", chat: "", who: "laptop", text: "check the dorm list", stage: "answered", open: false, late: false, by: "shopfront", reply: "done (handoff job)", replies: [], ago_s: 9000, steps: [] },
-    ],
-  },
-  onSynapse: () => () => {},
   // ?livewords: words while you talk; ?nolinux: nothing can be written; ?nomic: no microphone; ?nowhisper: Whisper fails; ?quiet: nothing heard; ?slowvoice: it never finishes.
   voiceStart: async () => {
     calls.push("voice start");

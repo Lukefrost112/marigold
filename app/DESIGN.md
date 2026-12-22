@@ -104,22 +104,20 @@ A control that can't work is not drawn: no microphone without Whisper, no choice
   you typed stays.
 - What was said is added to the end of the draft, never sent: you read it before Enter.
 
-## Starting sessions, the limits and the feed (21 Dec)
+## Starting sessions and the limits (22 Dec)
 
-The rules come from `crates/core` (`usage`, `synapse_feed`).
+The rules come from `crates/core` (`usage`, `gemini_usage`).
 
 - **New session**: the + beside Sessions, Ctrl+Shift+N, or Ctrl+K. One dialog with two tabs, New and Resume (Ctrl+Shift+R).
   New: agent (Claude or Gemini), folder (pinned ones first, then recent ones, as chips), a name that follows the
-  folder until you type one (`footbridge-2` when taken), and for Claude "continue the newest conversation here". A failed start
+  folder until you type one (`footbridge-2` when taken), and "continue the newest conversation here". The agent is the one from last time. A failed start
   says why under the form and keeps everything typed. Resume: search every word; a conversation already running is switched
   to, never started twice.
-- **Limits** at the bottom of the sidebar: Claude's week as a thin bar and how much is left. With a daily share set (a number in
-  `~/.config/marigold/pace`), a tick marks today's line and words say under or over it, not colour alone. Gemini's 5-hour and weekly numbers when Google
-  reported them and their window hasn't ended.
-- **The feed** ("Synapse", for helpers that answer elsewhere; only there with a command in `~/.config/marigold/feed`) above them, folded by default (it remembers): one line with the bots as dots (filled online, ring offline) and
-  "N waiting" in a neutral badge. The marigold stays for sessions waiting on *you*. Open, it lists 4 messages, one line each
-  (state as a shape: ring open, clock no answer for 3 min, check answered, dash skipped), a click opens the answer.
-  Read-only. While open it polls every 5 s, else 30 s.
+- **Limits** at the bottom of the sidebar: one bar for each agent that says its numbers, the same for both. Claude's is the week. With a
+  daily share set (a number in `~/.config/marigold/pace`), a tick marks today's line and words say under or over it, not colour
+  alone. Gemini's is the week too, with its five hours in words under it, while Google's windows haven't ended.
+- **Whatever isn't special to one agent works for both, and says that agent's name.** What only Claude Code has (`!`, its
+  advisor, workflows, skill switches) isn't offered in a Gemini session.
 - Past conversations take ~9 s to read from Windows, so they are read once at start and kept a minute; folders come
   from the conversations too.
 

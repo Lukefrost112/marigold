@@ -1,0 +1,35 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.1
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini Helium (Medium)
+   ▄▀▀    ▀▀▄     /home/me/tides
+  ▄▀▀      ▀▀▄
+
+> /config
+  ⎿  Exited /config command
+
+> /help
+  ⎿  Exited /help command
+
+> /skills
+  ⎿  Exited /skills command
+
+> /effort
+  ⎿  Exited /effort command
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Permission Config Editor
+
+Select a config scope to edit:
+
+> Project                
+  Shared with Antigravity
+  Global
+
+  Rules that apply only to this project (highest priority)
+
+Keyboard: ↑/↓ Navigate  enter Save  esc Close
+
+                                                                                           auto · Gemini Helium · medium

@@ -523,6 +523,16 @@ try {
     await page.locator("header.head").getByRole("button", { name: "Gemini 4 Neon. Change the model" }).click();
     await page.waitForFunction(() => window.calls.some((c) => c === "send research /model"));
     assert.equal(await page.locator(".you", { hasText: "/model" }).count(), 0, "no message on its way");
+    // Its own commands behind "/", sent the same way; a "!" is a message there.
+    const toIt = page.getByRole("textbox", { name: "Message Research" });
+    await toIt.fill("/");
+    await page.getByRole("option", { name: /^\/resume/ }).waitFor();
+    await page.getByRole("option", { name: /^\/tide-tables/ }).waitFor();
+    assert.equal(await page.getByRole("option", { name: /^\/(compact|advisor|beam-notes)/ }).count(), 0, "none of Claude's");
+    await toIt.fill("/config");
+    await toIt.press("Enter");
+    await page.waitForFunction(() => window.calls.some((c) => c === "send research /config"));
+    assert.equal(await page.locator(".you", { hasText: "/config" }).count(), 0, "and no message either");
     await page.keyboard.press("Control+`");
     await page.getByRole("tab", { name: "research's screen" }).click();
     await page.getByRole("tab", { name: "research's screen", selected: true }).waitFor();
@@ -871,13 +881,12 @@ try {
     ["start", async () => {
     // New session: the + button, the folder chips, the name that follows the folder; clicking Start starts it.
     const st = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
-    await st.goto(`${at}?synapse&pace`);
+    await st.goto(`${at}?pace`);
     await st.getByRole("button", { name: /^New session/ }).click();
     const name = st.getByLabel("Name", { exact: true });
     await st.getByRole("option", { name: /^notes/ }).click();
     await st.waitForFunction(() => document.querySelectorAll(".dialog input")[1]?.value === "notes-2");
     await st.getByRole("radio", { name: "Gemini" }).click();
-    assert.equal(await st.getByText("Continue the newest conversation").count(), 0, "only Claude continues by folder");
     // Watch for the "not in the list any more" screen while the list catches up with the new session.
     await st.evaluate(() => { window.sawGone = false; new MutationObserver(() => { if (document.body.textContent.includes("is not in the list any more")) window.sawGone = true; }).observe(document.body, { childList: true, subtree: true, characterData: true }); });
     await st.getByRole("button", { name: "Start", exact: true }).click();
@@ -887,6 +896,10 @@ try {
     assert.equal(await st.evaluate(() => window.sawGone), false, "a session just started is not shown as gone");
     // A failed start says why and keeps what was typed; Ctrl+Shift+N opens it from anywhere.
     await st.keyboard.press("Control+Shift+N");
+    // The agent is the one from last time, and Gemini goes on with a folder's newest conversation too.
+    await st.getByRole("radio", { name: "Gemini", checked: true }).waitFor();
+    await st.getByLabel("Folder", { exact: true }).fill("/home/me/Projects");
+    await st.getByText("Continue the newest conversation").waitFor();
     await st.getByLabel("Folder", { exact: true }).fill("~/nowhere");
     await name.fill("try");
     await st.getByRole("button", { name: "Start", exact: true }).click();
@@ -944,12 +957,6 @@ try {
     await st.getByRole("button", { name: /Check the load table/ }).click();
     await st.getByRole("dialog").waitFor({ state: "detached" });
     assert.match(await st.evaluate(() => window.calls.at(-1)), /^start \S+ \/home\/me\/Projects\/research gemini g1 false$/);
-    // Synapse folds open and stays open; a message opens to its answer.
-    await st.getByRole("button", { name: /^Synapse/ }).click();
-    await st.getByText("notes for chapter 4?").click();
-    await st.getByText("Here they are: the summary").waitFor();
-    await st.reload();
-    await st.getByText("notes for chapter 4?").waitFor();
     // The limits say the pace in words.
     await st.getByText("Under today's 30%").waitFor();
     await st.close();
@@ -1009,18 +1016,38 @@ try {
     assert.equal(await f.getByRole("button", { name: "Talk" }).count(), 0);
     await f.close();
     }],
+    ["gemini alone", async () => {
+    // Without Claude: one bar, Gemini's; nothing offers Claude; a new session is Gemini's without a choice.
+    const g = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+    await g.goto(`${at}?noclaude`);
+    await g.getByText("Gemini this week").waitFor();
+    assert.equal(await g.getByRole("meter").count(), 1, "one bar");
+    assert.equal(await g.getByRole("meter").getAttribute("aria-valuenow"), "30");
+    await g.locator('nav button[aria-label^="research"]').click({ button: "right" });
+    await g.getByRole("menuitem", { name: /Rename/ }).waitFor();
+    assert.equal(await g.getByRole("menuitem", { name: /Claude/ }).count(), 0, "no second opinion from who isn't here");
+    await g.keyboard.press("Escape");
+    await g.getByRole("button", { name: /^New session/ }).click();
+    await g.getByLabel("Name", { exact: true }).waitFor();
+    assert.equal(await g.getByRole("radio", { name: "Claude" }).count(), 0);
+    await g.getByRole("option", { name: /^notes/ }).click();
+    await g.waitForFunction(() => document.querySelectorAll(".dialog input")[1]?.value === "notes-2");
+    await g.getByRole("button", { name: "Start", exact: true }).click();
+    await g.waitForFunction(() => / gemini /.test(window.calls.at(-1)));
+    await g.close();
+    }],
     ["settings", async () => {
     // Settings: Ctrl+, opens it; a theme applies at once and stays after a reload; switches write and undo a failure.
     const se = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 820 } });
-    await se.goto(`${at}?synapse`);
+    await se.goto(at);
     await se.locator("nav button").first().waitFor();
     await se.keyboard.press("Control+,");
     const other = colorScheme === "dark" ? "Light" : "Dark";
     await se.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: other }).click();
     assert.equal(await se.evaluate(() => document.documentElement.dataset.theme), other.toLowerCase());
-    await se.getByRole("switch", { name: /^Synapse/ }).click();
+    await se.getByRole("switch", { name: /^Limits/ }).click();
     await se.keyboard.press("Escape");
-    assert.equal(await se.getByRole("button", { name: /^Synapse/ }).count(), 0, "Synapse hidden from the sidebar");
+    assert.equal(await se.locator(".limits").count(), 0, "the limits are off the sidebar");
     await se.reload();
     // After the page is up (under load the reload can be read before the app has set the theme).
     await se.locator("nav button").first().waitFor();

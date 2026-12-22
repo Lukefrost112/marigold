@@ -72,12 +72,11 @@ const states = {
   "least-working": { width: 520, height: 420, do: beam },
   "middle-page": { width: 944, height: 700, do: async (p) => { await beam(p); await p.locator(".talk").getByRole("button", { name: /Deflection before/ }).click(); await p.frameLocator("iframe").getByText("no longer moves").waitFor(); } },
   wide: { width: 1920, height: 1040, scale: 1, do: async (p) => { await beam(p); await p.locator(".talk").getByRole("button", { name: /Deflection before/ }).click(); await p.frameLocator("iframe").getByText("no longer moves").waitFor(); } },
-  // Starting sessions, Synapse and the limits (the sidebar's foot).
+  // Starting sessions and the limits (the sidebar's foot).
   "start-new": { do: async (p) => { await beam(p); await p.getByRole("button", { name: /^New session/ }).click(); await p.getByRole("option", { name: /^footbridge/ }).waitFor(); await p.waitForFunction(() => document.querySelectorAll(".dialog input")[1]?.value === "footbridge-2"); } },
   "start-failed": { do: async (p) => { await beam(p); await p.keyboard.press("Control+Shift+N"); await p.getByLabel("Folder", { exact: true }).fill("~/nowhere"); await p.getByLabel("Name", { exact: true }).fill("try"); await p.getByRole("button", { name: "Start", exact: true }).click(); await p.getByRole("alert").waitFor(); } },
   "start-resume": { do: async (p) => { await beam(p); await p.keyboard.press("Control+Shift+R"); await p.getByText("Speed up the message list").waitFor(); } },
-  "synapse-open": { q: "?synapse", width: 1180, height: 900, do: async (p) => { await beam(p); await p.getByRole("button", { name: /^Synapse/ }).click(); await p.getByText("when is the quiz moved to?").click(); await p.getByText("waiting for an answer").waitFor(); } },
-  "synapse-offline": { q: "?synapseoff", width: 1180, height: 900, do: async (p) => { await beam(p); await p.getByRole("button", { name: /^Synapse/ }).click(); await p.getByText("Can't reach Synapse").waitFor(); } },
+  "gemini-alone": { q: "?noclaude", do: async (p) => { await beam(p); await p.getByText("Gemini this week").waitFor(); } },
   "over-pace": { q: "?over", do: async (p) => { await beam(p); await p.getByText("Over today's 30%").waitFor(); } },
   settings: { do: async (p) => { await beam(p); await p.keyboard.press("Control+,"); await p.getByRole("radiogroup", { name: "Theme" }).waitFor(); } },
   skills: { width: 1180, height: 820, do: async (p) => { await beam(p); await p.keyboard.press("Control+,"); await p.getByRole("button", { name: "Skills" }).click(); await p.getByText("deploy-check").waitFor(); } },

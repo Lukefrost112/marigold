@@ -12,13 +12,13 @@ import { Button, Icon, IconButton, cn, searchFirst } from "./ui";
 // General settings: kept in this window (localStorage), applied at once. No Save button.
 // ---------------------------------------------------------------------------
 
-export interface Prefs { theme: "system" | "light" | "dark"; size: 90 | 100 | 110 | 125; synapse: boolean; limits: boolean }
+export interface Prefs { theme: "system" | "light" | "dark"; size: 90 | 100 | 110 | 125; limits: boolean }
 const KEY = "marigold-prefs";
 // What it was called before 0.1.4: moved once.
 const OLD = "omni-prefs", old = localStorage.getItem(OLD);
 if (old && !localStorage.getItem(KEY)) localStorage.setItem(KEY, old);
 localStorage.removeItem(OLD);
-const DEFAULT: Prefs = { theme: "system", size: 100, synapse: true, limits: true };
+const DEFAULT: Prefs = { theme: "system", size: 100, limits: true };
 let prefs: Prefs = (() => {
   try {
     return { ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
@@ -96,16 +96,15 @@ function General() {
   const setup = useSetup();
   const [failed, setFailed] = useState<string | null>(null);
   // What this machine has something to show for.
-  const [has, setHas] = useState({ synapse: false, limits: true });
-  useEffect(() => void Promise.all([bridge.synapse(false), bridge.limits()]).then(([s, l]) => setHas({ synapse: !!s, limits: !!(l.claude || l.gemini) })).catch(() => {}), []);
+  const [has, setHas] = useState({ limits: true });
+  useEffect(() => void bridge.limits().then((l) => setHas({ limits: !!(l.claude || l.gemini) })).catch(() => {}), []);
   return (
     <div className="flex flex-col gap-2">
       <h3 className="label px-1">{t.looks}</h3>
       <Choice label={t.theme} value={p.theme} options={[["system", t.themeSystem], ["light", t.themeLight], ["dark", t.themeDark]]} onChange={(theme) => setPrefs({ theme })} />
       <Choice label={t.size} value={p.size} options={[[90, "90%"], [100, "100%"], [110, "110%"], [125, "125%"]]} onChange={(size) => setPrefs({ size })} />
       <h3 className="label mt-4 px-1">{t.sidebar}</h3>
-      {has.synapse && <Toggle label={t.synapse} hint={t.synapseHint} on={p.synapse} onChange={(synapse) => setPrefs({ synapse })} />}
-      <Toggle label={t.limitsName} hint={has.limits ? t.limitsHint : t.limitsHow} on={p.limits} onChange={(limits) => setPrefs({ limits })} />
+      <Toggle label={t.limitsName} hint={has.limits ? t.limitsHint : setup && !setup.claude && setup.gemini ? t.limitsHowGemini : t.limitsHow} on={p.limits} onChange={(limits) => setPrefs({ limits })} />
       {setup && <><h3 className="label mt-4 px-1">{t.claudeCode}</h3><Toggle label={t.hooksName} hint={failed ?? t.hooksHint} on={setup.hooks} onChange={(on) => (setFailed(null), void setHooks(on).catch((e) => setFailed(String(e))))} /></>}
       <h3 className="label mt-4 px-1">{t.keysHeading}</h3>
       <dl className="keys">
@@ -170,7 +169,7 @@ function SkillsPage() {
           <section key={g.title} id={`g-${g.title}`} aria-label={g.title} className="skill-group">
             <header>
               <h3 dir="auto">{g.title}</h3>
-              <small>{g.kind === "synced" ? t.syncedNote : g.kind === "plugin" ? t.pluginNote : t.yoursNote}</small>
+              <small>{g.kind === "synced" ? t.syncedNote : g.kind === "gemini" ? t.geminiNote : g.kind === "plugin" ? t.pluginNote : t.yoursNote}</small>
               {g.plugin && <Switch.Root className="switch" aria-label={t.pluginSwitch(g.title)} checked={g.on} disabled={!!data.problem || writing.has(g.plugin)} onCheckedChange={(on) => void setPlugin(g, on)}><Switch.Thumb className="switch-thumb" /></Switch.Root>}
             </header>
             {error && error.at === g.plugin && <p role="alert" className="text-danger">{error.text}</p>}

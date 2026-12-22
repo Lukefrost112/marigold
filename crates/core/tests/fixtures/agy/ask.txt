@@ -1,0 +1,27 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.1
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Orchestrator (Neon)
+   ▄▀▀    ▀▀▄     /home/me/tides
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use your ask-question tool to ask me which colour I like, with three choices. Nothing else.
+
+▸ Thought for 5s, 330 tokens
+  Initial interpretation points toward utilizing an interactive query mechanism to present three distinct color choi...
+
+? Which colour do you like?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which colour do you like?
+
+> 1. Blue
+  2. Green
+  3. Red
+  4. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                                    auto · Orchestrator · Gemini Neon · high · ⚑ 1 needs you · alt+[ agents

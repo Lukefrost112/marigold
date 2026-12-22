@@ -32,6 +32,7 @@ USAGE:
   marigold setup [--remove]  let Claude Code and agy (Gemini) tell Marigold when they need you (their hooks), or take that out
   marigold setup --limits    also show how much of the week is used (through Claude Code's status line)
   marigold version           which version this is
+  marigold limits            ask agy (Gemini) how much of the week is used, if that was a while ago
   marigold where             what Marigold finds on this machine (JSON)
   marigold restore              open again what ran before the computer or the keeper was restarted
   marigold keeper restart       after an update: close every session, start the new keeper, open them again
@@ -89,6 +90,10 @@ fn run(args: &[String]) -> Result<i32> {
         "where" => {
             marigold_core::before::move_in(&marigold_core::paths::bases());
             println!("{}", serde_json::to_string(&marigold_core::setup::here())?);
+            Ok(0)
+        }
+        "limits" => {
+            println!("{}", if marigold_core::gemini_usage::refresh() { "new" } else { "as before" });
             Ok(0)
         }
         "setup" => {

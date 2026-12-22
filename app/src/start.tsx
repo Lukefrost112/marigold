@@ -46,9 +46,9 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
   const [name, setName] = useState("");
   const [named, setNamed] = useState(false); // typed by you: no longer follows the folder
   const setup = useSetup();
-  const [agent, setAgent] = useState<"claude" | "gemini">("claude");
-  // Gemini only (no Claude Code here, or not signed in): Gemini, without a choice to make.
-  useEffect(() => void (setup && !setup.claude && setup.gemini && setAgent("gemini")), [setup]);
+  const [agent, setAgent] = useState<"claude" | "gemini">(() => (localStorage.getItem("agent") === "gemini" ? "gemini" : "claude")); // the one you chose last
+  // Only one of them here (or signed in): that one, without a choice to make.
+  useEffect(() => void (setup && setup.claude !== setup.gemini && setAgent(setup.claude ? "claude" : "gemini")), [setup]);
   const [latest, setLatest] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,7 +83,7 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
     setError(null);
     try {
       if (make) await bridge.makeFolder(folder);
-      onStarted(await bridge.startSession(name.trim(), folder, agent, null, latest && agent === "claude" && !here.length));
+      onStarted(await bridge.startSession(name.trim(), folder, agent, null, latest && !here.length));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -126,7 +126,7 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
           <input className="min-w-0 flex-1 bg-transparent outline-none" dir="auto" spellCheck={false} value={name} onChange={(e) => (setName(e.target.value), setNamed(true), setError(null))} />
         </label>
         {setup?.gemini && setup.claude && <div role="radiogroup" aria-label={t.agent} className="either">
-          {(["claude", "gemini"] as const).map((a) => <Button key={a} role="radio" aria-checked={agent === a} onClick={() => setAgent(a)}>{t.agents[a]}</Button>)}
+          {(["claude", "gemini"] as const).map((a) => <Button key={a} role="radio" aria-checked={agent === a} onClick={() => (localStorage.setItem("agent", a), setAgent(a))}>{t.agents[a]}</Button>)}
         </div>}
       </div>
       <div className="flex min-h-10 items-center gap-4">
@@ -134,10 +134,10 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
           <p role="alert" className="min-w-0 flex-1 text-danger [overflow-wrap:anywhere]">{error}</p>
           {/^Folder not found/.test(error) && <Button className="soft" disabled={busy} onClick={() => void start(true)}>{t.createFolder}</Button>}
         </> : here.length > 0 ? <p role="status" className="min-w-0 flex-1 text-dim">{t.runsHere(here)}</p>
-          : agent === "claude" ? <label className="flex min-w-0 flex-1 items-center gap-3">
+          : <label className="flex min-w-0 flex-1 items-center gap-3">
             <input type="checkbox" className="check" checked={latest} onChange={(e) => setLatest(e.target.checked)} />
             <span>{t.continueLatest}</span>
-          </label> : <span className="flex-1" />}
+          </label>}
         <Button type="submit" className="main" disabled={busy || !name.trim() || !folder}>{busy ? t.starting : t.start}</Button>
       </div>
     </form>

@@ -26,6 +26,7 @@ export function useSetup(): Setup | null {
 }
 
 export const hasGemini = () => known?.gemini ?? false;
+export const hasClaude = () => known?.claude ?? false;
 
 /** Let the agents here (Claude Code, agy) say when they need you, or stop that. */
 export async function setHooks(on: boolean) {

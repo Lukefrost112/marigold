@@ -2,7 +2,7 @@ import { ArrowDown01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatQuestionIco
 import { ContextMenu, Dialog, DropdownMenu } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { bridge } from "./bridge";
-import { hasGemini } from "./first";
+import { hasClaude, hasGemini } from "./first";
 import { t } from "./words";
 import type { Row } from "./types";
 import { Button, Icon } from "./ui";
@@ -17,7 +17,7 @@ export type Act = "rename" | "ask" | "restart" | "stop" | "remove" | "icon" | "n
 export function acts(row: Row): { act: Act; name: string; i: typeof PencilEdit02Icon; danger?: boolean; keys?: string }[] {
   const ended = row.status === "exited";
   // A second opinion: the other agent, for a running Claude or Gemini session.
-  const other = ended || row.agent === "other" || (row.agent === "claude" && !hasGemini()) ? null : row.agent === "claude" ? "Gemini" : "Claude";
+  const other = ended ? null : row.agent === "claude" && hasGemini() ? t.agents.gemini : row.agent === "gemini" && hasClaude() ? t.agents.claude : null;
   return [
     { act: "rename", name: t.rename, i: PencilEdit02Icon, keys: "F2" },
     ...(other ? [{ act: "ask" as const, name: t.askThis(other), i: BubbleChatQuestionIcon }] : []),

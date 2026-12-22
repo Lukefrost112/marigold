@@ -10,7 +10,7 @@ use marigold_core::prefs::{Change, Project, SessionPrefs, TagColor};
 use marigold_core::proto::{Request, SessionInfo, Status};
 use marigold_core::{client, transcript};
 use marigold_host::chats::{Chats, Stamp};
-use marigold_host::desk::{self, Folders, Limits, Past, Synapse};
+use marigold_host::desk::{self, Folders, Limits, Past};
 use marigold_host::files::{self, Served, Shown};
 use marigold_host::skills;
 use marigold_host::term::{self, Event, Terms};
@@ -256,6 +256,9 @@ fn follow_chat(app: AppHandle) {
             let Some(s) = db.selected.as_ref().and_then(|n| db.sessions.iter().find(|s| s.name == *n)) else { continue };
             (db.generation, db.have, s.clone(), chat_file(s, &db.records))
         };
+        // agy says what it has open, and what waits in its queue, only on its screen.
+        let gemini = Agent::of(&session.argv) == Agent::Gemini && session.status != Status::Exited;
+        let panel = gemini.then(|| screen_text(&session.name).ok()).flatten();
         let event = |missing, stamp, update| ChatEvent { session: session.name.clone(), generation, first: answered != generation, stamp, missing, update };
         match path {
             Some(path) => {
@@ -286,6 +289,9 @@ fn follow_chat(app: AppHandle) {
                 if let Some(s) = screen {
                     t.see(&s);
                 }
+                if gemini {
+                    t.see_agy(panel.as_deref().filter(|_| session.status == Status::Working));
+                }
                 if let Some(u) = t.poll() {
                     let _ = app.emit("chat", event(false, (id, t.given()), Some(u)));
                     answered = generation;
@@ -302,7 +308,7 @@ fn follow_chat(app: AppHandle) {
         // While this window goes through Claude's lists itself, what is on the screen is no menu for the person.
         let Ok(_free) = keyboard_of(&session.name).try_lock() else { continue };
         // The question on its screen, while it waits for one.
-        let question = (session.status == Status::Waiting).then(|| screen_text(&session.name).ok()).flatten().and_then(|s| chat::question(&s));
+        let question = (session.status == Status::Waiting).then(|| screen_text(&session.name).ok()).flatten().filter(|s| !gemini || chat::menu(s).is_none()).and_then(|s| chat::question(&s));
         if asked.as_ref() != Some(&(generation, question.clone())) {
             let _ = app.emit("question", serde_json::json!({ "session": session.name, "question": question }));
             asked = Some((generation, question));
@@ -310,7 +316,8 @@ fn follow_chat(app: AppHandle) {
         // A menu that a command opened. Nothing else tells of it, so its screen is read, every other time.
         let new = menu.as_ref().is_none_or(|(g, _)| *g != generation);
         if new || tick % 2 == 0 {
-            let may = Agent::of(&session.argv) == Agent::Claude && matches!(session.status, Status::Idle | Status::Working);
+            // With one of agy's open its session counts as waiting.
+            let may = gemini || Agent::of(&session.argv) == Agent::Claude && matches!(session.status, Status::Idle | Status::Working);
             let open = may.then(|| screen_text(&session.name).ok()).flatten().and_then(|s| chat::menu(&s));
             if new || menu.as_ref().is_some_and(|(_, m)| *m != open) {
                 let _ = app.emit("menu", serde_json::json!({ "session": session.name, "menu": open }));
@@ -370,12 +377,32 @@ fn send(name: String, text: String) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(60));
     }
     let command = text.starts_with('/').then(|| name.clone());
-    input(name, text, true, None)?;
+    input(name.clone(), text, true, None)?;
+    if command.is_some() {
+        unknown_to_agy(&name)?;
+    }
     *LAST.lock().unwrap() = command.map(|n| (n, std::time::Instant::now()));
     Ok(())
 }
 
-/// With what is in Claude's queue, and without waiting for its turn to end ([`desk::send_now`]).
+/// A "/" command agy doesn't know stays in its prompt, and the next message would be added to it: out again, and said.
+fn unknown_to_agy(name: &str) -> Result<(), String> {
+    let gemini = client::request(&Request::List).is_ok_and(|r| r.sessions.iter().any(|s| s.name == name && Agent::of(&s.argv) == Agent::Gemini));
+    // It says so after some 400 ms.
+    for _ in 0..if gemini { 20 } else { 0 } {
+        std::thread::sleep(Duration::from_millis(60));
+        let Ok(screen) = screen_text(name) else { continue };
+        if chat::menu(&screen).is_some() {
+            break;
+        }
+        let Some(line) = Some(&screen).and_then(|s| s.lines().rev().find(|l| l.starts_with(chat::AGY_UNKNOWN)).map(|l| l.trim_end().to_string())) else { continue };
+        typed(name, "\x15", &line).map_err(|e| format!("{e:#}"))?;
+        return Err(format!("Gemini doesn't know {}", &line[chat::AGY_UNKNOWN.len()..]));
+    }
+    Ok(())
+}
+
+/// With what is in the agent's queue, and without waiting for its turn to end ([`desk::send_now`]).
 #[tauri::command(async)]
 fn send_now(name: String, text: String) -> Result<(), String> {
     let _one = keyboard(&name);
@@ -728,14 +755,6 @@ fn limits() -> Limits {
     desk::limits()
 }
 
-/// The Synapse feed as last polled; `fast`: its section is open, so poll every 5 s, not 30.
-#[tauri::command]
-fn synapse(feed: State<'_, Feed>, fast: bool) -> Option<Synapse> {
-    let poller = feed.0.as_ref()?;
-    poller.set_fast(fast);
-    Some(desk::synapse_from(&poller.get()))
-}
-
 /// What is missing on this machine, if anything. It starts a program in Linux: not on the window's thread.
 #[tauri::command(async)]
 fn setup() -> desk::Setup {
@@ -746,9 +765,6 @@ fn setup() -> desk::Setup {
 fn set_hooks(on: bool) -> Result<String, String> {
     desk::set_hooks(on).map_err(|e| format!("{e:#}"))
 }
-
-/// Synapse's poller; `None` when it is off (`MARIGOLD_SYNAPSE=0`, and in test runs).
-struct Feed(Option<marigold_core::synapse_feed::FeedPoller>);
 
 /// Talking: the microphone while it records, Whisper, and the bar's key.
 #[derive(Default)]
@@ -1015,7 +1031,7 @@ fn smoke_voice(args: &[String]) -> Option<()> {
     Some(())
 }
 
-/// `--desk-smoke <out>`: read the limits, folders, past conversations and one Synapse poll, with timings. Starts nothing.
+/// `--desk-smoke <out>`: read the limits, folders, and past conversations, with timings. Starts nothing.
 fn smoke_desk(args: &[String]) -> Option<()> {
     let at = args.iter().position(|a| a == "--desk-smoke")?;
     let out = args.get(at + 1)?.clone();
@@ -1066,16 +1082,6 @@ fn smoke_desk(args: &[String]) -> Option<()> {
         Ok(r) => r.sessions.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", "),
         Err(e) => format!("{e:#}"),
     });
-    let synapse = marigold_core::synapse_feed::FeedPoller::start(|| {});
-    report += &time("synapse", &mut || {
-        let Some(p) = &synapse else { return "off".into() };
-        for _ in 0..150 {
-            if p.get().tried { break }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        let s = desk::synapse_from(&p.get());
-        format!("state {} · {} bots · {} messages · {} waiting", s.state, s.bots.len(), s.messages.len(), s.waiting)
-    });
     let _ = std::fs::write(out, report);
     Some(())
 }
@@ -1120,7 +1126,7 @@ fn main() {
         .manage(Voice::default())
         .invoke_handler(tauri::generate_handler![
             sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, interrupt, screen, open_link, hide_bar, show_file, file_stamp, open_outside, term_open, term_input, term_resize,
-            term_drawn, term_close, window, voice_start, voice_stop, folders, past, suggest_name, start_session, limits, synapse, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output
+            term_drawn, term_close, window, voice_start, voice_stop, folders, past, suggest_name, start_session, limits, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output
         ])
         .setup(move |app| {
             // Taken by another program: the bar is then simply not on a key.
@@ -1137,13 +1143,16 @@ fn main() {
                     let _ = std::fs::write(&file, format!("sessions={rows} items={items} missing={}\n", v["missing"]));
                 });
             }
-            // Synapse, read-only: Marigold's poller and this one share one answer file.
-            let to = app.handle().clone();
-            let poller = if test_run() { None } else { marigold_core::synapse_feed::FeedPoller::start(move || drop(to.emit("synapse", ()))) };
-            app.manage(Feed(poller));
             // Past conversations take seconds to read from Windows: read them now, so Resume opens at once.
             if !test_run() {
                 std::thread::Builder::new().name("past".into()).spawn(|| drop(desk::conversations()))?;
+            }
+            // Gemini's numbers, also when no session of Marigold's has said them lately.
+            if !test_run() {
+                std::thread::Builder::new().name("ask limits".into()).spawn(|| loop {
+                    desk::refresh_limits();
+                    std::thread::sleep(Duration::from_secs(600));
+                })?;
             }
             // The limits files change about once a minute.
             let to = app.handle().clone();

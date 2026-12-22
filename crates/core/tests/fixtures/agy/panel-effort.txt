@@ -1,0 +1,28 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.1
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini Helium (Medium)
+   ▄▀▀    ▀▀▄     /home/me/tides
+  ▄▀▀      ▀▀▄
+
+> /config
+  ⎿  Exited /config command
+
+> /help
+  ⎿  Exited /help command
+
+> /skills
+  ⎿  Exited /skills command
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Set Effort
+
+  ◂      ●━━━━━━━━━━◉──────────○──────────○      ▸
+        low      medium      high       xhigh   
+    Balanced speed and reasoning quality for most tasks  (current)
+
+Keyboard: ←/→ Effort  enter Select  esc Go Back
+
+                                                                                           auto · Gemini Helium · medium

@@ -214,17 +214,35 @@ pub fn agy_history() -> PathBuf {
     crate::paths::home().join(".gemini/antigravity-cli/history.jsonl")
 }
 
+/// What the first line of agy's conversation file says a person asked, and when. A subagent's begins otherwise.
+fn agy_first(path: &Path) -> Option<(String, u64)> {
+    use std::io::{BufRead, Read};
+    let mut line = String::new();
+    std::io::BufReader::new(std::fs::File::open(path).ok()?.take(1 << 20)).read_line(&mut line).ok()?;
+    let v: Value = serde_json::from_str(&line).ok()?;
+    let s = |k: &str| v.get(k).and_then(Value::as_str);
+    let said = s("content").filter(|_| s("type") == Some("USER_INPUT"))?.split_once("<USER_REQUEST>")?.1;
+    Some((said.trim_start().to_string(), crate::transcript::parse_iso_ms(s("created_at")?)?))
+}
+
 /// The Gemini conversations typed in, newest first, from agy's `history` (one small file): the folder, what was asked
 /// first and last, how often. Its database would have more, but it needs SQLite, which the window can't count on. One
-/// whose conversation file (`transcript`) is gone is left out: there is nothing to show or go on with. So is a one-off
+/// whose conversation file (in `brain`) is gone is left out: there is nothing to show or go on with. So is a one-off
 /// `agy -p`, which has no conversation in the history.
-pub fn agy_scan(history: &Path, transcript: impl Fn(&str) -> PathBuf) -> Vec<Conversation> {
+pub fn agy_scan(history: &Path, brain: &Path) -> Vec<Conversation> {
+    let transcript = |id: &str| crate::transcript::agy_file_in(brain, id);
     let Ok(text) = std::fs::read_to_string(history) else { return Vec::new() };
     let mut all: Vec<Conversation> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
+    let mut loose: Vec<(u64, String, String)> = Vec::new(); // when, what, where
     for line in text.lines() {
         let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
         let s = |k: &str| v.get(k).and_then(Value::as_str);
+        if s("conversationId").is_none_or(str::is_empty) && s("type") != Some("slash_command") {
+            let ms = v.get("timestamp").and_then(|t| t.as_str().and_then(|t| t.parse::<u64>().ok()).or(t.as_u64())).unwrap_or(0);
+            loose.push((ms, s("display").unwrap_or("").trim().to_string(), s("workspace").unwrap_or("").to_string()));
+            continue;
+        }
         // Part of a path below: a conversation id only.
         let Some(id) = s("conversationId").filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) else { continue };
         let when = v.get("timestamp").and_then(|t| t.as_str().and_then(|t| t.parse::<u64>().ok()).or(t.as_u64())).unwrap_or(0) / 1000;
@@ -251,6 +269,18 @@ pub fn agy_scan(history: &Path, transcript: impl Fn(&str) -> PathBuf) -> Vec<Con
             c.last_prompt = Some(p.to_string());
             c.prompts = c.prompts.map(|n| n + 1);
         }
+    }
+    // The first message of a conversation can be there without its id (agy up to 1.6): one with a single message is
+    // known only from its own file, and the line of that moment has its folder.
+    for id in std::fs::read_dir(brain).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()) {
+        if at.contains_key(&id) {
+            continue;
+        }
+        let path = transcript(&id);
+        let Some((said, when)) = agy_first(&path) else { continue };
+        let first = loose.iter().find(|(ms, text, _)| ms.abs_diff(when) < 120_000 && !text.is_empty() && said.starts_with(text.as_str()));
+        let Some((ms, text, cwd)) = first else { continue }; // `agy -p`
+        all.push(Conversation { id, path, cwd: cwd.clone(), title: None, first_prompt: Some(text.clone()), last_prompt: Some(text.clone()), prompts: Some(1), modified: ms / 1000, size: 0, automated: false, agent: Agent::Gemini });
     }
     all.retain_mut(|c| {
         let Ok(meta) = std::fs::metadata(&c.path) else { return false };
@@ -607,7 +637,7 @@ mod tests {
     #[test]
     #[ignore]
     fn agy_conversations_here() {
-        let all = agy_scan(&agy_history(), crate::transcript::agy_file);
+        let all = agy_scan(&agy_history(), &crate::transcript::agy_brain());
         for c in &all {
             println!("{} {} prompts={:?} modified={} first={} chars", &c.id[..8], c.project(), c.prompts, c.modified, c.first_prompt.as_deref().map_or(0, |p| p.chars().count()));
         }
@@ -628,21 +658,29 @@ mod tests {
             r#"{"display":"And the tests","timestamp":"5000000","workspace":"/home/u/a","conversationId":"aaa-1"}"#,
             r#"{"display":"gone","timestamp":"6000000","workspace":"/home/u/c","conversationId":"ccc-3"}"#,
             r#"{"display":"sly","timestamp":"7000000","workspace":"/home/u/c","conversationId":"../../x"}"#,
+            r#"{"display":"Only this","timestamp":"8000000","workspace":"/home/u/d"}"#,
             "not json",
         ].join("\n")).unwrap();
-        let file = |id: &str| dir.join(format!("{id}.jsonl"));
-        for id in ["aaa-1", "bbb-2"] {
-            std::fs::write(file(id), "{}").unwrap();
+        let file = |id: &str| crate::transcript::agy_file_in(&dir, id);
+        // The last three aren't in the history by their id: one message, which is; a one-off (`agy -p`); a subagent.
+        for (id, first) in [
+            ("aaa-1", "{}"), ("bbb-2", "{}"),
+            ("ddd-4", r#"{"type":"USER_INPUT","created_at":"1970-01-01T02:13:21Z","content":"<USER_REQUEST>\nOnly this\n</USER_REQUEST>"}"#),
+            ("eee-5", r#"{"type":"USER_INPUT","created_at":"1970-01-01T05:00:00Z","content":"<USER_REQUEST>\nOnly this\n</USER_REQUEST>"}"#),
+            ("fff-6", r#"{"type":"SYSTEM_MESSAGE","created_at":"1970-01-01T02:13:21Z","content":"Only this"}"#),
+        ] {
+            std::fs::create_dir_all(file(id).parent().unwrap()).unwrap();
+            std::fs::write(file(id), first).unwrap();
         }
         // Written long ago: the prompts say when.
-        for id in ["aaa-1", "bbb-2"] {
+        for id in ["aaa-1", "bbb-2", "ddd-4"] {
             std::fs::File::options().write(true).open(file(id)).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
         }
-        let got = agy_scan(&history, file);
+        let got = agy_scan(&history, &dir);
         let seen: Vec<_> = got.iter().map(|c| (c.id.as_str(), c.cwd.as_str(), c.first_prompt.as_deref(), c.last_prompt.as_deref(), c.prompts, c.modified)).collect();
-        assert_eq!(seen, [("aaa-1", "/home/u/a", Some("Fix the build"), Some("And the tests"), Some(2), 5000), ("bbb-2", "/home/u/b", Some("Ask me first"), Some("Ask me first"), Some(1), 4000)]);
+        assert_eq!(seen, [("ddd-4", "/home/u/d", Some("Only this"), Some("Only this"), Some(1), 8000), ("aaa-1", "/home/u/a", Some("Fix the build"), Some("And the tests"), Some(2), 5000), ("bbb-2", "/home/u/b", Some("Ask me first"), Some("Ask me first"), Some(1), 4000)]);
         assert!(got.iter().all(|c| c.agent == Agent::Gemini));
-        assert!(agy_scan(&dir.join("none.jsonl"), file).is_empty());
+        assert!(agy_scan(&dir.join("none.jsonl"), &dir).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

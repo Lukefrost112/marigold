@@ -22,6 +22,10 @@ test("a message is on its way until it is seen, also when Claude writes the pict
   expect(stillOnWay([pic], [you("a")], ["Is that right?"], 2000)).toEqual([pic]);
   expect(stillOnWay([way("b", false)], [you("a"), you("b")], [], 2000)).toEqual([]);
   expect(stillOnWay([pic], [you("a")], [], 40_000)).toEqual([]);
+  // Gemini's queue cuts a long one, and becomes one message.
+  const long = way("Second: a rather long message that does not fit");
+  expect(stillOnWay([long], [], ["Second: a rather long mess..."], 2000)).toEqual([]);
+  expect(stillOnWay([way("First"), long], [you("a"), you("First\n  Second: a rather long message that does not fit")], [], 2000)).toEqual([]);
 });
 test("what you say while the advisor is asked doesn't hide it; being asked again does", () => {
   const ask = (until_ms: number | null): Item => ({ kind: "advice", model: null, since_ms: 1, until_ms, failed: false, text: null });
@@ -232,6 +236,9 @@ test("the list finds the start of a name first, then the inside, then what it do
 });
 test("the keys of a menu come from its last line", () => {
   expect(menuKeys("↑/↓ to navigate · s to use this session only · enter to save · esc to cancel").map((k) => k.keys.join())).toEqual(["up,down", "s", "enter"]);
+  expect(menuKeys("Keyboard: ↑/↓ Navigate  ←/→ Page  ctrl+f Grouped View  enter Select  f4 Delete\n  esc Go back / Clear search").map((k) => [k.keys.join(), k.label])).toEqual([["up,down", "Navigate"], ["left,right", "Page"], ["enter", "Select"]]);
+  expect(menuKeys("↑/↓ Scroll · pgup/pgdown Page · esc Close").map((k) => k.label)).toEqual(["Scroll"]);
+  expect(menuKeys("Keyboard: ↑/↓ Navigate  enter View output  k Kill Task").map((k) => k.keys.join())).toEqual(["up,down", "enter"]);
   expect(menuKeys("↓ to navigate · ↑ to switch tabs · / to search · esc to go back").map((k) => k.label)).toEqual(["navigate", "switch tabs"]);
 });
 test("a command is on its way until the chat has one more, and one that failed is gone at once", () => {

@@ -193,6 +193,8 @@ pub struct Update {
 #[derive(Default)]
 struct Queue {
     waiting: Vec<Waiting>,
+    /// agy's, which is only on its screen.
+    on_screen: Vec<String>,
 }
 
 struct Waiting {
@@ -287,6 +289,7 @@ impl Queue {
             ChatItem::You { text, from: None, .. } => Some(text),
             _ => None,
         })
+        .chain(self.on_screen.iter().cloned())
         .collect()
     }
 }
@@ -398,6 +401,11 @@ impl Tail {
 
     pub fn see(&mut self, screen: &str) {
         self.queue.see(screen);
+    }
+
+    /// The same for agy: all of its queue comes from its screen; none when it isn't at work.
+    pub fn see_agy(&mut self, screen: Option<&str>) {
+        self.queue.on_screen = screen.map(agy_queue).unwrap_or_default();
     }
 
     /// New lines since the last call; `None` when nothing shown has changed.
@@ -580,7 +588,55 @@ pub(crate) fn prompt_box(lines: &[&str]) -> Option<usize> {
     lines[top + 1..bottom].iter().any(|l| l.starts_with(['❯', '!'])).then_some(top)
 }
 
+/// A screen that agy (Gemini) opened over its prompt (/model, /config, /usage). Its own questions end differently: their
+/// keys don't come after "Keyboard:", and Esc is there to skip or cancel. Under the keys stands one more line, its status.
+fn agy_panel(screen: &str) -> Option<Menu> {
+    // As they are, spaces at the end too: a key goes only with what is on the screen.
+    let raw: Vec<&str> = screen.lines().collect();
+    let lines: Vec<&str> = raw.iter().map(|l| l.trim_end()).collect();
+    let status = lines.iter().rposition(|l| !l.is_empty())?;
+    let last = lines[..status].iter().rposition(|l| !l.is_empty())?;
+    // Too long for one line, the keys go on in the next.
+    let first = lines[..last].iter().rposition(|l| l.is_empty()).map_or(0, |i| i + 1);
+    let hint = (first..=last).rev().find(|&i| lines[i].starts_with("Keyboard: ") || lines[i].ends_with(" · esc Close"))?;
+    let keys = raw[hint..=last].join("\n").trim().to_string();
+    // Its prompt stands above, unless the panel is taller than the screen.
+    let edge = |i: &usize| lines[*i].starts_with("────");
+    let start = (0..hint).rev().filter(edge).find(|&i| i > 1 && lines[i - 1].starts_with('>') && edge(&(i - 2))).map_or(0, |i| i + 1);
+    let shown = &lines[start..hint];
+    // Choices only where Enter takes one: in /config it changes a value, and /resume has pages of them.
+    let picks = ["enter Select", "enter Save", "enter Confirm"].iter().any(|k| keys.contains(k)) && !["←/→ Change", "←/→ Page"].iter().any(|k| keys.contains(k));
+    let question = picks.then(|| plain_menu(&raw[start..hint].join("\n"), '>')).flatten();
+    let indent = shown.iter().filter(|l| !l.is_empty()).map(|l| l.chars().take_while(|c| *c == ' ').count()).min().unwrap_or(0);
+    let text = shown.iter().map(|l| l.chars().skip(indent).collect::<String>()).collect::<Vec<_>>().join("\n").trim_matches('\n').to_string();
+    Some(Menu { text, hint: keys, question })
+}
+
+/// agy's queue: "▸ the message" for each, right above its prompt, the last with how to send them now, or that it does.
+/// A long one is cut ("...").
+pub fn agy_queue(screen: &str) -> Vec<String> {
+    const NOW: &str = "(alt+m to send immediately)";
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
+    let Some(bottom) = lines.iter().rposition(|l| l.starts_with("────")) else { return Vec::new() };
+    let Some(top) = lines[..bottom].iter().rposition(|l| l.starts_with("────")) else { return Vec::new() };
+    let sending = top > 0 && lines[top - 1].trim_start().starts_with("⎿  Sending to agent");
+    let end = top - sending as usize;
+    if !sending && !(end > 0 && lines[end - 1].ends_with(NOW)) {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = lines[..end].iter().rev().map_while(|l| l.strip_prefix("▸ ")).map(|l| l.trim_end_matches(NOW).trim().to_string()).collect();
+    out.reverse();
+    out
+}
+
+/// What agy says in its prompt when it doesn't know a "/" command. The command still stands there, and the next message
+/// would be added to it.
+pub const AGY_UNKNOWN: &str = "> Unknown command: ";
+
 pub fn menu(screen: &str) -> Option<Menu> {
+    if let Some(m) = agy_panel(screen) {
+        return Some(m);
+    }
     let mut lines: Vec<&str> = screen.lines().collect();
     while lines.last().is_some_and(|l| l.trim().is_empty()) {
         lines.pop();
@@ -632,11 +688,18 @@ pub fn in_the_way(name: &str, screen: &str) -> Option<String> {
     if let Some(who) = crate::helpers::in_front(screen) {
         return Some(format!("{name}'s terminal is showing its subagent \"{who}\", and a message would go to that one. Choose main in the list there first."));
     }
+    if let Some(m) = agy_panel(screen) {
+        return Some(menu_in_the_way(name, &m));
+    }
     // agy's question takes the Enter after a message as its answer (its first choice is "Yes").
     if agy_menu(screen) {
         return Some(format!("{name} is waiting for an answer: answer its question first"));
     }
-    menu(screen).map(|m| format!("{name} has a menu open ({}): choose something in it or close it first.", m.text.lines().next().unwrap_or("").trim()))
+    menu(screen).map(|m| menu_in_the_way(name, &m))
+}
+
+fn menu_in_the_way(name: &str, m: &Menu) -> String {
+    format!("{name} has a menu open ({}): choose something in it or close it first.", m.text.lines().next().unwrap_or("").trim())
 }
 
 /// The "!" command standing in the prompt. (Its "! for shell mode" below is not always drawn.)
@@ -873,6 +936,46 @@ mod tests {
         }
         // Elsewhere the word is only a word.
         assert_eq!(question("Which?\n\n❯ 1. Yes\n     Next\n  2. No\n").unwrap().choices[0].detail, "Next");
+    }
+
+    #[test]
+    fn agy_panels_are_menus() {
+        let panel = |name: &str| std::fs::read_to_string(format!("{}/tests/fixtures/agy/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        for (name, first, choices) in [
+            ("model", "Switch Model", 7), ("panel-permissions", "Permission Config Editor", 3), ("panel-config", "", 0), ("panel-resume", "CLI    Other", 0),
+            ("panel-effort", "Set Effort", 0), ("panel-usage", "", 0), ("panel-context", "", 0), ("panel-help", "Antigravity CLI", 0), ("panel-skills", "Skills", 0),
+        ] {
+            let screen = panel(name);
+            let m = menu(&screen).unwrap_or_else(|| panic!("{name} is a menu"));
+            assert!(m.text.trim_start().starts_with(first), "{name}: {}", m.text);
+            assert_eq!(m.question.as_ref().map_or(0, |q| q.choices.len()), choices, "{name}");
+            assert!(screen.contains(&m.hint), "{name}: a key goes with the line as it is on the screen");
+            assert!(m.question.is_none_or(|q| screen.contains(&q.anchor)), "{name}: so does a choice");
+            assert!(in_the_way("s", &screen).unwrap().contains("menu open"), "{name}: nothing is typed into it");
+        }
+        // While its pointer goes through the models, what stands under them changes, and the list stays the same.
+        let (at, moved) = (menu(&panel("model")).unwrap().question.unwrap(), menu(&panel("model-moved")).unwrap().question.unwrap());
+        assert_eq!((&at.text, &at.choices, at.pointer, moved.pointer), (&moved.text, &moved.choices, 4, 6));
+        // Its questions stay questions, and its prompt is free.
+        for name in ["permission", "trust", "ask"] {
+            assert_eq!(menu(&panel(name)), None, "{name}");
+            assert!(question(&panel(name)).is_some() && in_the_way("s", &panel(name)).is_some(), "{name}");
+        }
+        for name in ["working", "idle-with-list", "interrupted", "queue", "queue-sending"] {
+            assert_eq!((menu(&panel(name)), in_the_way("s", &panel(name))), (None, None), "{name}");
+        }
+    }
+
+    #[test]
+    fn agy_queue_is_read_from_its_screen() {
+        let q = agy_queue(include_str!("../tests/fixtures/agy/queue.txt"));
+        assert_eq!(q.len(), 2);
+        assert_eq!(q[0], "First: also mention a cat.");
+        assert!(q[1].starts_with("Second: a rather long message") && q[1].ends_with("..."), "{}", q[1]);
+        assert_eq!(agy_queue(include_str!("../tests/fixtures/agy/queue-sending.txt")).len(), 2);
+        for none in [include_str!("../tests/fixtures/agy/working.txt"), include_str!("../tests/fixtures/agy/idle-with-list.txt"), include_str!("../tests/fixtures/agy/model.txt"), ""] {
+            assert!(agy_queue(none).is_empty());
+        }
     }
 
     #[test]

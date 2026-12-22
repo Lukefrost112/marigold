@@ -39,9 +39,9 @@ const PRESSED: Record<string, string> = { ArrowUp: "up", ArrowDown: "down", Arro
 const HERE = "use this session only";
 const cap = (s: string) => (s === HERE ? t.useHere : s.charAt(0).toUpperCase() + s.slice(1));
 
-/** A menu that a command opened in Claude: its choices as buttons, or else its screen with the keys it takes.
+/** A menu that a command opened in the agent: its choices as buttons, or else its screen with the keys it takes.
  *  Until it is closed, nothing can be sent: it would be typed into the menu. */
-export function MenuCard({ name, title, menu, onMenu, onError }: { name: string; title: string | undefined; menu: OpenMenu; onMenu: (m: OpenMenu | null) => void; onError: (e: string) => void }) {
+export function MenuCard({ name, agent, title, menu, onMenu, onError }: { name: string; agent: string; title: string | undefined; menu: OpenMenu; onMenu: (m: OpenMenu | null) => void; onError: (e: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [once, setOnce] = useState(false);
   const [whole, setWhole] = useState(false);
@@ -89,7 +89,7 @@ export function MenuCard({ name, title, menu, onMenu, onError }: { name: string;
         all[at < 0 ? q.pointer : (at + (key === "up" ? all.length - 1 : 1)) % all.length]?.focus();
       } else if (!q && key && takes.has(key) && e.target === screen.current) (e.preventDefault(), press(key));
     }}>
-      <h2 dir="auto">{q ? first : title ?? t.menuOpen}</h2>
+      <h2 dir="auto">{q ? first : title ?? t.menuOpen(agent)}</h2>
       {about && <small dir="auto" className="[overflow-wrap:anywhere]">{about}</small>}
       {q ? (
         <div className="choices">

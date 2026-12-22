@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Limits, Listing, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Synapse, Which } from "./types";
+import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Limits, Listing, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Which } from "./types";
 
 /** Everything the page asks of the program behind it. */
 export interface Bridge {
@@ -64,9 +64,6 @@ export interface Bridge {
   setup(): Promise<Setup>;
   /** Let Claude Code report to Marigold, or stop that. */
   setHooks(on: boolean): Promise<string>;
-  /** `fast` while its section is open. Null: Synapse is off. */
-  synapse(fast: boolean): Promise<Synapse | null>;
-  onSynapse(f: () => void): () => void;
   /** Every skill Claude Code can load, grouped. */
   skills(): Promise<Skills>;
   /** Turn one of your skills on or off (skillOverrides in ~/.claude/settings.json). */
@@ -175,8 +172,6 @@ const tauri: Bridge = {
   onLimits: (f) => on("limits", f),
   setup: () => invoke("setup"),
   setHooks: (on) => invoke("set_hooks", { on }),
-  synapse: (fast) => invoke("synapse", { fast }),
-  onSynapse: (f) => on("synapse", () => f()),
   voiceStart: (words, language) => invoke("voice_start", { words, language }),
   voiceStop: (keep) => invoke("voice_stop", { keep }),
   onTalk: (f) => on("talk", f),

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
-import { asCommand, went } from "./commands";
-import type { Item } from "./types";
+import { asCommand, isGeminis, went } from "./commands";
+import type { Agent, Item } from "./types";
 
 /** What is typed for each session and not sent yet. It belongs to the session, not to the
  *  box on the screen: switching away while it is being sent must neither lose it nor send
@@ -81,7 +81,12 @@ export const useOnWay = (name: string) => useSyncExternalStore(listen, () => way
 export function stillOnWay(all: OnWay[], items: Item[], queue: string[], now = Date.now()): OnWay[] {
   // Claude writes "[Image #3]" for the path of a picture.
   const same = (s: string) => s.replace(/\[Image #\d+\]|'[^'\n]+\.(?:png|jpe?g|gif|webp)'|\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
-  const left = all.filter((w, i) => now - w.at < 30_000 && items.length >= w.after && !queue.some((q) => same(q) === same(w.text)) && items.slice(w.after).filter((x) => x.kind === "you" && !x.from).length <= i);
+  // Gemini cuts a long one in its queue, and reads all of the queue as one message.
+  const has = (q: string, w: OnWay) => same(q) === same(w.text) || (q.endsWith("...") && q.length > 23 && same(w.text).startsWith(same(q.slice(0, -3))));
+  const left = all.filter((w, i) => {
+    const said = items.slice(w.after).filter((x) => x.kind === "you" && !x.from) as Extract<Item, { kind: "you" }>[];
+    return now - w.at < 30_000 && items.length >= w.after && !queue.some((q) => has(q, w)) && said.length <= i && !(w.queued && said.some((x) => same(x.text).includes(same(w.text))));
+  });
   return left.length < all.length ? left : all;
 }
 export function arrived(name: string, items: Item[], queue: string[]) {
@@ -101,16 +106,18 @@ export async function sendCommand(name: string, command: string, working: boolea
 
 /** Send it; on failure it comes back. False when there was nothing to send, or it is on its way.
  *  `now`: Claude is at work and reads it at once, with whatever waits in its queue. */
-export async function sendDraft(name: string, now = false, claude = false, working = false): Promise<boolean> {
+export async function sendDraft(name: string, now = false, agent: Agent = "other", working = false): Promise<boolean> {
   const text = draft(name);
   const going = picsOf(name);
   if ((!text.trim() && !going.length) || sending.has(name)) return false;
   sending.add(name);
   changed();
   const whole = withPaths(text.trim(), going.map((p) => p.path));
-  const command = claude ? asCommand(whole) : null;
+  const command = agent === "claude" ? asCommand(whole) : null;
+  // Gemini writes nothing down about its own commands: what they do is their menu, and there is nothing to wait for.
+  const silent = agent === "gemini" && isGeminis(asCommand(whole)?.name ?? "");
   const way: OnWay = { id: ++last, text: whole, at: Date.now(), after: lengths.get(name) ?? 0, queued: working && !now };
-  if (!command) setWays(name, [...(ways.get(name) ?? []), way]);
+  if (!command && !silent) setWays(name, [...(ways.get(name) ?? []), way]);
   const back = command ? went(name, command.input, command.shell, working) : () => setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== way.id));
   // It leaves the box as it comes into the chat, in one picture. If it doesn't get there it is back, before what was typed since.
   setDraft(name, "");
@@ -122,7 +129,7 @@ export async function sendDraft(name: string, now = false, claude = false, worki
   };
   try {
     // A command waits for its turn: "now" is for messages.
-    await (now && !command ? bridge.sendNow : bridge.send)(name, whole).catch((e) => (again(), Promise.reject(e)));
+    await (now && !command && !silent ? bridge.sendNow : bridge.send)(name, whole).catch((e) => (again(), Promise.reject(e)));
     return true;
   } finally {
     sending.delete(name);

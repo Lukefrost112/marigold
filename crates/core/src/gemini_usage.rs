@@ -103,6 +103,49 @@ pub fn read() -> Option<GeminiUsage> {
     serde_json::from_slice(&std::fs::read(path()).ok()?).ok()
 }
 
+/// What `agy usage --json` says, for the bar before the first answer of a session that Marigold started. Its buckets have
+/// the names of the status line's, and it costs nothing.
+pub fn from_usage(v: &Value, now_ms: u64) -> Option<GeminiUsage> {
+    let groups = v.pointer("/command/data/groups")?.as_array()?;
+    let buckets: serde_json::Map<String, Value> = groups.iter().filter_map(|g| g.get("buckets")?.as_array()).flatten().filter_map(|b| Some((b.get("id")?.as_str()?.to_string(), b.clone()))).collect();
+    from_statusline(&serde_json::json!({ "quota": buckets }), now_ms)
+}
+
+/// Older than this, the numbers are asked for again.
+#[cfg(unix)]
+const FRESH_MS: u64 = 10 * 60_000;
+
+/// `marigold limits`: ask agy when what we have is old. Only where somebody has signed in to it. True when there is something new.
+#[cfg(unix)]
+pub fn refresh() -> bool {
+    let now = crate::live::now_ms();
+    let had = read();
+    if had.as_ref().is_some_and(|u| u.updated_ms + FRESH_MS > now) || !crate::paths::home().join(".gemini/antigravity-cli/antigravity-oauth-token").is_file() {
+        return false;
+    }
+    let Some(agy) = crate::paths::find_program_as_you("agy").map(|p| p.0) else { return false };
+    // It asks Google: not for longer than this, whatever the network does.
+    let Ok(out) = std::process::Command::new("timeout").arg("20").arg(agy).args(["usage", "--json"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output() else { return false };
+    let Some(mut u) = serde_json::from_slice::<Value>(&out.stdout).ok().and_then(|v| from_usage(&v, now)) else { return false };
+    if let Some(had) = had {
+        (u.plan, u.model) = (had.plan, had.model);
+    }
+    keep(&u);
+    true
+}
+
+fn keep(u: &GeminiUsage) {
+    let p = path();
+    let Some(dir) = p.parent() else { return };
+    let _ = std::fs::create_dir_all(dir);
+    let tmp = dir.join(format!(".gemini-usage.{}.tmp", std::process::id()));
+    if let Ok(bytes) = serde_json::to_vec_pretty(u)
+        && std::fs::write(&tmp, bytes).is_ok()
+    {
+        let _ = std::fs::rename(&tmp, &p);
+    }
+}
+
 /// `marigold statusline --agy`: never fails, prints at most one line.
 pub fn run() {
     let mut input = Vec::new();
@@ -117,16 +160,7 @@ pub fn run() {
         }
         return;
     };
-    let p = path();
-    if let Some(dir) = p.parent() {
-        let _ = std::fs::create_dir_all(dir);
-        let tmp = dir.join(format!(".gemini-usage.{}.tmp", std::process::id()));
-        if let Ok(bytes) = serde_json::to_vec_pretty(&u)
-            && std::fs::write(&tmp, bytes).is_ok()
-        {
-            let _ = std::fs::rename(&tmp, &p);
-        }
-    }
+    keep(&u);
     println!("{}", footer_line(&u));
 }
 
@@ -169,6 +203,20 @@ mod tests {
                 "gemini-weekly": {"remaining_fraction": 0.69996065, "reset_time": "2026-12-10T10:33:04Z", "reset_in_seconds": 410101}
             }
         })
+    }
+
+    #[test]
+    fn usage_asked_for_says_the_same() {
+        let v = json!({"command": {"data": {"groups": [
+            {"name": "Gemini Models", "buckets": [
+                {"id": "gemini-weekly", "remaining_fraction": 0.7179, "reset_time": "2026-12-27T07:49:24Z"},
+                {"id": "gemini-5h", "remaining_fraction": 0.986, "reset_time": "2026-12-22T12:06:06Z"}]},
+            {"name": "Claude and GPT models", "buckets": [{"id": "3p-weekly", "remaining_fraction": 1}]}]}}});
+        let u = from_usage(&v, 5).unwrap();
+        assert_eq!((u.weekly.unwrap().used_percent, u.five_hour.unwrap().used_percent, u.updated_ms), (28.2, 1.4, 5));
+        // Not used yet: no reset, so nothing to say; and an error is no answer.
+        assert_eq!(from_usage(&json!({"command": {"data": {"groups": [{"buckets": [{"id": "gemini-weekly", "remaining_fraction": 1}]}]}}}), 5), None);
+        assert_eq!(from_usage(&json!({"status": "ERROR"}), 5), None);
     }
 
     #[test]
