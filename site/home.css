@@ -152,6 +152,8 @@ section { position: relative; }
 .last { overflow: clip; margin-top: 0; height: max(100svh, 760px); max-height: 1100px; text-align: center; }
 .last .in { position: relative; z-index: 2; padding: 48px var(--edge) 0; }
 .last h2 { font-size: clamp(3.25rem, 8.2vw, 7.5rem); }
+/* Yellow letters alone are too faint on this ground; the dark line round them is that of the petals. */
+.last em { font-style: normal; color: var(--needs); -webkit-text-stroke: .055em var(--ink); paint-order: stroke fill; }
 .last .in > p { margin: 14px auto 0; min-height: 1.5em; }
 .line { display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%; margin: 26px auto 0; padding: 10px 10px 10px 22px; background: var(--needs); color: var(--ink); border-radius: 18px; text-align: left; transition: background .55s, color .55s; }
 .line code { font: 400 1rem/1.5 var(--mono); overflow-wrap: anywhere; font-variant-ligatures: none; }
