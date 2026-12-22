@@ -236,7 +236,8 @@ export function App() {
     });
     const offMenu = bridge.onMenu((m) => m.session === watching.current && turn(m.menu));
     const offQuestion = bridge.onQuestion((q) => q.session === watching.current && setQuestion(q.question));
-    return () => (offChat(), offMenu(), offQuestion());
+    const offDraft = bridge.onDraft((d) => setDraft(d.session, [d.text, draft(d.session)].filter(Boolean).join("\n")));
+    return () => (offChat(), offMenu(), offQuestion(), offDraft());
   }, [take, turn]);
 
   const turnTo = useCallback(async (name: string, have: Stamp | null, still: () => boolean) => {
@@ -399,7 +400,8 @@ export function App() {
   const openWork = (which: Which) => setAgentView({ session: row!.name, which });
   const folders = useMemo(() => new Set(rows.map((r) => r.cwd)), [rows]);
   // One of Gemini's menus counts as waiting for its service; here it is the menu that you opened.
-  const waiting = row?.status === "waiting" && !menu;
+  // Gemini's question is read from its screen, whatever its service makes of it (that can be from an older version).
+  const waiting = !menu && (row?.status === "waiting" || (row?.agent === "gemini" && !!question));
   // Its question comes a moment after the chat.
   const unreadable = useLasting(waiting && !question && !!chat, 800, row?.name);
   // At its prompt it has read everything.
@@ -482,7 +484,7 @@ export function App() {
                       <Opens>{queued.length + wordless > 0 && <Queue title={t.queue(t.agents[row.agent])} messages={queued} wordless={wordless} onNow={sendQueued} />}</Opens>
                       {row.status === "exited" ? <Ended name={row.name} /> : locked ? (
                         <OldService>{t.readOnly}</OldService>
-                      ) : <Composer key={row.name} row={row} blocked={waiting} menu={!!menu} shell={shown.some((g) => g.shell && !g.end)} locked={false} onError={setError} onNow={sendQueued} />}
+                      ) : <Composer key={row.name} row={row} blocked={waiting} menu={!!menu} shell={shown.some((g) => g.shell && !g.end)} locked={false} onError={setError} onNow={sendQueued} onResume={() => startWith("resume")} />}
                     </div>
                   </div>
                     {showOverview && <Overview row={row} now={now} items={items ?? []} made={made} changes={edits} onOpen={openWork} onShow={show} onJump={(item) => setJump({ item })} />}

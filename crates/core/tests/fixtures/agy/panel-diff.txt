@@ -1,0 +1,8 @@
+ Diff  All Changes  Per Turn  Commit Tree
+
+   ⚠ no supported VCS found in /home/me/tides
+
+   ←/→ switch view · esc dismiss
+one
+two
+three

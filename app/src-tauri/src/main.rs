@@ -247,6 +247,10 @@ fn follow_chat(app: AppHandle) {
     let mut asked: Option<(u64, Option<Question>)> = None;
     let mut menu: Option<(u64, Option<chat::Menu>)> = None;
     let mut tick = 0u32;
+    let mut grown: Option<u64> = None;
+    // Since when agy shows something nobody here can read.
+    let mut left = desk::Left::default();
+    let mut odd: Option<(u64, u32)> = None;
     loop {
         std::thread::park_timeout(CHAT_EVERY);
         tick = tick.wrapping_add(1);
@@ -259,6 +263,11 @@ fn follow_chat(app: AppHandle) {
         // agy says what it has open, and what waits in its queue, only on its screen.
         let gemini = Agent::of(&session.argv) == Agent::Gemini && session.status != Status::Exited;
         let panel = gemini.then(|| screen_text(&session.name).ok()).flatten();
+        let path = path.filter(|p| {
+            let Some(screen) = panel.as_deref() else { return true };
+            let at_rest = session.status == Status::Idle && live::now_ms().saturating_sub(session.created * 1000) > 10_000;
+            left.shows(&session.name, p, p.metadata().and_then(|m| m.modified()).ok(), chat::agy_fresh(screen), at_rest)
+        });
         let event = |missing, stamp, update| ChatEvent { session: session.name.clone(), generation, first: answered != generation, stamp, missing, update };
         match path {
             Some(path) => {
@@ -307,8 +316,13 @@ fn follow_chat(app: AppHandle) {
         }
         // While this window goes through Claude's lists itself, what is on the screen is no menu for the person.
         let Ok(_free) = keyboard_of(&session.name).try_lock() else { continue };
-        // The question on its screen, while it waits for one.
-        let question = (session.status == Status::Waiting).then(|| screen_text(&session.name).ok()).flatten().filter(|s| !gemini || chat::menu(s).is_none()).and_then(|s| chat::question(&s));
+        // The question on its screen, while it waits for one. Gemini's screen says it by itself: what its service makes of
+        // it can be from an older version.
+        let question = if gemini {
+            screen_text(&session.name).ok().filter(|s| chat::menu(s).is_none() && chat::in_the_way("", s).is_some()).and_then(|s| chat::question(&s))
+        } else {
+            (session.status == Status::Waiting).then(|| screen_text(&session.name).ok()).flatten().and_then(|s| chat::question(&s))
+        };
         if asked.as_ref() != Some(&(generation, question.clone())) {
             let _ = app.emit("question", serde_json::json!({ "session": session.name, "question": question }));
             asked = Some((generation, question));
@@ -319,6 +333,17 @@ fn follow_chat(app: AppHandle) {
             // With one of agy's open its session counts as waiting.
             let may = gemini || Agent::of(&session.argv) == Agent::Claude && matches!(session.status, Status::Idle | Status::Working);
             let open = may.then(|| screen_text(&session.name).ok()).flatten().and_then(|s| chat::menu(&s));
+            // Not at once: while it starts there is no prompt either.
+            let open = open.or_else(|| {
+                let m = panel.as_deref().filter(|_| gemini).and_then(chat::agy_elsewhere);
+                odd = m.is_some().then(|| odd.filter(|(g, _)| *g == generation).map_or((generation, 1), |(g, n)| (g, n + 1)));
+                m.filter(|_| odd.is_some_and(|(_, n)| n > 5))
+            });
+            // A list that doesn't fit: more room, when nobody looks at the session in a terminal of their own.
+            if gemini && session.attached == 0 && grown != Some(generation) && open.as_ref().is_some_and(chat::Menu::is_part) {
+                grown = Some(generation);
+                let _ = client::attach(&session.name, 120, 60);
+            }
             if new || menu.as_ref().is_some_and(|(_, m)| *m != open) {
                 let _ = app.emit("menu", serde_json::json!({ "session": session.name, "menu": open }));
                 menu = Some((generation, open));
@@ -368,8 +393,12 @@ fn send(name: String, text: String) -> Result<(), String> {
     let since = LAST.lock().unwrap().as_ref().and_then(|(n, at)| (*n == name).then_some(*at));
     loop {
         // Here too, not only in the keeper: the one that runs may be older than this window.
-        if let Some(why) = screen_text(&name).ok().and_then(|s| chat::in_the_way(&name, &s)) {
+        let screen = screen_text(&name).unwrap_or_default();
+        if let Some(why) = chat::in_the_way(&name, &screen) {
             return Err(why);
+        }
+        if is_gemini(&name) && chat::agy_elsewhere(&screen).is_some() {
+            return Err(format!("{name} has no place to write a message now: see what it shows, or open its terminal"));
         }
         if since.is_none_or(|at| at.elapsed() > Duration::from_millis(1200)) {
             break;
@@ -385,9 +414,13 @@ fn send(name: String, text: String) -> Result<(), String> {
     Ok(())
 }
 
+fn is_gemini(name: &str) -> bool {
+    client::request(&Request::List).is_ok_and(|r| r.sessions.iter().any(|s| s.name == name && Agent::of(&s.argv) == Agent::Gemini))
+}
+
 /// A "/" command agy doesn't know stays in its prompt, and the next message would be added to it: out again, and said.
 fn unknown_to_agy(name: &str) -> Result<(), String> {
-    let gemini = client::request(&Request::List).is_ok_and(|r| r.sessions.iter().any(|s| s.name == name && Agent::of(&s.argv) == Agent::Gemini));
+    let gemini = is_gemini(name);
     // It says so after some 400 ms.
     for _ in 0..if gemini { 20 } else { 0 } {
         std::thread::sleep(Duration::from_millis(60));
@@ -438,15 +471,37 @@ fn answer(name: String, question: Question, index: usize) -> Result<(), String> 
     r.map_err(|e| failed.unwrap_or_else(|| format!("{e:#}")))
 }
 
+/// An answer in the person's own words, or back to the choices.
+#[tauri::command(async)]
+fn answer_text(name: String, question: Question, text: Option<String>) -> Result<(), String> {
+    let _one = keyboard(&name);
+    chat::write_answer(&question, text.as_deref(), || chat::live_screen(&name), |k, a| typed(&name, k, a)).map_err(|e| format!("{e:#}"))
+}
+
 /// Choice `index` of an open menu; keys for one that has no choices to press; and out of it.
 #[tauri::command(async)]
-fn menu_choose(name: String, question: Question, index: usize, once: bool) -> Result<(), String> {
+fn menu_choose(app: AppHandle, name: String, question: Question, index: usize, once: bool) -> Result<(), String> {
     let _one = keyboard(&name);
-    chat::choose(&question, index, once, || chat::live_screen(&name), |k, a| typed(&name, k, a)).map_err(|e| format!("{e:#}"))
+    let before = chat::live_screen(&name).unwrap_or_default();
+    chat::choose(&question, index, once, || chat::live_screen(&name), |k, a| typed(&name, k, a)).map_err(|e| format!("{e:#}"))?;
+    put_back(&app, &name, &before);
+    Ok(())
+}
+
+/// Gemini's /rewind puts the old message back into its prompt, where the next one would be added to it: out of there, and
+/// into the message box.
+fn put_back(app: &AppHandle, name: &str, before: &str) {
+    if !before.contains("Rewind Conversation") {
+        return;
+    }
+    let text = desk::take_out_of_prompt(|| chat::live_screen(name), |k| input(name.into(), k.into(), false, None).map_err(anyhow::Error::msg));
+    if let Some(text) = text {
+        let _ = app.emit("draft", serde_json::json!({ "session": name, "text": text }));
+    }
 }
 
 #[tauri::command(async)]
-fn menu_key(name: String, key: String, hint: String) -> Result<Option<chat::Menu>, String> {
+fn menu_key(app: AppHandle, name: String, key: String, hint: String) -> Result<Option<chat::Menu>, String> {
     let keys = match key.as_str() {
         "up" => "\x1b[A",
         "down" => "\x1b[B",
@@ -462,7 +517,11 @@ fn menu_key(name: String, key: String, hint: String) -> Result<Option<chat::Menu
     if hint.trim().is_empty() {
         return Err("no menu".into());
     }
-    let open = || chat::live_screen(&name).map(|s| chat::menu(&s)).map_err(|e| format!("{e:#}"));
+    let look = || chat::live_screen(&name).map_err(|e| format!("{e:#}"));
+    // What only `agy_elsewhere` reads has its last line as its hint.
+    let was = look()?;
+    let odd = chat::menu(&was).is_none() && is_gemini(&name);
+    let open = || look().map(|s| if odd { chat::agy_elsewhere(&s).or_else(|| chat::menu(&s)) } else { chat::menu(&s) });
     let before = open()?;
     typed(&name, keys, &hint).map_err(|e| format!("{e:#}"))?;
     // What it looks like now, at once: the next look at the screen is half a second away.
@@ -470,6 +529,9 @@ fn menu_key(name: String, key: String, hint: String) -> Result<Option<chat::Menu
         std::thread::sleep(Duration::from_millis(30));
         let now = open()?;
         if now != before {
+            if now.is_none() {
+                put_back(&app, &name, &was);
+            }
             return Ok(now);
         }
     }
@@ -479,6 +541,9 @@ fn menu_key(name: String, key: String, hint: String) -> Result<Option<chat::Menu
 #[tauri::command(async)]
 fn menu_close(name: String) -> Result<(), String> {
     let _one = keyboard(&name);
+    if is_gemini(&name) && let Some(m) = chat::live_screen(&name).ok().and_then(|s| chat::agy_elsewhere(&s)) {
+        return typed(&name, "\x1b", &m.hint).map_err(|e| format!("{e:#}"));
+    }
     chat::close_menu(|| chat::live_screen(&name), |k, a| typed(&name, k, a)).map_err(|e| format!("{e:#}"))
 }
 
@@ -1125,7 +1190,7 @@ fn main() {
         .manage(Terms::default())
         .manage(Voice::default())
         .invoke_handler(tauri::generate_handler![
-            sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, interrupt, screen, open_link, hide_bar, show_file, file_stamp, open_outside, term_open, term_input, term_resize,
+            sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, screen, open_link, hide_bar, show_file, file_stamp, open_outside, term_open, term_input, term_resize,
             term_drawn, term_close, window, voice_start, voice_stop, folders, past, suggest_name, start_session, limits, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output
         ])
         .setup(move |app| {

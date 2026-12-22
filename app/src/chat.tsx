@@ -359,6 +359,21 @@ function Loading() {
   );
 }
 
+/** An answer in your own words: Gemini's "Write-in...". */
+function OwnWords({ busy, onSend }: { busy: boolean; onSend: (text: string | null) => void }) {
+  const [text, setText] = useState("");
+  const box = useRef<HTMLInputElement>(null);
+  // You pressed "Write-in...": what comes next is typing.
+  useEffect(() => box.current?.focus(), []);
+  return (
+    <form className="own-words" onSubmit={(e) => (e.preventDefault(), !busy && text.trim() && onSend(text))}>
+      <input ref={box} dir="auto" className="field" aria-label={t.yourAnswer} placeholder={t.yourAnswer} value={text} readOnly={busy} onChange={(e) => setText(e.target.value)} />
+      <Button type="submit" className="main" disabled={busy || !text.trim()}>{t.answerIt}</Button>
+      <Button type="button" disabled={busy} onClick={() => onSend(null)}>{t.toChoices}</Button>
+    </form>
+  );
+}
+
 /** The agent's question, in the place where you write, with its own choices as buttons. */
 export function Ask({ name, agent, question, items, locked, onError }: { name: string; agent: string; question: Question; items: Item[]; locked: boolean; onError: (e: string) => void }) {
   const [busy, setBusy] = useState(false);
@@ -394,7 +409,7 @@ export function Ask({ name, agent, question, items, locked, onError }: { name: s
       if (card.current?.closest("[inert]")) return;
       if (e.repeat || (at === read.current && performance.now() - readAt.current < 400) || e.ctrlKey || e.altKey || e.metaKey || at === card.current || !(card.current!.contains(at) || at.closest("[role=log]"))) return;
       const typed = pressed(e);
-      const i = question.choices.findIndex((c) => c.key && c.key === typed);
+      const i = question.choices.findIndex((c) => /^\d$/.test(c.key) && c.key === typed);
       if (i >= 0) now.current(i);
     };
     window.addEventListener("keydown", key);
@@ -415,11 +430,11 @@ export function Ask({ name, agent, question, items, locked, onError }: { name: s
           {run && <CopyButton text={() => run.command} label={t.copyCommand} />}
         </div>
       )}
-      {locked ? <p dir="auto" className="stands mt-4">{t.answerThere(name)}</p> : (
+      {locked ? <p dir="auto" className="stands mt-4">{t.answerThere(name)}</p> : question.write ? <OwnWords key={question.anchor} busy={busy} onSend={(text) => (setBusy(true), void bridge.answerText(name, question, text).catch((e) => (onError(String(e)), setBusy(false))))} /> : (
         <div className="choices">
           {question.choices.map((c, i) => (
             <Button key={i} disabled={busy} className={cn(i === question.pointer && "main")} onClick={() => pick(i)}>
-              {c.key && <kbd>{c.key}</kbd>}<span className="answer stands" dir="auto">{c.label}</span>{c.detail && <small dir="auto">{c.detail}</small>}
+              {/^\d$/.test(c.key) && <kbd>{c.key}</kbd>}<span className="answer stands" dir="auto">{c.label}</span>{c.detail && <small dir="auto">{c.detail}</small>}
             </Button>
           ))}
         </div>

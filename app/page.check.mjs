@@ -528,7 +528,7 @@ try {
     await toIt.fill("/");
     await page.getByRole("option", { name: /^\/resume/ }).waitFor();
     await page.getByRole("option", { name: /^\/tide-tables/ }).waitFor();
-    assert.equal(await page.getByRole("option", { name: /^\/(compact|advisor|beam-notes)/ }).count(), 0, "none of Claude's");
+    assert.equal(await page.getByRole("option", { name: /^\/(recap|advisor|beam-notes)/ }).count(), 0, "none of Claude's");
     await toIt.fill("/config");
     await toIt.press("Enter");
     await page.waitForFunction(() => window.calls.some((c) => c === "send research /config"));
@@ -1034,6 +1034,41 @@ try {
     await g.waitForFunction(() => document.querySelectorAll(".dialog input")[1]?.value === "notes-2");
     await g.getByRole("button", { name: "Start", exact: true }).click();
     await g.waitForFunction(() => / gemini /.test(window.calls.at(-1)));
+    // Several may be chosen: ticking stays in the question, Next goes on, and "Write-in..." is a field. Its service calls
+    // the session done all the while (an older one doesn't know): the question is there anyway.
+    await g.goto(`${at}?noclaude&ticks`);
+    await g.locator('nav button[aria-label^="research"]').click();
+    const card = g.locator(".ask");
+    await card.getByRole("button", { name: /\[ \] coffee/ }).click();
+    await card.getByRole("button", { name: /\[x\] coffee/ }).waitFor();
+    assert.equal(await card.locator("kbd").count(), 4, "Next has no number");
+    await card.getByRole("button", { name: /Write-in/ }).click();
+    const own = card.getByRole("textbox", { name: "Your answer" });
+    await own.waitFor();
+    await g.waitForFunction(() => document.activeElement?.matches(".own-words input"));
+    await g.keyboard.press("Enter");
+    assert.ok(!(await g.evaluate(() => window.calls.at(-1))).startsWith("answerText"), "nothing written, nothing sent");
+    await card.getByRole("button", { name: "Back to the choices" }).click();
+    await card.getByRole("button", { name: /\[x\] coffee/ }).waitFor();
+    await card.getByRole("button", { name: /Write-in/ }).click();
+    await own.fill("2 lemons");
+    await g.screenshot({ path: `shots/gemini-own-words-${colorScheme}.png` });
+    await g.keyboard.press("Enter");
+    await g.waitForFunction(() => window.calls.at(-1) === "answerText research 2 lemons");
+    await card.waitFor({ state: "detached" });
+    // A screen nobody here knows: as it is, with the keys that move and choose.
+    await g.evaluate(() => window.say.menu({ session: "research", menu: { text: "Something new\n\nPress F", hint: "Press F", question: null } }));
+    await card.getByText("Something new").waitFor();
+    await card.getByRole("button", { name: "Enter", exact: true }).waitFor();
+    await g.evaluate(() => window.say.menu({ session: "research", menu: null }));
+    // /rewind gives the old message back to the box; /resume is Marigold's own list.
+    const say = g.locator(".composer textarea");
+    await g.evaluate(() => window.say.draft("research", "Compare them again"));
+    await g.waitForFunction(() => document.querySelector(".composer textarea")?.value === "Compare them again");
+    await say.fill("/resume");
+    await g.keyboard.press("Enter");
+    await g.getByRole("tab", { name: "Resume", selected: true }).waitFor();
+    assert.equal(await say.inputValue(), "");
     await g.close();
     }],
     ["settings", async () => {

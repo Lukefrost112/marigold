@@ -17,7 +17,7 @@ import { cn, Icon } from "./ui";
  *  `locked`: the running keeper does not take messages from this window yet. `onNow`: there are messages in
  *  Claude's queue, and this sends them (Ctrl+Enter with nothing typed). `menu`: a menu is open in Claude, and what is sent
  *  would be typed into it. `shell`: a "!" command runs, which can be stopped too (its status is not always "working"). */
-export function Composer({ row, blocked, menu = false, shell = false, locked, onError, onSent, onNow, compact }: { row: Row; blocked: boolean; menu?: boolean; shell?: boolean; locked: boolean; onError: (e: string | null) => void; onSent?: () => void; onNow?: () => void; compact?: boolean }) {
+export function Composer({ row, blocked, menu = false, shell = false, locked, onError, onSent, onNow, onResume, compact }: { row: Row; blocked: boolean; menu?: boolean; shell?: boolean; locked: boolean; onError: (e: string | null) => void; onSent?: () => void; onNow?: () => void; onResume?: () => void; compact?: boolean }) {
   const text = useDraft(row.name);
   const sending = useSending(row.name);
   const pics = usePics(row.name);
@@ -100,6 +100,9 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
     if (!can) return now && !text.trim() && !pics.length && !sending ? onNow?.() : undefined;
     ref.current?.focus(); // now, not when it is done: by then you may be in your terminal
     onError(null);
+    // Gemini's own list goes on in this session, and says which conversation it has only at the next message. Marigold's
+    // Resume opens each as a session of its own.
+    if (agent === "gemini" && onResume && /^\/(resume|switch)$/.test(text.trim())) return (setDraft(row.name, ""), onResume());
     try {
       if (await sendDraft(row.name, now && atOnce, agent ?? "other", working)) onSent?.();
     } catch (e) {

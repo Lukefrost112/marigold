@@ -482,6 +482,9 @@ pub struct Question {
     /// Exactly as on the screen: an answer goes with it, and the keeper refuses
     /// the answer once this is no longer there ([`crate::proto::Request::Input`]).
     pub anchor: String,
+    /// Nothing to choose: an answer in the person's own words is asked for ([`write_answer`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub write: bool,
 }
 
 /// Is this line only a border or a rule?
@@ -506,14 +509,70 @@ fn numbered(line: &str) -> Option<(u32, &str)> {
 /// in a reply is not a question). Only meaningful while the session waits: the
 /// empty prompt line has a "❯" too.
 pub fn question(screen: &str) -> Option<Question> {
-    let pointer = if agy_menu(screen) { '>' } else { '❯' };
-    numbered_menu(screen, pointer).or_else(|| plain_menu(screen, pointer))
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let keys = agy_keys(&lines).map_or("", |i| lines[i]);
+    if let Some(q) = agy_write(screen, keys) {
+        return Some(q);
+    }
+    let pointer = if keys.contains("↑/↓ Navigate") { '>' } else { '❯' };
+    let mut q = numbered_menu(screen, pointer).or_else(|| plain_menu(screen, pointer))?;
+    // Several may be ticked, each by its number; Enter goes on. That is one more button.
+    if keys.contains("space Toggle") && keys.contains("enter Submit") {
+        q.choices.push(Choice { key: ENTER.into(), label: if keys.contains("→ Next") { "Next" } else { "Submit" }.into(), detail: String::new() });
+    }
+    Some(q)
+}
+
+/// The key of a choice that is Enter, wherever the pointer is.
+const ENTER: &str = "enter";
+/// agy's field for "Write-in...", under its choices.
+const FIELD: &str = "Your answer:";
+
+fn agy_write(screen: &str, keys: &str) -> Option<Question> {
+    if !(keys.contains("enter Submit") && keys.contains("esc Back")) {
+        return None;
+    }
+    let lines: Vec<&str> = screen.lines().collect();
+    let field = lines.iter().rposition(|l| l.trim() == FIELD)?;
+    let first = lines[..field].iter().rposition(|l| numbered(l).is_some_and(|(n, _)| n == 1))?;
+    let (text, anchor) = above(&lines, first, field);
+    Some(Question { text, choices: Vec::new(), pointer: 0, anchor, write: true })
+}
+
+/// The answer to a question that asks for the person's own words, or `None`: back to its choices.
+pub fn write_answer(seen: &Question, text: Option<&str>, mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
+    if !seen.write || seen.anchor.trim().is_empty() {
+        bail!("not a question for your own words");
+    }
+    let Some(text) = text else {
+        keys("\x1b", &seen.anchor)?;
+        return taken(&seen.anchor, screen);
+    };
+    // One line: Enter would send it, and other control characters are keys.
+    let line = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.is_empty() {
+        bail!("Write an answer first");
+    }
+    // Something of an earlier try can stand in it.
+    keys("\x15", &seen.anchor)?;
+    keys(&line, &seen.anchor)?;
+    let start: String = line.chars().take(12).collect();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !screen()?.rsplit_once(FIELD).is_some_and(|(_, l)| l.contains(&start)) {
+        if std::time::Instant::now() > deadline {
+            bail!("The answer didn't arrive: write it in the terminal");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    keys("\r", &seen.anchor)?;
+    taken(&seen.anchor, screen)
 }
 
 /// agy (Gemini) points with ">" in its menus, where its prompt and your own messages have one too: only a screen that
 /// ends with its "↑/↓ Navigate" is a menu of its.
 pub(crate) fn agy_menu(screen: &str) -> bool {
-    screen.lines().rev().filter(|l| !l.trim().is_empty()).take(3).any(|l| l.contains("↑/↓ Navigate"))
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    agy_keys(&lines).is_some_and(|i| lines[i].contains("↑/↓ Navigate"))
 }
 
 /// The question above line `first` (from the last rule on), and the whole as it
@@ -536,6 +595,11 @@ fn in_a_row(line: &str) -> Option<(Vec<String>, usize)> {
     (one && (2..=4).contains(&cells.len())).then(|| (cells.iter().map(|c| c.trim_start_matches('❯').trim().to_string()).collect(), on))
 }
 
+/// A choice without the box that stands beside the list (agy's /theme shows there what each looks like).
+fn beside(line: &str) -> &str {
+    ["  ╭", "  │", "  ╰", "  ├"].iter().filter_map(|b| line.find(b)).min().map_or(line, |i| &line[..i])
+}
+
 /// A menu without numbers ("Trust this folder?"): the "❯" line and the lines
 /// around it whose text starts in the same column, or all on one line.
 fn plain_menu(screen: &str, pointer: char) -> Option<Question> {
@@ -553,19 +617,19 @@ fn plain_menu(screen: &str, pointer: char) -> Option<Question> {
     let first = (0..on).rev().take_while(same).last().unwrap_or(on);
     let last = (on + 1..lines.len()).take_while(same).last().unwrap_or(on);
     let choices: Vec<Choice> = (first..=last)
-        .map(|i| Choice { key: String::new(), label: plain(lines[i]).trim_start_matches(pointer).split_whitespace().collect::<Vec<_>>().join(" "), detail: String::new() })
+        .map(|i| Choice { key: String::new(), label: beside(plain(lines[i])).trim_start_matches(pointer).split_whitespace().collect::<Vec<_>>().join(" "), detail: String::new() })
         .collect();
     let (text, anchor) = above(&lines, first, last);
     if text.is_empty() {
         return None;
     }
     if choices.len() > 1 && plain(lines[on]).starts_with(pointer) {
-        return Some(Question { text, choices, pointer: on - first, anchor });
+        return Some(Question { text, choices, pointer: on - first, anchor, write: false });
     }
     let (labels, pointer) = in_a_row(lines[on]).filter(|_| hint)?;
     let (text, anchor) = above(&lines, on, on);
     let choices = labels.into_iter().map(|label| Choice { key: String::new(), label, detail: String::new() }).collect();
-    (!text.is_empty()).then_some(Question { text, choices, pointer, anchor })
+    (!text.is_empty()).then_some(Question { text, choices, pointer, anchor, write: false })
 }
 
 /// A menu that Claude Code opened over its prompt (/model, /config, /usage): the session counts as idle, and keys go to
@@ -580,6 +644,18 @@ pub struct Menu {
     pub question: Option<Question>,
 }
 
+/// "[3-5 of 7 items]"
+fn part_of(l: &str) -> bool {
+    l.trim().strip_prefix('[').and_then(|l| l.strip_suffix(" items]")).is_some_and(|l| l.contains(" of "))
+}
+
+impl Menu {
+    /// Only a part of it fits on the screen: of its list, or without its keys.
+    pub fn is_part(&self) -> bool {
+        self.text.lines().any(part_of) || !self.hint.contains("esc ") && !self.hint.contains("↑/↓")
+    }
+}
+
 /// The place where a message is typed: a "❯" between two rules, near the end of the screen.
 pub(crate) fn prompt_box(lines: &[&str]) -> Option<usize> {
     let line = |l: &str| l.trim_start().starts_with("────");
@@ -588,25 +664,99 @@ pub(crate) fn prompt_box(lines: &[&str]) -> Option<usize> {
     lines[top + 1..bottom].iter().any(|l| l.starts_with(['❯', '!'])).then_some(top)
 }
 
-/// A screen that agy (Gemini) opened over its prompt (/model, /config, /usage). Its own questions end differently: their
-/// keys don't come after "Keyboard:", and Esc is there to skip or cancel. Under the keys stands one more line, its status.
+/// Where agy (Gemini) takes a message: a ">" between two rules. The rule above it and the one below; above is gone when
+/// something under it is nearly as tall as the screen.
+fn agy_prompt(lines: &[&str]) -> Option<(Option<usize>, usize)> {
+    let edge = |l: &str| l.starts_with("────");
+    lines.iter().enumerate().rev().filter(|(_, l)| edge(l)).find_map(|(bottom, _)| {
+        let top = lines[..bottom].iter().rposition(|l| edge(l));
+        let first = top.map_or(0, |t| t + 1);
+        // A message further up has a ">" too; what comes after it isn't all part of it.
+        let own = first < bottom && lines[first].starts_with('>') && lines[first + 1..bottom].iter().all(|l| l.is_empty() || l.starts_with("  "));
+        (own && (top.is_some() || bottom < 4)).then_some((top, bottom))
+    })
+}
+
+/// The line with which something that agy opened says its keys, by its place on the screen: under the prompt, or near the
+/// end when there is no prompt. What stands under it says nothing: that is a status line, which can be the person's own,
+/// several lines long, or empty (its command isn't found, or hasn't answered yet; that hid every menu, 22 Dec 2026).
+fn agy_keys(lines: &[&str]) -> Option<usize> {
+    let says = |l: &str| {
+        let l = l.trim();
+        l.starts_with("Keyboard: ") || !l.contains("tab Complete") && l.split(" · ").any(|p| ["↑/↓ ", "←/→ ", "shift+up/down "].iter().any(|k| p.starts_with(k)) || p.strip_prefix("esc ").is_some_and(|w| !w.starts_with("to ")))
+    };
+    let from = match agy_prompt(lines) {
+        Some((_, bottom)) => bottom + 1,
+        None => lines.iter().enumerate().rev().filter(|(_, l)| !l.trim().is_empty()).take(8).last().map_or(0, |(i, _)| i),
+    };
+    (from..lines.len()).rev().find(|&i| says(lines[i]))
+}
+
+/// What stands in agy's prompt, not sent.
+pub fn agy_typed(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let (top, bottom) = agy_prompt(&lines)?;
+    let first = top.map_or(0, |t| t + 1);
+    Some(lines[first..bottom].iter().enumerate().map(|(i, l)| if i == 0 { l[1..].trim() } else { l.trim() }).collect::<Vec<_>>().join("\n").trim().to_string())
+}
+
+/// agy at the start of a conversation: its banner, its prompt, and nothing said between them. Its hooks tell of a new
+/// conversation (/clear) only with the first message.
+pub fn agy_fresh(screen: &str) -> bool {
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let Some((Some(top), _)) = agy_prompt(&lines) else { return false };
+    let Some(banner) = lines[..top].iter().rposition(|l| l.contains("Antigravity CLI ")) else { return false };
+    !lines[banner..top].iter().any(|l| ["● ", "○ ", "▸ "].iter().any(|m| l.starts_with(m)) || l.strip_prefix("> ").is_some_and(|t| !t.starts_with('/')))
+}
+
+/// Something of agy's that no rule here reads, without a prompt to write in (signing in, or a screen of a later version):
+/// shown as it is, with the keys that move and choose.
+pub fn agy_elsewhere(screen: &str) -> Option<Menu> {
+    let lines: Vec<&str> = screen.lines().collect();
+    if agy_prompt(&lines).is_some() || question(screen).is_some() || menu(screen).is_some() {
+        return None;
+    }
+    let hint = lines.iter().rev().find(|l| !l.trim().is_empty())?.trim().to_string();
+    Some(Menu { text: lines.iter().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n").trim_matches('\n').to_string(), hint, question: None })
+}
+
+/// A screen that agy (Gemini) opened (/model, /config, /usage). Its own questions (may it run this?) are none of these:
+/// they take the place of the prompt, and Enter answers them.
 fn agy_panel(screen: &str) -> Option<Menu> {
     // As they are, spaces at the end too: a key goes only with what is on the screen.
     let raw: Vec<&str> = screen.lines().collect();
     let lines: Vec<&str> = raw.iter().map(|l| l.trim_end()).collect();
-    let status = lines.iter().rposition(|l| !l.is_empty())?;
-    let last = lines[..status].iter().rposition(|l| !l.is_empty())?;
+    // Claude's screens have none of this.
+    if lines.iter().any(|l| l.starts_with('❯')) {
+        return None;
+    }
+    let prompt = agy_prompt(&lines);
+    let Some(hint) = agy_keys(&lines) else {
+        // On a low screen its keys can be below the edge: then it fills all there is under an empty prompt.
+        let (_, bottom) = prompt?;
+        let under = &lines[bottom + 1..];
+        let cut = agy_typed(screen).is_some_and(|t| t.is_empty()) && under.iter().filter(|l| !l.is_empty()).count() > 5;
+        return cut.then(|| Menu { text: under.join("\n").trim_matches('\n').to_string(), hint: under.iter().rev().find(|l| !l.is_empty()).unwrap().trim().to_string(), question: None });
+    };
+    let own = lines[hint].starts_with("Keyboard: ");
+    if prompt.is_none() && !own && (lines[hint].contains("enter ") || lines[hint].contains("tab Amend")) && question(screen).is_some() {
+        return None;
+    }
     // Too long for one line, the keys go on in the next.
-    let first = lines[..last].iter().rposition(|l| l.is_empty()).map_or(0, |i| i + 1);
-    let hint = (first..=last).rev().find(|&i| lines[i].starts_with("Keyboard: ") || lines[i].ends_with(" · esc Close"))?;
+    let last = (hint + 1..lines.len()).take_while(|&i| own && lines[i].starts_with("  ")).last().unwrap_or(hint);
     let keys = raw[hint..=last].join("\n").trim().to_string();
-    // Its prompt stands above, unless the panel is taller than the screen.
-    let edge = |i: &usize| lines[*i].starts_with("────");
-    let start = (0..hint).rev().filter(edge).find(|&i| i > 1 && lines[i - 1].starts_with('>') && edge(&(i - 2))).map_or(0, |i| i + 1);
+    let start = prompt.map_or(0, |(_, bottom)| bottom + 1);
     let shown = &lines[start..hint];
-    // Choices only where Enter takes one: in /config it changes a value, and /resume has pages of them.
-    let picks = ["enter Select", "enter Save", "enter Confirm"].iter().any(|k| keys.contains(k)) && !["←/→ Change", "←/→ Page"].iter().any(|k| keys.contains(k));
-    let question = picks.then(|| plain_menu(&raw[start..hint].join("\n"), '>')).flatten();
+    // Choices only where Enter takes one: in /config it changes a value, and /resume has pages of them. And only when all
+    // of them are here ("[3-5 of 7 items]"): the rest is reached by going through the list.
+let part = shown.iter().any(|l| part_of(l));
+    let picks = ["enter Select", "enter Save", "enter Confirm", "enter Continue"].iter().any(|k| keys.contains(k)) && !["←/→ Change", "←/→ Page"].iter().any(|k| keys.contains(k));
+    let list = raw[start..hint].join("\n");
+    let question = (picks && !part).then(|| numbered_menu(&list, '>').or_else(|| plain_menu(&list, '>'))).flatten().map(|mut q| {
+        // Its numbers are left out: here one may only move the pointer.
+        q.choices.iter_mut().for_each(|c| c.key.clear());
+        q
+    });
     let indent = shown.iter().filter(|l| !l.is_empty()).map(|l| l.chars().take_while(|c| *c == ' ').count()).min().unwrap_or(0);
     let text = shown.iter().map(|l| l.chars().skip(indent).collect::<String>()).collect::<Vec<_>>().join("\n").trim_matches('\n').to_string();
     Some(Menu { text, hint: keys, question })
@@ -692,7 +842,7 @@ pub fn in_the_way(name: &str, screen: &str) -> Option<String> {
         return Some(menu_in_the_way(name, &m));
     }
     // agy's question takes the Enter after a message as its answer (its first choice is "Yes").
-    if agy_menu(screen) {
+    if agy_menu(screen) || question(screen).is_some_and(|q| q.write) {
         return Some(format!("{name} is waiting for an answer: answer its question first"));
     }
     menu(screen).map(|m| menu_in_the_way(name, &m))
@@ -777,12 +927,17 @@ pub fn choose(seen: &Question, index: usize, once: bool, mut screen: impl FnMut(
 
 fn answer_in(read: impl Fn(&str) -> Option<Question>, seen: &Question, index: usize, take: &str, mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
     let Some(choice) = seen.choices.get(index) else { bail!("no such choice") };
+    if choice.key == ENTER && !seen.anchor.trim().is_empty() {
+        keys("\r", &seen.anchor)?;
+        return taken(&seen.anchor, screen);
+    }
     if !choice.key.is_empty() {
         if choice.key.len() != 1 || !choice.key.as_bytes()[0].is_ascii_digit() || seen.anchor.trim().is_empty() {
             bail!("not an answer");
         }
         keys(&choice.key, &seen.anchor)?;
-        return taken(&seen.anchor, screen);
+        // "Write-in..." opens its field under the same lines.
+        return taken(&seen.anchor, || screen().map(|s| if !seen.write && question(&s).is_some_and(|q| q.write) { String::new() } else { s }));
     }
     let mut moved: Option<(usize, std::time::Instant)> = None;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -870,7 +1025,7 @@ fn numbered_menu(screen: &str, pointer: char) -> Option<Question> {
     }
     let pointer = on.filter(|_| choices.len() > 1)?;
     let (text, anchor) = above(&lines, first, last);
-    Some(Question { text, choices, pointer, anchor })
+    Some(Question { text, choices, pointer, anchor, write: false })
 }
 
 #[cfg(test)]
@@ -964,6 +1119,74 @@ mod tests {
         for name in ["working", "idle-with-list", "interrupted", "queue", "queue-sending"] {
             assert_eq!((menu(&panel(name)), in_the_way("s", &panel(name))), (None, None), "{name}");
         }
+    }
+
+    /// 22 Dec 2026: with an empty status line, or one of the person's own, no menu of agy's was seen, and a message went in.
+    #[test]
+    fn agy_menus_are_seen_whatever_its_status_line_says() {
+        let panel = |name: &str| std::fs::read_to_string(format!("{}/tests/fixtures/agy/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        for (name, choices) in [("model-no-line", 7), ("model-own-line", 7), ("model-low", 0), ("model-narrow", 0), ("panel-theme", 10), ("panel-diff", 0), ("panel-changelog", 0), ("panel-help-low", 0)] {
+            let screen = panel(name);
+            let m = menu(&screen).unwrap_or_else(|| panic!("{name} is a menu"));
+            assert_eq!(m.question.as_ref().map_or(0, |q| q.choices.len()), choices, "{name}");
+            assert!(screen.contains(&m.hint) && in_the_way("s", &screen).is_some(), "{name}");
+            // Where only a part of the models fits, there are no buttons for that part.
+            assert_eq!(m.is_part(), matches!(name, "model-low" | "model-narrow" | "panel-help-low"), "{name}");
+        }
+        assert!(menu(&panel("panel-theme")).unwrap().question.unwrap().choices.iter().all(|c| !c.label.contains(['│', '╭'])));
+        // The same screens with nothing, one line or several under them.
+        for name in ["model", "panel-config", "panel-context", "panel-help", "panel-permissions", "panel-resume", "panel-skills", "panel-usage"] {
+            let screen = panel(name);
+            let m = menu(&screen).unwrap();
+            let end = screen.find(m.hint.lines().last().unwrap()).unwrap() + m.hint.lines().last().unwrap().len();
+            for under in ["", "\n", "\n\nmine", "\n\nmine\nand more\nand more"] {
+                assert_eq!(menu(&format!("{}{under}", &screen[..end])).as_ref(), Some(&m), "{name} {under:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn agy_asks_for_ticks_and_for_own_words() {
+        let panel = |name: &str| std::fs::read_to_string(format!("{}/tests/fixtures/agy/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        for (name, on) in [("ask-ticks", "Submit"), ("ask-ticks-next", "Next")] {
+            let screen = panel(name);
+            assert_eq!(menu(&screen), None);
+            let q = question(&screen).unwrap();
+            assert_eq!((q.choices.last().unwrap().label.as_str(), q.choices.last().unwrap().key.as_str()), (on, "enter"));
+            let mut typed = Vec::new();
+            let shown = std::cell::Cell::new(true);
+            answer(&q, q.choices.len() - 1, || Ok(if shown.get() { screen.clone() } else { String::new() }), |k, _| Ok({ typed.push(k.to_string()); shown.set(false) })).unwrap();
+            assert_eq!(typed, ["\r"], "Enter, wherever its pointer is");
+        }
+        let screen = panel("ask-write");
+        let q = question(&screen).unwrap();
+        assert!(q.write && q.choices.is_empty() && screen.contains(&q.anchor) && q.text.ends_with("Which drinks would you like?"), "{q:?}");
+        assert!(menu(&screen).is_none() && in_the_way("s", &screen).is_some(), "a message is no answer");
+        assert_eq!(crate::status::classify(&screen).0, crate::proto::Status::Waiting);
+        // Two lines and a key in it: one line, and nothing but words.
+        let (field, typed) = (std::cell::RefCell::new(screen.clone()), std::cell::RefCell::new(Vec::new()));
+        write_answer(&q, Some("lemon\njuice\x1b "), || Ok(field.borrow().clone()), |k, _| {
+            typed.borrow_mut().push(k.to_string());
+            *field.borrow_mut() = if k == "\r" { String::new() } else { screen.replace(FIELD, &format!("{FIELD}\n  {k}")) };
+            Ok(())
+        }).unwrap();
+        assert_eq!(*typed.borrow(), ["\x15", "lemon juice", "\r"]);
+        assert!(write_answer(&q, Some(" \n"), || Ok(screen.clone()), |_, _| panic!("nothing is typed")).is_err());
+    }
+
+    #[test]
+    fn agy_signing_in_or_showing_something_new_takes_no_message() {
+        let panel = |name: &str| std::fs::read_to_string(format!("{}/tests/fixtures/agy/{name}.txt", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert_eq!(question(&panel("login")).unwrap().choices.len(), 2);
+        let code = " Your browser should open automatically.\n\n If you aren't automatically redirected, paste the authorization code below:\n authorization code...\n\n  shift+up/down Navigate\n";
+        assert!(in_the_way("s", code).is_some(), "a message would be the code");
+        assert!(agy_elsewhere("Something new\n\n  Press F to pay respects").is_some());
+        for name in ["working", "idle-with-list", "interrupted", "queue", "model", "ask", "permission", "trust", "login"] {
+            assert_eq!(agy_elsewhere(&panel(name)), None, "{name}");
+        }
+        assert_eq!(agy_elsewhere("\n\n"), None, "still starting");
+        assert_eq!(agy_typed(&panel("rewound")).as_deref(), Some("Say only: hi"));
+        assert!(agy_fresh(&panel("rewound")) && !agy_fresh(&panel("working")) && !agy_fresh(&panel("queue")));
     }
 
     #[test]

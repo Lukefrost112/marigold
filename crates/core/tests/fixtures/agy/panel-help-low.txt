@@ -1,0 +1,15 @@
+  ⎿  Exited /credits command
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Antigravity CLI   general    commands    shortcuts   (←/→ or tab to cycle)
+Antigravity CLI understands your codebase, makes edits with your permission,
+and executes commands — right from your terminal.
+
+Version 1.6.2
+me@example.com (Google AI Pro)
+Workspace:      /home/me/tides
+Project Config: ~/.gemini/config/projects/default-cli-project.json
+Log File:       ~/.gemini/antigravity-cli/log/cli-20261222_100122.log
+Conversation:   57dfa0c0-8f41-49be-873a-60a1fed8795f

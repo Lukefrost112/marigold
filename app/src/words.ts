@@ -143,6 +143,10 @@ export const t = {
 
   // The agent's question. What it asks and its choices stay in its own words: you approve what it wrote.
   needs: (name: string) => `${its(name)} needs you`,
+  move: "move",
+  yourAnswer: "Your answer",
+  answerIt: "Answer",
+  toChoices: "Back to the choices",
   needsAnswer: (agent: string) => `${agent} needs an answer`,
   wantsToRun: (name: string) => `${its(name)} wants to run this`,
   answerThere: (name: string) => `Answer it in Linux: marigold attach ${name}`,
@@ -188,7 +192,10 @@ export const t = {
     ["/model", "", "Switch the model"],
     ["/effort", "", "How long Gemini thinks"],
     ["/context", "", "What fills the context"],
+    ["/compact", "", "Free up context by summarising the conversation"],
     ["/clear", "", "Start again with an empty context"],
+    ["/plan", "what to do", "Plan first, and change nothing yet"],
+    ["/goal", "a goal", "Work until it is reached"],
     ["/usage", "", "How much of your limits is used"],
     ["/btw", "a question", "Ask something on the side"],
     ["/rewind", "", "Back to an earlier message"],

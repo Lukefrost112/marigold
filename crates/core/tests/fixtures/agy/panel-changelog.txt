@@ -1,0 +1,36 @@
+   Antigravity CLI Changelog 
+
+  The terminal-first surface to interact with Antigravity agents. Stay in your flow without context switching.
+
+  1.6.2
+
+  • Added /rewind (and /undo) and double-Esc rewind to --remote-agent sessions, returning a remote conversation to an
+  earlier message and restoring your prompt draft if the rewind fails.
+  • Added a review step in /plugin that shows a plugin's hooks and the commands they run before you install it or
+  enable one awaiting review, plus a needs review badge on plugins that stay off until you review them.
+  • Added support for subagents to run on any Gemini model enabled in your model picker, in addition to the built-in
+  model tiers, when the main conversation uses a Gemini model on a personal Google Account.
+  • Changed permission rules so a saved allow rule no longer overrides an ask rule for the same target: ask now always
+  wins unless you approve the action for the current conversation. strict tool permission mode also now prompts for
+  browser downloads that have a saved allow rule.
+  • Changed the telemetry choice in first-run setup to follow your account's existing setting and to stay unchecked
+  until that setting has loaded (previously it always started checked). Where telemetry is turned off for your account,
+  setup hides the checkbox and Enable Telemetry in /config is disabled with the reason.
+  • Changed the default model when using a Gemini API key to the top recommended Gemini model.
+  • Changed the default option of Agent Mode in /config to read request review, since auto is the actual default mode;
+  saved settings, behavior, and --mode values are unchanged.
+  • Changed how local HTML <agent-embed> widgets appear in chat: the CLI renders the Markdown file saved next to the
+  HTML file (same name, .md) when there is one, and otherwise shows a clickable link. HTML reports without a matching
+  Markdown file are no longer converted to inline text.
+  • Improved agent speed by running up to 16 consecutive parallel-safe tool calls from the same turn at once instead
+  of one at a time.
+  • Improved conversations with many images, PDFs, or other media on Gemini models with a personal Google Account:
+  requests now hold up to 64 MiB of encoded media (previously 24 MiB) before older items are replaced with text
+  descriptions.
+  • Improved context compaction in conversations that use skills by listing the skills the agent has already read and
+  reminding it to re-read them, so it is less likely to forget their instructions in long sessions.
+  • Improved Auto mode to retry its command safety review after a brief rate limit or server error instead of
+  immediately asking you to approve the command.
+  (1–33 of 4739 lines)
+
+  ↑/↓ Navigate · esc Cancel

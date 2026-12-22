@@ -50,7 +50,8 @@ pub fn path() -> PathBuf {
 }
 
 /// The agy status-line command Marigold gives its Gemini sessions.
-pub const STATUSLINE_COMMAND: &str = "marigold statusline --agy";
+/// ~/.local/bin, where the installer puts it, isn't in everybody's PATH.
+pub const STATUSLINE_COMMAND: &str = "PATH=\"$PATH:$HOME/.local/bin\" marigold statusline --agy";
 
 /// The `--settings` value that turns it on for one agy run.
 pub fn settings_arg() -> String {

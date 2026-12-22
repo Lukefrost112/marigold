@@ -37,6 +37,7 @@ export function Commands({ list, at, onAt, onPick }: { list: Cmd[]; at: string; 
 const ARROWS = { up: ArrowUp02Icon, down: ArrowDown02Icon, left: ArrowLeft02Icon, right: ArrowRight02Icon };
 const PRESSED: Record<string, string> = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "enter", " ": "space" };
 const HERE = "use this session only";
+const ANY_KEYS = [{ keys: ["up", "down"], label: t.move }, { keys: ["enter"], label: "Enter" }];
 const cap = (s: string) => (s === HERE ? t.useHere : s.charAt(0).toUpperCase() + s.slice(1));
 
 /** A menu that a command opened in the agent: its choices as buttons, or else its screen with the keys it takes.
@@ -47,7 +48,9 @@ export function MenuCard({ name, agent, title, menu, onMenu, onError }: { name: 
   const [whole, setWhole] = useState(false);
   useEffect(() => setBusy(false), [menu]);
   const q = whole ? null : menu.question;
-  const keys = menuKeys(menu.hint);
+  const said = menuKeys(menu.hint);
+  // A screen of Gemini's that nobody here knows says none: those that move and choose.
+  const keys = said.length || agent !== t.agents.gemini || /\besc\b/.test(menu.hint) ? said : ANY_KEYS;
   const forOnce = keys.some((k) => k.keys[0] === "s" && k.label === HERE);
   const card = useRef<HTMLElement>(null);
   const screen = useRef<HTMLPreElement>(null);

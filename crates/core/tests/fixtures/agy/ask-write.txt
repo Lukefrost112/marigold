@@ -1,0 +1,36 @@
+  1. **Create hello.py** — define main() that prints hello, called under if __name__ == "__main__":.
+  2. **Create test_hello.py** — a unittest.TestCase that runs hello.py via subprocess.run([sys.executable, "hello.
+  py"], ...) and asserts exit code 0 and stdout "hello\n".
+  3. **Create README.md** — a few lines documenting how to run the script and the test.
+  4. Verify:
+      • python3 hello.py prints hello
+      • python3 -m unittest -v test_hello.py passes
+
+
+  Reply to approve and I'll execute this plan (or let me know if you want anything changed).
+
+────────────────────────────────────────────────────────────
+> Use your question tool to ask me one question where several may be chosen: tea, coffee, water. Then just say what I
+  chose.
+
+▸ Thought for 6s, 433 tokens
+  Request specifies querying preferences among options and mirroring the selected choice. Planning to invoke the que...
+
+? Which drinks would you like?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which drinks would you like?
+
+  1. [ ] tea
+  2. [ ] coffee
+  3. [ ] water
+> 4. Write-in...
+
+  Your answer:
+
+
+
+
+  enter Submit · esc Back

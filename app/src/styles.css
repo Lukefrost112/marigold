@@ -244,6 +244,8 @@
   .ask pre { flex: 1; min-width: 0; max-height: 100%; align-self: stretch; overflow: auto; margin: 0; padding: 13px 16px; font: 13px/22px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   .ask pre:focus-visible { border-radius: 16px; }
   /* The answers: rows of one width, one under the other, each clearly a button. The first one is the likely one. */
+  .own-words { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .own-words .field { flex: 1 1 260px; min-width: 0; }
   .ask .choices { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; }
   .ask .choices .btn { justify-content: flex-start; gap: 12px; padding: 8px 16px; overflow-wrap: anywhere; }
   .ask .choices .btn:not(.main) { background: color-mix(in srgb, var(--text) 9%, transparent); }

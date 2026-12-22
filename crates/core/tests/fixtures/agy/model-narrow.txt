@@ -1,0 +1,20 @@
+────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────
+Switch Model
+
+  Search:  
+          ────────────────────
+
+  Gemini Helium
+  Gemini Hydrogen
+> Orchestrator      (current)
+
+▸ Planner   ◂ [Gemini Neon] ▸       ●━━━●━━━◉───○    high
+  Executor     Gemini Helium        ●━━━●━━━◉───○    high
+  [3-5 of 7 items]
+
+Keyboard: ↑/↓ Navigate  ←/→ Planner  tab Next Field
+  enter Select  esc Go Back
+
+                    auto · Orchestrator · Gemini Neon · high

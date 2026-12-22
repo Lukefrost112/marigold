@@ -1,0 +1,29 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.2
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Orchestrator (Neon)
+   ▄▀▀    ▀▀▄     /home/me/tides
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Ask me with your question tool two questions at once: my favourite colours (several may be chosen, 4 options) and my
+  favourite size (one of 3 options). Then say what I chose. Nothing else.
+
+▸ Thought for 6s, 643 tokens
+  Querying constraints require gathering preferences directly through structured prompts rather than standard action...
+
+? What are your favourite colours?
+? What is your favourite size?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/2: What are your favourite colours?
+
+> 1. [ ] (Recommended) Blue
+  2. [ ] Red
+  3. [ ] Green
+  4. [ ] Yellow
+  5. Write-in...
+
+  ↑/↓ Navigate · → Next · space Toggle · enter Submit · esc Skip

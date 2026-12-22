@@ -1,0 +1,27 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.2
+     ▀▀▀▀▀▀       me@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Orchestrator (Neon)
+   ▄▀▀    ▀▀▄     /home/me/tides
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Switch Model
+
+  Search:  
+          ────────────────────
+
+  Gemini Neon
+  Gemini Carbon
+  Gemini Helium
+  Gemini Hydrogen
+> Orchestrator      (current)
+  Claude Opus 5.5
+  Claude Sonnet 5.5
+
+▸ Planner   ◂ [Gemini Neon] ▸        1 of 3    Effort    ●━━━━━━━●━━━━━━━◉───────○    high
+  Executor     Gemini Helium         1 of 4    Effort    ●━━━━━━━●━━━━━━━◉───────○    high
+
+Keyboard: ↑/↓ Navigate  ←/→ Planner  tab Next Field  enter Select  esc Go Back

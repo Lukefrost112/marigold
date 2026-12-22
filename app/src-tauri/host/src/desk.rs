@@ -3,6 +3,7 @@
 //! them for the page. How sessions are arranged is one file both windows write (`marigold_core::prefs`).
 
 use anyhow::{Context, Result, bail};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use marigold_core::agent::Agent;
 use marigold_core::history::{self, Conversation};
@@ -369,13 +370,72 @@ pub fn make_folder(folder: &str) -> Result<String> {
     Ok(path)
 }
 
+/// What stands in agy's prompt, taken out of it. An empty prompt can show a hint in grey ("Auto mode: ..."): that one
+/// doesn't go away, and is no text.
+pub fn take_out_of_prompt(screen: impl Fn() -> Result<String>, mut keys: impl FnMut(&str) -> Result<()>) -> Option<String> {
+    use marigold_core::chat;
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(60));
+    let standing = || screen().ok().filter(|s| chat::menu(s).is_none()).and_then(|s| chat::agy_typed(&s)).filter(|t| !t.is_empty());
+    let text = (0..6).find_map(|_| {
+        pause();
+        standing()
+    })?;
+    let mut last = text.clone();
+    for _ in 0..80 {
+        // Ctrl+U empties a line, Backspace joins it to the one before.
+        for key in ["\x15", "\x7f"] {
+            keys(key).ok()?;
+            pause();
+            if standing().is_none() {
+                return Some(text);
+            }
+        }
+        let Some(now) = standing() else { return Some(text) };
+        if now == last {
+            return None;
+        }
+        // Its hint is back: the text is out.
+        if !text.starts_with(now.lines().next().unwrap_or("")) {
+            return Some(text);
+        }
+        last = now;
+    }
+    None
+}
+
+/// Gemini conversations that were left with /clear: its hooks tell of the new one only with its first message, and until
+/// then the old chat would stay on the page.
+#[derive(Default)]
+pub struct Left(std::collections::HashMap<String, (PathBuf, std::time::SystemTime)>);
+
+impl Left {
+    /// Is `file` still what the session shows? `fresh`: its screen is at the start of a conversation; `at_rest`: it has run
+    /// for a while and does nothing now (one that is being resumed starts empty too); `changed`: when `file` was written.
+    pub fn shows(&mut self, name: &str, file: &Path, changed: Option<std::time::SystemTime>, fresh: bool, at_rest: bool) -> bool {
+        if fresh && at_rest && !self.0.contains_key(name) {
+            self.0.insert(name.into(), (file.into(), std::time::SystemTime::now()));
+        }
+        // Back when something new is said in it.
+        let gone = self.0.get(name).is_some_and(|(was, at)| was == file && changed.is_some_and(|c| c <= *at));
+        if !gone && !fresh {
+            self.0.remove(name);
+        }
+        !gone
+    }
+}
+
 /// What the keeper gets: Claude resumes through the keeper, agy through its own flag.
 pub fn request(name: &str, folder: &str, agent: Agent, resume: Option<String>) -> Request {
     let (argv, resume) = match agent {
         Agent::Gemini => (agent.argv(resume.as_deref()), None),
         _ => (Vec::new(), resume),
     };
-    Request::Create { name: name.into(), cwd: folder.into(), argv, resume, cols: 120, rows: 36 }
+    Request::Create { name: name.into(), cwd: folder.into(), argv, resume, cols: 120, rows: rows(agent) }
+}
+
+/// agy draws its lists as tall as its screen, and what doesn't fit can only be scrolled to.
+pub fn rows(agent: Agent) -> u16 {
+    if agent == Agent::Gemini { 50 } else { 36 }
 }
 
 /// Start a session; `latest`: continue the newest conversation in that folder (Claude).
@@ -547,7 +607,7 @@ pub fn restart(name: &str) -> Result<()> {
             bail!("it did not stop within 5 seconds; try Stop, then Restart");
         }
     }
-    client::request(&Request::Create { name: name.into(), cwd: s.cwd, argv, resume: None, cols: 120, rows: 36 })?;
+    client::request(&Request::Create { name: name.into(), cwd: s.cwd, rows: rows(Agent::of(&argv)), argv, resume: None, cols: 120 })?;
     Ok(())
 }
 
@@ -667,7 +727,7 @@ pub fn ask_send(source: &str, target: Option<&str>, text: &str) -> Result<(Strin
         None => (plan.new_name.clone(), true),
     };
     if new {
-        client::request(&Request::Create { name: name.clone(), cwd: plan.cwd.clone(), argv: agent.argv(None), resume: None, cols: 120, rows: 36 })
+        client::request(&Request::Create { name: name.clone(), cwd: plan.cwd.clone(), argv: agent.argv(None), resume: None, cols: 120, rows: rows(agent) })
             .with_context(|| format!("Could not start {name}"))?;
     }
     if !new && let Some(why) = marigold_core::chat::in_the_way(&name, &marigold_core::chat::live_screen(&name)?) {
@@ -903,6 +963,69 @@ mod tests {
         let v = std::env::var("MARIGOLD_NOW").unwrap();
         let (name, text) = v.split_once(':').unwrap();
         send_now(name, text).unwrap();
+    }
+
+    #[test]
+    fn a_cleared_gemini_conversation_leaves_the_page() {
+        let t = |s: u64| Some(std::time::SystemTime::now() + std::time::Duration::from_secs(s) - std::time::Duration::from_secs(60));
+        let (mut left, old, new) = (Left::default(), Path::new("/a/old"), Path::new("/a/new"));
+        assert!(left.shows("g", old, t(0), false, true), "in the middle of it");
+        assert!(left.shows("r", old, t(0), true, false), "just started: its conversation is on its way");
+        assert!(!left.shows("g", old, t(0), true, true), "/clear");
+        assert!(!left.shows("g", old, t(0), false, false), "the first message, before its hooks told");
+        assert!(left.shows("g", new, t(0), false, false));
+        assert!(left.shows("g", new, t(0), false, true) && !left.shows("g", new, t(0), true, true), "and once more");
+        assert!(left.shows("g", new, t(120), false, true), "gone back to the start of the same one, and said something");
+    }
+
+    #[test]
+    fn what_rewind_put_into_the_prompt_comes_out_and_a_hint_stays() {
+        let draw = |t: &str| format!("Antigravity CLI 1\n\n{0}\n> {1}\n{0}\nstatus", "─".repeat(20), t.replace('\n', "\n  "));
+        for (start, hint, want) in [("one\ntwo", "", Some("one\ntwo")), ("one", "Auto mode: on", Some("one")), ("", "Auto mode: on", None), ("", "", None)] {
+            let typed = std::cell::RefCell::new(start.to_string());
+            let screen = || { let t = typed.borrow(); Ok(draw(if t.is_empty() { hint } else { &t })) };
+            let keys = |k: &str| {
+                let mut t = typed.borrow_mut();
+                let line = t.rfind('\n').map_or(0, |i| i + 1);
+                if k == "\x15" { t.truncate(line) } else { let _ = t.pop(); }
+                Ok(())
+            };
+            assert_eq!(take_out_of_prompt(screen, keys).as_deref(), want, "{start:?} {hint:?}");
+            assert_eq!(*typed.borrow(), "");
+        }
+    }
+
+    /// The same on a live one: `MARIGOLD_TAKE=name`.
+    #[test]
+    #[ignore]
+    fn takes_out_live() {
+        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some(), "only with a throwaway keeper");
+        let name = std::env::var("MARIGOLD_TAKE").unwrap();
+        let keys = |k: &str| client::request(&Request::Input { name: name.clone(), text: k.into(), enter: false, expect: None }).map(drop);
+        println!("took {:?}", take_out_of_prompt(|| marigold_core::chat::live_screen(&name), keys));
+    }
+
+    /// Answers of all kinds to what a session asks now: `MARIGOLD_ANSWERS=name:2,enter,write lemon,back`, a number being a
+    /// choice from 0.
+    #[test]
+    #[ignore]
+    fn answers_live() {
+        use marigold_core::chat;
+        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some(), "only with a throwaway keeper");
+        let v = std::env::var("MARIGOLD_ANSWERS").unwrap();
+        let (name, all) = v.split_once(':').unwrap();
+        let screen = || chat::live_screen(name);
+        let keys = |k: &str, a: &str| client::request(&Request::Input { name: name.into(), text: k.into(), enter: false, expect: Some(a.into()) }).map(drop);
+        for one in all.split(',') {
+            let q = chat::question(&screen().unwrap()).expect("it asks");
+            match one.split_once(' ') {
+                Some(("write", text)) => chat::write_answer(&q, Some(text), screen, keys).unwrap(),
+                _ if one == "back" => chat::write_answer(&q, None, screen, keys).unwrap(),
+                _ => chat::answer(&q, if one == "enter" { q.choices.len() - 1 } else { one.parse().unwrap() }, screen, keys).unwrap(),
+            }
+            println!("{one}: ok");
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
     }
 
     /// The same with a menu that has choices: `MARIGOLD_PICK=name:index`.

@@ -15,6 +15,8 @@ export interface Bridge {
   /** `~/x` as a full path; throws when there is no such folder. */
   expandFolder(folder: string): Promise<string>;
   answer(name: string, question: Question, index: number): Promise<void>;
+  /** In your own words; null goes back to the choices. */
+  answerText(name: string, question: Question, text: string | null): Promise<void>;
   interrupt(name: string): Promise<void>;
   screen(name: string): Promise<string>;
   openLink(url: string): Promise<void>;
@@ -102,6 +104,8 @@ export interface Bridge {
   /** A menu that a command opened: which one is open, a choice in it (`once`: for this session only), a key for it (what it
    *  looks like then), and out of it. */
   onMenu(f: (m: MenuEvent) => void): () => void;
+  /** What an agent put back into its prompt (Gemini's /rewind): it belongs in the message box. */
+  onDraft(f: (d: { session: string; text: string }) => void): () => void;
   menuChoose(name: string, question: Question, index: number, once: boolean): Promise<void>;
   menuKey(name: string, key: string, hint: string): Promise<OpenMenu | null>;
   menuClose(name: string): Promise<void>;
@@ -120,6 +124,7 @@ const tauri: Bridge = {
   arrange: (change) => invoke("arrange", { change }),
   expandFolder: (folder) => invoke("expand_folder", { folder }),
   answer: (name, question, index) => invoke("answer", { name, question, index }),
+  answerText: (name, question, text) => invoke("answer_text", { name, question, text }),
   interrupt: (name) => invoke("interrupt", { name }),
   screen: (name) => invoke("screen", { name }),
   openLink: (url) => invoke("open_link", { url }),
@@ -185,6 +190,7 @@ const tauri: Bridge = {
   onChat: (f) => on("chat", f),
   onQuestion: (f) => on("question", f),
   onMenu: (f) => on("menu", f),
+  onDraft: (f) => on("draft", f),
   menuChoose: (name, question, index, once) => invoke("menu_choose", { name, question, index, once }),
   menuKey: (name, key, hint) => invoke("menu_key", { name, key, hint }),
   menuClose: (name) => invoke("menu_close", { name }),

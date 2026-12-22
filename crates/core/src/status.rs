@@ -26,7 +26,7 @@ pub fn classify(screen: &str) -> (Status, String) {
     ];
     // agy (Gemini) asks with a menu that ends in "↑/↓ Navigate"; what it asks is its last line with a question mark.
     // A menu of its not seen yet counts too: a message would go into it.
-    if crate::chat::agy_menu(screen) {
+    if crate::chat::agy_menu(screen) || crate::chat::question(screen).is_some_and(|q| q.write) {
         let text = crate::chat::question(screen).map(|q| q.text).unwrap_or_else(|| screen.to_string());
         let asks = text.lines().rev().map(str::trim).find(|l| l.ends_with('?')).unwrap_or("Needs your answer");
         return (Status::Waiting, shorten(asks, 80));

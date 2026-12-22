@@ -65,6 +65,9 @@ const chat: Item[] = [
   tool("7", "Artifact", "Publishing", "{}", "Published", false, { files: ["/tmp/deflection.html"], made: { title: "Deflection before and after", url: "https://claude.ai/artifact/abc" } }),
   tool("6", "Bash", "Running cargo test", "cargo test --workspace", null),
 ];
+// ?ticks: a question of Gemini's where several may be chosen, then "Write-in...".
+const TICKS = (on: number[]): Question => ({ text: "Question 1/2: Which drinks would you like?", pointer: 0, anchor: `ticks ${on}`, choices: [...["tea", "coffee", "water"].map((l, i) => ({ key: `${i + 1}`, label: `[${on.includes(i) ? "x" : " "}] ${l}`, detail: "" })), { key: "4", label: "Write-in...", detail: "" }, { key: "enter", label: "Next", detail: "" }] });
+let ticked: number[] = [];
 const question: Question = {
   text: "Bash command\n\ngit push origin fix-support\nPush the branch\n\nDo you want to proceed?",
   pointer: 0,
@@ -88,6 +91,7 @@ const screen = "● Running cargo test\n  ⎿  running 72 tests\n\n" + "─".rep
 
 let onChat: ((c: ChatEvent) => void) | undefined;
 let onMenu: ((m: MenuEvent) => void) | undefined;
+let onDraft: ((d: { session: string; text: string }) => void) | undefined;
 let onQuestion: ((q: QuestionEvent) => void) | undefined;
 let onSessions: ((s: Sessions) => void) | undefined;
 let onTalk: ((down: boolean) => void) | undefined;
@@ -111,6 +115,7 @@ export const calls: string[] = ((window as unknown as { calls: string[] }).calls
   sessions: (e: Partial<Sessions>) => onSessions?.({ rows, error: null, can_type: true, ...e }),
   question: (e: QuestionEvent) => onQuestion?.(e),
   menu: (e: MenuEvent) => onMenu?.(e),
+  draft: (session: string, text: string) => onDraft?.({ session, text }),
   /** The bar's key held down, then let go. */
   talk: (down: boolean) => onTalk?.(down),
   level: (level: number) => onLevel?.(level),
@@ -176,12 +181,12 @@ export const fake: Bridge = {
       if (have) {
         const from = lengths[name] ?? 0, news: Item[] = location.search.includes("away") ? [{ kind: "reply", text: "Written while you were away.", cut: false }] : [];
         onChat?.({ session: name, generation: g, first: true, stamp: [1, have[1] + 1], missing: false, update: { from, items: news, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: 0 } });
-        onQuestion?.({ session: name, question: r.status === "waiting" ? question : null });
+        onQuestion?.({ session: name, question: r.status === "waiting" ? question : name === "research" && location.search.includes("ticks") ? TICKS(ticked) : null });
         return onMenu?.({ session: name, menu: null });
       }
       const items = name === "footbridge" ? chat : name === "shopfront" ? [...chat.slice(1, 8), tool("8", "Bash", "Push the branch", "git push origin fix-support", null)] : chat.slice(1, 8);
       onChat?.({ session: name, generation: g, first: true, stamp: [1, 1], missing: r.agent === "other", update: r.agent === "gemini" ? { model: "gemini-4-neon-high", from: 0, items: geminiSaid, earlier: false, queue: [], wordless: 0 } : r.agent === "claude" ? { model: "claude-opus-5-5", from: 0, items, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: name === "footbridge" && location.search.includes("phone") ? 1 : 0 } : null });
-      onQuestion?.({ session: name, question: r.status === "waiting" ? question : null });
+      onQuestion?.({ session: name, question: r.status === "waiting" ? question : name === "research" && location.search.includes("ticks") ? TICKS(ticked) : null });
       onMenu?.({ session: name, menu: null });
     }, 10);
     return g;
@@ -248,6 +253,10 @@ export const fake: Bridge = {
   },
   answer: async (name, _, index) => {
     calls.push(`answer ${name} ${index}`);
+    if (name === "research" && location.search.includes("ticks") && index < 4) {
+      ticked = index === 3 ? ticked : ticked.includes(index) ? ticked.filter((i) => i !== index) : [...ticked, index];
+      return onQuestion?.({ session: name, question: index === 3 ? { ...TICKS(ticked), anchor: "write", choices: [], write: true } : TICKS(ticked) });
+    }
     onQuestion?.({ session: name, question: null });
     onSessions?.({ projects, rows: rows.map((r) => (r.name === name ? { ...r, status: "working", activity: "Running git push" } : r)), error: null, can_type: true });
   },
@@ -256,6 +265,11 @@ export const fake: Bridge = {
     if (shell) (shell = null), status(name, "idle");
   },
   onMenu: (f) => ((onMenu = f), () => {}),
+  onDraft: (f) => ((onDraft = f), () => {}),
+  answerText: async (name, _, text) => {
+    calls.push(`answerText ${name} ${text}`);
+    onQuestion?.({ session: name, question: text === null ? TICKS(ticked) : null });
+  },
   menuChoose: async (name, q, i, once) => {
     calls.push(`choose ${name} ${i} ${once}`);
     await pause(100);

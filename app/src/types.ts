@@ -90,7 +90,7 @@ export interface ChatEvent {
   update: { from: number; items: Item[]; earlier: boolean; queue?: string[]; wordless?: number; /** Who answered last ("claude-opus-5-5"). */ model?: string | null } | null;
 }
 export interface Choice { key: string; label: string; detail: string }
-export interface Question { text: string; choices: Choice[]; pointer: number; anchor: string }
+export interface Question { text: string; choices: Choice[]; pointer: number; anchor: string; /** Nothing to choose: an answer in your own words. */ write?: boolean }
 /** A menu that a command opened over Claude's prompt: its text, the keys it takes, and its choices if it has numbers. */
 export interface OpenMenu { text: string; hint: string; question: Question | null }
 export interface MenuEvent { session: string; menu: OpenMenu | null }
