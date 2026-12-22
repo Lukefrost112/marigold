@@ -5,11 +5,12 @@ import { asCommand, ended, suggest, useCommands, type Cmd } from "./commands";
 import { addPics, picsOf, removePic, setDraft, sendDraft, useDraft, usePics, useSending } from "./drafts";
 import { baseName, shortPath, windowsToWsl } from "./logic";
 import { Commands } from "./menu";
+import { ModePick } from "./mode";
 import { useSetup } from "./first";
 import { Heard, Mic, useHoldToTalk } from "./talk";
 import { clearVoiceError, setVoiceTarget, talkingTo, useVoice } from "./voice";
 import { t } from "./words";
-import type { Row } from "./types";
+import type { Mode, Row } from "./types";
 import { Glide, resize } from "./motion";
 import { cn, Icon } from "./ui";
 
@@ -17,7 +18,7 @@ import { cn, Icon } from "./ui";
  *  `locked`: the running keeper does not take messages from this window yet. `onNow`: there are messages in
  *  Claude's queue, and this sends them (Ctrl+Enter with nothing typed). `menu`: a menu is open in Claude, and what is sent
  *  would be typed into it. `shell`: a "!" command runs, which can be stopped too (its status is not always "working"). */
-export function Composer({ row, blocked, menu = false, shell = false, locked, onError, onSent, onNow, onResume, compact }: { row: Row; blocked: boolean; menu?: boolean; shell?: boolean; locked: boolean; onError: (e: string | null) => void; onSent?: () => void; onNow?: () => void; onResume?: () => void; compact?: boolean }) {
+export function Composer({ row, blocked, menu = false, shell = false, locked, onError, onSent, onNow, onResume, mode = null, onMode, compact }: { row: Row; blocked: boolean; menu?: boolean; shell?: boolean; locked: boolean; onError: (e: string | null) => void; onSent?: () => void; onNow?: () => void; onResume?: () => void; mode?: Mode | null; onMode?: (to: Mode | null) => Promise<void>; compact?: boolean }) {
   const text = useDraft(row.name);
   const sending = useSending(row.name);
   const pics = usePics(row.name);
@@ -109,6 +110,13 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
       onError(here.current ? String(e) : t.notDelivered(row.name, String(e)));
     }
   };
+  // Not over a question or a menu: there Shift+Tab would answer it.
+  const [turning, setTurning] = useState(0);
+  const canTurn = !!agent && !!onMode && !blocked && !menu;
+  const turn = (to: Mode | null) => {
+    setTurning((n) => n + 1);
+    void onMode!(to).finally(() => here.current && setTurning((n) => n - 1));
+  };
   const hint = locked ? t.hintLocked : gone ? t.hintGone(row.name) : blocked ? t.hintBlocked : menu ? t.hintMenu : (working ? t.hintWorking : compact || !canTalk ? t.message : t.messageOrTalk)(row.name.length > 40 ? row.name.slice(0, 39) + "…" : row.name);
   return (
     <>
@@ -155,12 +163,15 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
             // Enter finishes the name; when it is all there, it sends it.
             if (e.key === "Tab" || (e.key === "Enter" && on && on.name !== text)) return (e.preventDefault(), take(on ?? list[0]!));
           }
+          // As in the terminal: the next mode.
+          if (e.key === "Tab" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && canTurn) return (e.preventDefault(), turn(null));
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             void send(e.ctrlKey && !e.altKey);
           }
         }}
       />
+      {agent && onMode && <ModePick row={row} mode={mode} busy={turning > 0} disabled={!canTurn} onPick={turn} onClosed={() => ref.current?.focus()} />}
       <Mic to={row.name} disabled={gone || locked} how={compact ? t.talkHow : t.talkHere} />
       <Glide className="acts" order={`${working || shell} ${goes}`}>
       {(working || shell) && <button type="button" data-glide="stop" className="stop" aria-label={t.stopOne(row.name)} data-word={!goes || undefined} title={t.stopWhat} onClick={() => void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => onError(String(e)))}><Icon i={StopIcon} />{!goes && !compact && <span>{t.stop}</span>}</button>}

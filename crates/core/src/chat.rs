@@ -666,7 +666,7 @@ pub(crate) fn prompt_box(lines: &[&str]) -> Option<usize> {
 
 /// Where agy (Gemini) takes a message: a ">" between two rules. The rule above it and the one below; above is gone when
 /// something under it is nearly as tall as the screen.
-fn agy_prompt(lines: &[&str]) -> Option<(Option<usize>, usize)> {
+pub(crate) fn agy_prompt(lines: &[&str]) -> Option<(Option<usize>, usize)> {
     let edge = |l: &str| l.starts_with("────");
     lines.iter().enumerate().rev().filter(|(_, l)| edge(l)).find_map(|(bottom, _)| {
         let top = lines[..bottom].iter().rposition(|l| edge(l));

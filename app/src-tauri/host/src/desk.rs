@@ -568,6 +568,21 @@ pub fn restart_plan(s: &proto::SessionInfo) -> (Option<String>, Vec<String>) {
     (id, argv)
 }
 
+fn in_plan_mode(argv: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = argv.into_iter();
+    while let Some(a) = rest.next() {
+        if a == "--permission-mode" {
+            rest.next();
+        } else if !a.starts_with("--permission-mode=") {
+            out.push(a);
+        }
+    }
+    let at = 1.min(out.len());
+    out.splice(at..at, ["--permission-mode".to_string(), "plan".to_string()]);
+    out
+}
+
 /// Read-only, for `--desk-smoke`: per session, whether Restart would find its own conversation.
 pub fn restart_plans() -> Result<Vec<String>> {
     Ok(client::request(&Request::List)?
@@ -580,9 +595,19 @@ pub fn restart_plans() -> Result<Vec<String>> {
         .collect())
 }
 
-pub fn restart(name: &str) -> Result<()> {
+/// `plan`: Claude in plan mode. A session started like this has that mode, one where /plan opens its sidebar has not.
+pub fn restart(name: &str, plan: bool) -> Result<()> {
     let s = session(name)?;
-    let (_, argv) = restart_plan(&s);
+    let (_, mut argv) = restart_plan(&s);
+    if plan {
+        if Agent::of(&s.argv) != Agent::Claude {
+            bail!("only Claude is started again in plan mode");
+        }
+        if argv.is_empty() {
+            bail!("the background service doesn't say how it was started");
+        }
+        argv = in_plan_mode(argv);
+    }
     if s.status == proto::Status::Exited {
         client::request(&Request::Forget { name: name.into() })?;
     } else {
@@ -1057,6 +1082,32 @@ mod tests {
         println!("closed {:?}", m.text.lines().next());
     }
 
+    /// `MARIGOLD_MODES="name:plan,manual,next"`: each one in turn, as the window does it.
+    #[test]
+    #[ignore]
+    fn turns_the_mode_live() {
+        use marigold_core::{chat, mode};
+        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some(), "only with a throwaway keeper");
+        let all = std::env::var("MARIGOLD_MODES").unwrap();
+        let (name, to) = all.split_once(':').unwrap();
+        for to in to.split(',') {
+            let before = mode::read(&chat::live_screen(name).unwrap());
+            let at = std::time::Instant::now();
+            let how = mode::turn(Some(to).filter(|t| *t != "next"), || chat::live_screen(name), |k, a| client::request(&Request::Input { name: name.into(), text: k.into(), enter: false, expect: Some(a.into()) }).map(drop));
+            println!("{name}: {before:?} -> {to}: {how:?} in {} ms", at.elapsed().as_millis());
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn restarts_in_plan_mode_live() {
+        assert!(std::env::var_os("MARIGOLD_TEST_KEEPER").is_some(), "only with a throwaway keeper");
+        let name = std::env::var("MARIGOLD_PLAN").unwrap();
+        println!("-> before: {:?}", session(&name).unwrap().argv);
+        restart(&name, true).unwrap();
+        println!("-> after: {:?}", session(&name).unwrap().argv);
+    }
+
     /// `MARIGOLD_SOCKET=/tmp/x.sock marigold keeper &` then `MARIGOLD_TEST_KEEPER=1 MARIGOLD_SOCKET=/tmp/x.sock cargo test keeper_actions -- --ignored`.
     #[test]
     #[ignore]
@@ -1066,7 +1117,7 @@ mod tests {
         client::request(&Request::Create { name: "t-one".into(), cwd: "/tmp".into(), argv: sleep, resume: None, cols: 80, rows: 24 }).unwrap();
         assert_eq!(rename("t-one", "t-two").unwrap(), "t-two");
         assert!(session("t-one").is_err() && session("t-two").is_ok());
-        restart("t-two").unwrap();
+        restart("t-two", false).unwrap();
         assert_ne!(session("t-two").unwrap().status, proto::Status::Exited, "running again");
         stop("t-two").unwrap();
         for _ in 0..50 {
@@ -1143,5 +1194,13 @@ mod tests {
         assert!(may_send_now(&s(proto::Status::Idle, "claude")).is_some());
         assert_eq!(may_send_now(&s(proto::Status::Working, "agy")), None);
         assert!(may_send_now(&s(proto::Status::Working, "bash")).is_some());
+    }
+
+    #[test]
+    fn plan_mode_takes_the_place_of_the_mode_it_was_started_in() {
+        let go = |a: &[&str]| in_plan_mode(a.iter().map(|s| s.to_string()).collect()).join(" ");
+        assert_eq!(go(&["claude", "--name", "a", "--resume", "x"]), "claude --permission-mode plan --name a --resume x");
+        assert_eq!(go(&["claude", "--permission-mode", "auto", "--resume", "x"]), "claude --permission-mode plan --resume x");
+        assert_eq!(go(&["claude", "--permission-mode=auto"]), "claude --permission-mode plan");
     }
 }

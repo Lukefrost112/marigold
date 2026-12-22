@@ -1,6 +1,6 @@
 import type { Bridge } from "./bridge";
 import { fileKind } from "./logic";
-import type { Setup, ChatEvent, Item, MenuEvent, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work } from "./types";
+import type { Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work } from "./types";
 
 const now = Date.now();
 /** A Gemini session's conversation, read from agy's transcript like Claude's. */
@@ -92,6 +92,10 @@ const screen = "● Running cargo test\n  ⎿  running 72 tests\n\n" + "─".rep
 let onChat: ((c: ChatEvent) => void) | undefined;
 let onMenu: ((m: MenuEvent) => void) | undefined;
 let onDraft: ((d: { session: string; text: string }) => void) | undefined;
+/** Footbridge is a session without plan mode, as Claude's are where /plan opens a sidebar. */
+const modes: Record<string, Mode> = {};
+const cycle = (name: string): Mode[] => (name === "footbridge" ? ["manual", "edits", "auto"] : ["manual", "edits", "plan", "auto"]);
+let onMode: ((m: { session: string; mode: Mode | null }) => void) | undefined;
 let onQuestion: ((q: QuestionEvent) => void) | undefined;
 let onSessions: ((s: Sessions) => void) | undefined;
 let onTalk: ((down: boolean) => void) | undefined;
@@ -115,6 +119,7 @@ export const calls: string[] = ((window as unknown as { calls: string[] }).calls
   sessions: (e: Partial<Sessions>) => onSessions?.({ rows, error: null, can_type: true, ...e }),
   question: (e: QuestionEvent) => onQuestion?.(e),
   menu: (e: MenuEvent) => onMenu?.(e),
+  mode: (session: string, mode: Mode | null) => onMode?.({ session, mode }),
   draft: (session: string, text: string) => onDraft?.({ session, text }),
   /** The bar's key held down, then let go. */
   talk: (down: boolean) => onTalk?.(down),
@@ -178,6 +183,7 @@ export const fake: Bridge = {
     if (name.startsWith("slow")) return g; // its conversation never comes
     const r = rows.find((r) => r.name === name) ?? rows[2]!;
     setTimeout(() => {
+      onMode?.({ session: name, mode: r.status === "waiting" ? null : (modes[name] ??= "auto") });
       if (have) {
         const from = lengths[name] ?? 0, news: Item[] = location.search.includes("away") ? [{ kind: "reply", text: "Written while you were away.", cut: false }] : [];
         onChat?.({ session: name, generation: g, first: true, stamp: [1, have[1] + 1], missing: false, update: { from, items: news, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: 0 } });
@@ -265,6 +271,15 @@ export const fake: Bridge = {
     if (shell) (shell = null), status(name, "idle");
   },
   onMenu: (f) => ((onMenu = f), () => {}),
+  onMode: (f) => ((onMode = f), () => {}),
+  setMode: async (name, to) => {
+    calls.push(`mode ${name} ${to ?? "next"}`);
+    const all = cycle(name), next = to ?? all[(all.indexOf(modes[name] ?? "auto") + 1) % all.length]!;
+    await new Promise((r) => setTimeout(r, 60));
+    const found = all.includes(next), mode = found ? (modes[name] = next) : modes[name] ?? "auto";
+    onMode?.({ session: name, mode });
+    return { mode, found };
+  },
   onDraft: (f) => ((onDraft = f), () => {}),
   answerText: async (name, _, text) => {
     calls.push(`answerText ${name} ${text}`);
@@ -405,7 +420,7 @@ export const fake: Bridge = {
     return to;
   },
   stopSession: async (name) => void calls.push(`stop ${name}`),
-  restartSession: async (name) => void calls.push(`restart ${name}`),
+  restartSession: async (name, plan) => void calls.push(`restart ${name}${plan ? " in plan mode" : ""}`),
   restoreSessions: async () => (calls.push("restore"), left.splice(0), onSessions?.({ rows: [...rows], projects, left: [], error: null, can_type: true }), location.search.includes("lost") ? "old-notes: the folder is gone: /home/you/old" : null),
   letGo: async () => (calls.push("let go"), left.splice(0), onSessions?.({ rows: location.search.includes("first") ? [] : [...rows], projects, left: [], error: null, can_type: true })),
   removeSession: async (name) => void calls.push(`remove ${name}`),

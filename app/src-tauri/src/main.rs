@@ -8,7 +8,7 @@ use marigold_core::chat::{self, Question, Tail, Update};
 use marigold_core::live::{self, HookRecord};
 use marigold_core::prefs::{Change, Project, SessionPrefs, TagColor};
 use marigold_core::proto::{Request, SessionInfo, Status};
-use marigold_core::{client, transcript};
+use marigold_core::{client, mode, transcript};
 use marigold_host::chats::{Chats, Stamp};
 use marigold_host::desk::{self, Folders, Limits, Past};
 use marigold_host::files::{self, Served, Shown};
@@ -246,6 +246,7 @@ fn follow_chat(app: AppHandle) {
     let mut missing: Option<u64> = None;
     let mut asked: Option<(u64, Option<Question>)> = None;
     let mut menu: Option<(u64, Option<chat::Menu>)> = None;
+    let mut may_do: Option<(u64, Option<&'static str>)> = None;
     let mut tick = 0u32;
     let mut grown: Option<u64> = None;
     // Since when agy shows something nobody here can read.
@@ -332,7 +333,14 @@ fn follow_chat(app: AppHandle) {
         if new || tick % 2 == 0 {
             // With one of agy's open its session counts as waiting.
             let may = gemini || Agent::of(&session.argv) == Agent::Claude && matches!(session.status, Status::Idle | Status::Working);
-            let open = may.then(|| screen_text(&session.name).ok()).flatten().and_then(|s| chat::menu(&s));
+            let shows = may.then(|| screen_text(&session.name).ok()).flatten();
+            // What it may do without asking. While something is open it isn't said, and hasn't changed.
+            let says = shows.as_deref().and_then(mode::read);
+            if may_do.as_ref().is_none_or(|(g, m)| *g != generation || says.is_some() && *m != says) {
+                let _ = app.emit("mode", serde_json::json!({ "session": session.name, "mode": says }));
+                may_do = Some((generation, says));
+            }
+            let open = shows.and_then(|s| chat::menu(&s));
             // Not at once: while it starts there is no prompt either.
             let open = open.or_else(|| {
                 let m = panel.as_deref().filter(|_| gemini).and_then(chat::agy_elsewhere);
@@ -550,6 +558,16 @@ fn menu_close(name: String) -> Result<(), String> {
 /// Keys, only while `anchor` is on the screen.
 fn typed(name: &str, keys: &str, anchor: &str) -> anyhow::Result<()> {
     input(name.into(), keys.into(), false, Some(anchor.into())).map_err(anyhow::Error::msg)
+}
+
+/// To this permission mode, or (None) to the next one: Shift+Tab, as in the terminal.
+#[tauri::command(async)]
+fn set_mode(app: AppHandle, name: String, to: Option<String>) -> Result<mode::Turned, String> {
+    let _one = keyboard(&name);
+    to_session(&name)?;
+    let turned = mode::turn(to.as_deref(), || chat::live_screen(&name), |k, under| typed(&name, k, under)).map_err(|e| format!("{e:#}"))?;
+    let _ = app.emit("mode", serde_json::json!({ "session": name, "mode": turned.mode }));
+    Ok(turned)
 }
 
 /// Esc: what stops Claude in the terminal.
@@ -779,8 +797,8 @@ fn stop_session(name: String) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn restart_session(name: String) -> Result<(), String> {
-    desk::restart(&name).map_err(|e| format!("Could not restart {name}: {e:#}"))
+fn restart_session(name: String, plan: bool) -> Result<(), String> {
+    desk::restart(&name, plan).map_err(|e| format!("Could not restart {name}: {e:#}"))
 }
 
 /// Open again what ran before the restart. Gives back what could not be, a line each.
@@ -1190,7 +1208,7 @@ fn main() {
         .manage(Terms::default())
         .manage(Voice::default())
         .invoke_handler(tauri::generate_handler![
-            sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, screen, open_link, hide_bar, show_file, file_stamp, open_outside, term_open, term_input, term_resize,
+            sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, term_open, term_input, term_resize,
             term_drawn, term_close, window, voice_start, voice_stop, folders, past, suggest_name, start_session, limits, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output
         ])
         .setup(move |app| {

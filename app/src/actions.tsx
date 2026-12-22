@@ -12,7 +12,7 @@ import { step } from "./arrange";
 import { Dot, IconDialog, ProjectDialog, TAGS, useArrange } from "./projects";
 
 /** What you can do to a session, from its row (right click, or the Menu key) and from the chat's header (More). */
-export type Act = "rename" | "ask" | "restart" | "stop" | "remove" | "icon" | "newproject";
+export type Act = "rename" | "ask" | "restart" | "stop" | "remove" | "icon" | "newproject" | "plan";
 
 export function acts(row: Row): { act: Act; name: string; i: typeof PencilEdit02Icon; danger?: boolean; keys?: string }[] {
   const ended = row.status === "exited";
@@ -31,7 +31,7 @@ export function useSessionActions(onRenamed: (from: string, to: string) => void,
   const [asking, setAsking] = useState<{ act: Act; row: Row } | null>(null);
   const run = (act: Act, row: Row) => {
     // Restarting a running session ends what it is doing, so it asks first, as stopping does.
-    if (act === "rename" || act === "ask" || act === "icon" || act === "newproject" || act === "stop" || (act === "restart" && row.status !== "exited")) return setAsking({ act, row });
+    if (act === "rename" || act === "ask" || act === "icon" || act === "newproject" || act === "stop" || act === "plan" || (act === "restart" && row.status !== "exited")) return setAsking({ act, row });
     void (act === "restart" ? bridge.restartSession(row.name) : bridge.removeSession(row.name)).catch((e) => onError(String(e)));
   };
   const close = () => setAsking(null);
@@ -89,18 +89,18 @@ function Rename({ row, onDone }: { row: Row; onDone: (to: string) => void }) {
 }
 
 function Confirm({ row, act, onDone, onError }: { row: Row; act: Act; onDone: () => void; onError: (e: string) => void }) {
-  const stop = act === "stop";
+  const stop = act === "stop", plan = act === "plan";
   const go = () => {
     onDone();
-    void (stop ? bridge.stopSession(row.name) : bridge.restartSession(row.name)).catch((e) => onError(String(e)));
+    void (stop ? bridge.stopSession(row.name) : bridge.restartSession(row.name, plan)).catch((e) => onError(String(e)));
   };
   return (
     <div className="flex flex-col gap-4">
-      <Dialog.Title>{stop ? t.stopTitle(row.name) : t.restartTitle(row.name)}</Dialog.Title>
-      <p className="text-dim">{stop ? t.stopText : t.restartText}</p>
+      <Dialog.Title>{stop ? t.stopTitle(row.name) : (plan ? t.planTitle : t.restartTitle)(row.name)}</Dialog.Title>
+      <p className="text-dim">{stop ? t.stopText : plan ? t.planText : t.restartText}</p>
       <div className="flex justify-end gap-2">
         <Dialog.Close asChild><Button className="soft">{t.cancel}</Button></Dialog.Close>
-        <Button className="danger" onClick={go}>{stop ? t.stop : t.restart}</Button>
+        <Button className="danger" onClick={go}>{stop ? t.stop : plan ? t.planGo : t.restart}</Button>
       </div>
     </div>
   );

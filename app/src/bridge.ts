@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Limits, Listing, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Which } from "./types";
+import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which } from "./types";
 
 /** Everything the page asks of the program behind it. */
 export interface Bridge {
@@ -91,7 +91,8 @@ export interface Bridge {
   /** The session menu: the new name back from rename. */
   renameSession(name: string, to: string): Promise<string>;
   stopSession(name: string): Promise<void>;
-  restartSession(name: string): Promise<void>;
+  /** `plan`: Claude in plan mode, which a session has only when it was started in it. */
+  restartSession(name: string, plan?: boolean): Promise<void>;
   /** What could not be opened again, a line each. */
   restoreSessions(): Promise<string | null>;
   letGo(): Promise<void>;
@@ -101,6 +102,9 @@ export interface Bridge {
   onSessions(f: (s: Sessions) => void): () => void;
   onChat(f: (c: ChatEvent) => void): () => void;
   onQuestion(f: (q: QuestionEvent) => void): () => void;
+  /** What it may do without asking; null when its screen doesn't say. And to another one, or (null) the next. */
+  onMode(f: (m: { session: string; mode: Mode | null }) => void): () => void;
+  setMode(name: string, to: Mode | null): Promise<Turned>;
   /** A menu that a command opened: which one is open, a choice in it (`once`: for this session only), a key for it (what it
    *  looks like then), and out of it. */
   onMenu(f: (m: MenuEvent) => void): () => void;
@@ -161,7 +165,7 @@ const tauri: Bridge = {
   askSend: (source, target, text) => invoke("ask_send", { source, target, text }),
   renameSession: (name, to) => invoke("rename_session", { name, to }),
   stopSession: (name) => invoke("stop_session", { name }),
-  restartSession: (name) => invoke("restart_session", { name }),
+  restartSession: (name, plan = false) => invoke("restart_session", { name, plan }),
   restoreSessions: () => invoke("restore_sessions"),
   letGo: () => invoke("let_go"),
   removeSession: (name) => invoke("remove_session", { name }),
@@ -190,6 +194,8 @@ const tauri: Bridge = {
   onChat: (f) => on("chat", f),
   onQuestion: (f) => on("question", f),
   onMenu: (f) => on("menu", f),
+  onMode: (f) => on("mode", f),
+  setMode: (name, to) => invoke("set_mode", { name, to }),
   onDraft: (f) => on("draft", f),
   menuChoose: (name, question, index, once) => invoke("menu_choose", { name, question, index, once }),
   menuKey: (name, key, hint) => invoke("menu_key", { name, key, hint }),

@@ -65,7 +65,7 @@ try {
       await u.getByText("Found it.").waitFor();
       for (const [word, name] of [["kill", "Stop the session…"], ["cancel", "Stop what it's doing"], ["title", "Rename"], ["favorite", "Pin"], ["diff", "Files"], ["dark", "Settings"], ["last week", "Resume"], ["voice", "Talk instead of typing"]]) {
         await u.keyboard.press("Control+k");
-        await u.getByPlaceholder("Search sessions and actions").fill(word);
+        await u.getByPlaceholder("Search sessions, files and actions").fill(word);
         const hit = u.locator(".find [cmdk-item]").first();
         await hit.waitFor();
         assert.ok((await hit.innerText()).startsWith(name), `"${word}" finds ${name}, not ${await hit.innerText()}`);
@@ -75,12 +75,50 @@ try {
       await u.keyboard.type("cancel");
       await u.keyboard.press("Enter");
       await u.waitForFunction(() => window.calls.includes("interrupt footbridge"));
+      // Files that were changed are found by name too, and open beside the chat.
+      await row("footbridge").click();
+      await u.keyboard.press("Control+k");
+      assert.equal(await u.getByRole("option", { name: /solver\.rs/ }).count(), 0, "not in the way before you type");
+      await u.keyboard.type("solver");
+      await u.getByRole("option", { name: /solver\.rs/ }).waitFor();
+      await u.screenshot({ path: `shots/find-file-${colorScheme}.png` });
+      await u.keyboard.press("Enter");
+      await u.waitForFunction(() => window.calls.includes("show /home/me/Projects/footbridge/src/solver.rs"));
       // The model stands under the name, and opens Claude's own menu; what you are writing stays.
       await row("notes").click();
       await box.fill("half a thought");
       await u.getByRole("button", { name: "Opus 5.5. Change the model" }).click();
       await u.waitForFunction(() => window.calls.some((c) => c === "send notes /model"));
       assert.equal(await box.inputValue(), "half a thought");
+      // The mode stands beside where you write: from its list, or the next one with Shift+Tab, and you go on writing.
+      const mode = (n) => u.getByRole("button", { name: `Mode: ${n}`, exact: true });
+      await u.getByText("Your pick is the default for new sessions").first().waitFor(); // the model's menu stands where you write
+      await u.evaluate(() => window.say.menu({ session: "notes", menu: null }));
+      await mode("Auto").click();
+      await u.getByRole("menuitemradio", { name: /^Auto/, checked: true }).waitFor();
+      await u.screenshot({ path: `shots/mode-${colorScheme}.png` });
+      await u.getByRole("menuitemradio", { name: /^Plan/ }).click();
+      await mode("Plan").waitFor();
+      await u.waitForFunction(() => document.activeElement?.matches(".composer textarea"));
+      for (const n of ["Auto", "Manual"]) await u.keyboard.press("Shift+Tab"), await mode(n).waitFor();
+      assert.deepEqual([await calls("mode"), await box.inputValue()], [["mode notes plan", "mode notes next", "mode notes next"], "half a thought"]);
+      // One that was started without plan mode: it says so, and nothing restarts before you say yes.
+      await row("footbridge").click();
+      await mode("Auto").click();
+      await u.getByRole("menuitemradio", { name: /^Plan/ }).click();
+      await u.getByRole("heading", { name: "Restart footbridge in plan mode?" }).waitFor();
+      assert.deepEqual(await calls("restart"), []);
+      await u.screenshot({ path: `shots/mode-restart-${colorScheme}.png` });
+      await u.getByRole("button", { name: "Restart in plan mode" }).click();
+      await u.waitForFunction(() => window.calls.includes("restart footbridge in plan mode"));
+      // Over a question Shift+Tab would answer it: nothing is pressed.
+      await row("shopfront").click();
+      await u.getByRole("heading", { name: "shopfront wants to run this" }).waitFor();
+      assert.ok(await u.locator(".composer .mode").count() === 0 || await u.locator(".composer .mode").isDisabled());
+      const before = (await calls("mode")).length;
+      await box.focus().catch(() => {});
+      await u.keyboard.press("Shift+Tab");
+      assert.equal((await calls("mode")).length, before);
       // A subagent's own box has the keys as soon as it is there.
       await row("footbridge").click();
       await u.locator("nav .subs").getByRole("button", { name: /Check the plot code/ }).click();
@@ -374,7 +412,7 @@ try {
     await focusIs("composer", "after an answer");
 
     await page.keyboard.press("Control+k");
-    await page.getByPlaceholder("Search sessions and actions").fill("foot");
+    await page.getByPlaceholder("Search sessions, files and actions").fill("foot");
     await page.getByRole("option", { name: /footbridge/ }).and(page.locator("[data-selected=true]")).waitFor();
     await shot("palette");
     await page.keyboard.press("Enter");
@@ -382,7 +420,7 @@ try {
     await page.getByText("Found it.").waitFor();
     await focusIs("composer", "a session picked in the palette: type at once");
     await page.keyboard.press("Control+k");
-    await page.getByPlaceholder("Search sessions and actions").waitFor();
+    await page.getByPlaceholder("Search sessions, files and actions").waitFor();
     await page.keyboard.press("Escape");
     await focusIs("composer", "palette closed: back to where you were");
     await shot("chat");
@@ -773,7 +811,7 @@ try {
 
     // The search finds words, not letters in any order; and a broken window can still be closed.
     await edge.keyboard.press("Control+k");
-    await edge.getByPlaceholder("Search sessions and actions").fill("zzzz");
+    await edge.getByPlaceholder("Search sessions, files and actions").fill("zzzz");
     await edge.getByText("Nothing matches.").waitFor();
     await edge.keyboard.press("Escape");
     await edge.evaluate(() => window.say.sessions({ rows: 5 }));
@@ -819,7 +857,7 @@ try {
     await combo("لا", "KeyB"); assert.equal(await unfolded(), false, "Ctrl+B folds"); await combo("لا", "KeyB"); assert.equal(await unfolded(), true, "and unfolds");
     const mine = ar.getByRole("tab", { name: "Your terminal" });
     await combo("ذ", "Backquote"); await mine.waitFor(); await combo("ذ", "Backquote"); await mine.waitFor({ state: "detached" });
-    await combo("ن", "KeyK"); await ar.getByPlaceholder("Search sessions and actions").waitFor(); await ar.keyboard.press("Escape");
+    await combo("ن", "KeyK"); await ar.getByPlaceholder("Search sessions, files and actions").waitFor(); await ar.keyboard.press("Escape");
     assert.equal(await write.inputValue(), "شغل cargo test من فضلك\nand tell me");
     const long = "مشروع تحليل الكمرات والأعمدة ".repeat(6).trim();
     await ar.evaluate((name) => {

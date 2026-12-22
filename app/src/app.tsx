@@ -27,7 +27,7 @@ import { TerminalPanel, type TermTab } from "./terminal";
 import { setVoiceNames, talk, useVoiceLevel } from "./voice";
 import { Overview, Strip } from "./work";
 import type { Act } from "./actions";
-import type { Change, ChatEvent, Item, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
+import type { Change, ChatEvent, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
 import { Boundary, Button, Icon, State, Tip } from "./ui";
 
 interface Chat { session: string; missing: boolean; items: Item[]; earlier: boolean; queue: string[]; wordless: number; model: string | null; stamp: Stamp | null }
@@ -206,6 +206,7 @@ export function App() {
     setMenu(m);
   }, []);
 
+  const [modes, setModes] = useState<Record<string, Mode>>({});
   const watching = useRef<string | undefined>(undefined);
   const [lost, setLost] = useState(0);
   const take = useCallback((e: ChatEvent) => {
@@ -235,9 +236,11 @@ export function App() {
       else if (e.generation === generation.current) take(e);
     });
     const offMenu = bridge.onMenu((m) => m.session === watching.current && turn(m.menu));
+    // Null: its screen doesn't say now (a question stands there), so what was known stays.
+    const offMode = bridge.onMode((m) => setModes((all) => (m.mode && all[m.session] !== m.mode ? { ...all, [m.session]: m.mode } : all)));
     const offQuestion = bridge.onQuestion((q) => q.session === watching.current && setQuestion(q.question));
     const offDraft = bridge.onDraft((d) => setDraft(d.session, [d.text, draft(d.session)].filter(Boolean).join("\n")));
-    return () => (offChat(), offMenu(), offQuestion(), offDraft());
+    return () => (offChat(), offMenu(), offMode(), offQuestion(), offDraft());
   }, [take, turn]);
 
   const turnTo = useCallback(async (name: string, have: Stamp | null, still: () => boolean) => {
@@ -353,6 +356,19 @@ export function App() {
     // Gemini doesn't write a command down in its conversation, so it would stand in the chat as on its way for half a minute.
     const sent = row!.agent === "gemini" ? bridge.send(row!.name, "/model") : sendCommand(row!.name, "/model", row!.status === "working");
     void sent.catch((e) => setError(String(e)));
+  };
+
+  const changeMode = async (to: Mode | null) => {
+    setError(null);
+    try {
+      const now = await bridge.setMode(row!.name, to);
+      if (now.found || !to) return;
+      // Claude has it only in sessions that were started in it; elsewhere /plan opens a sidebar in the terminal.
+      if (to === "plan" && row!.agent === "claude") acts.run("plan", row!);
+      else setError(t.modeMissing(row!.name, t.modes[to].name));
+    } catch (e) {
+      setError(String(e));
+    }
   };
 
   useEffect(() => {
@@ -484,7 +500,7 @@ export function App() {
                       <Opens>{queued.length + wordless > 0 && <Queue title={t.queue(t.agents[row.agent])} messages={queued} wordless={wordless} onNow={sendQueued} />}</Opens>
                       {row.status === "exited" ? <Ended name={row.name} /> : locked ? (
                         <OldService>{t.readOnly}</OldService>
-                      ) : <Composer key={row.name} row={row} blocked={waiting} menu={!!menu} shell={shown.some((g) => g.shell && !g.end)} locked={false} onError={setError} onNow={sendQueued} onResume={() => startWith("resume")} />}
+                      ) : <Composer key={row.name} row={row} blocked={waiting} menu={!!menu} shell={shown.some((g) => g.shell && !g.end)} locked={false} onError={setError} onNow={sendQueued} onResume={() => startWith("resume")} mode={modes[row.name] ?? null} onMode={changeMode} />}
                     </div>
                   </div>
                     {showOverview && <Overview row={row} now={now} items={items ?? []} made={made} changes={edits} onOpen={openWork} onShow={show} onJump={(item) => setJump({ item })} />}
@@ -503,7 +519,7 @@ export function App() {
           )}
         </main>
       </div>
-      <Palette row={row} run={acts.run} arrange={arrange} onStop={row?.status === "working" && !locked ? () => void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => setError(String(e))) : undefined} onModel={canType ? changeModel : undefined} onTalk={row && setup?.voice && !locked && row.status !== "exited" ? () => talk("click", row.name) : undefined} onFiles={first ? () => shortcut(".") : undefined} onOverview={wide ? () => shortcut("i") : undefined} onProject={() => setEditing("new")} onSettings={setSettings} onStart={startWith} open={palette} setOpen={setPalette} rows={rows} onSelect={choose} onFold={fold} onTerminal={toggleTerminal} made={made} onShow={show} />
+      <Palette row={row} run={acts.run} arrange={arrange} onStop={row?.status === "working" && !locked ? () => void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => setError(String(e))) : undefined} onModel={canType ? changeModel : undefined} onTalk={row && setup?.voice && !locked && row.status !== "exited" ? () => talk("click", row.name) : undefined} onFiles={first ? () => shortcut(".") : undefined} onOverview={wide ? () => shortcut("i") : undefined} onProject={() => setEditing("new")} onSettings={setSettings} onStart={startWith} open={palette} setOpen={setPalette} rows={rows} onSelect={choose} onFold={fold} onTerminal={toggleTerminal} made={made} files={files} onShow={show} />
     </div>
     </Arrange.Provider>
   );
@@ -569,14 +585,18 @@ const Gone = ({ name, others }: { name: string; others: boolean }) => (
   </Empty>
 );
 
-interface PaletteProps { row: Row | null; run: (a: Act, r: Row) => void; arrange: (c: Change) => void; onStop?: () => void; onModel?: () => void; onTalk?: () => void; onFiles?: () => void; onOverview?: () => void; onProject: () => void; onSettings: (p: "general" | "skills") => void; onStart: (how: "new" | "resume") => void; open: boolean; setOpen: (o: boolean) => void; rows: Row[]; onSelect: (n: string) => void; onFold: () => void; onTerminal: () => void; made: Output[]; onShow: (o: Output) => void }
+interface PaletteProps { row: Row | null; run: (a: Act, r: Row) => void; arrange: (c: Change) => void; onStop?: () => void; onModel?: () => void; onTalk?: () => void; onFiles?: () => void; onOverview?: () => void; onProject: () => void; onSettings: (p: "general" | "skills") => void; onStart: (how: "new" | "resume") => void; open: boolean; setOpen: (o: boolean) => void; rows: Row[]; onSelect: (n: string) => void; onFold: () => void; onTerminal: () => void; made: Output[]; files: Output[]; onShow: (o: Output) => void }
 
-function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onOverview, onProject, onSettings, onStart, open, setOpen, rows, onSelect, onFold, onTerminal, made, onShow }: PaletteProps) {
+function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onOverview, onProject, onSettings, onStart, open, setOpen, rows, onSelect, onFold, onTerminal, made, files, onShow }: PaletteProps) {
+  const [typed, setTyped] = useState("");
+  // At rest the last few; what you type is looked for in all of them, and in the files that were changed.
+  const things = typed.trim() ? [...made, ...files] : made.slice(0, 8);
+  useEffect(() => { if (!open) setTyped(""); }, [open]);
   const run = (f: () => void) => () => (setOpen(false), f());
   const line = (id: string, name: string, i: IconSvgElement, also: string[], go: () => void, keys?: string) => <Command.Item key={id} value={id} keywords={[name, ...also]} onSelect={run(go)}><Icon i={i} /><span className="cut flex-1" dir="auto">{name}</span>{keys && <small><kbd dir="ltr">{keys}</kbd></small>}</Command.Item>;
   return (
     <Command.Dialog open={open} onOpenChange={setOpen} label={t.find} filter={(_, typed, words) => found(typed, words ?? [])} overlayClassName="shade" contentClassName="find">
-      <div className="find-in"><Icon i={Search01Icon} /><Command.Input placeholder={t.find} /></div>
+      <div className="find-in"><Icon i={Search01Icon} /><Command.Input placeholder={t.find} value={typed} onValueChange={setTyped} /></div>
       <Command.List className="scroller">
         <Command.Empty>{t.findNothing}</Command.Empty>
         <Command.Group heading={t.sessions}>
@@ -589,9 +609,9 @@ function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onO
             </Command.Item>
           ))}
         </Command.Group>
-        {made.length > 0 && (
-          <Command.Group heading={t.madeHere}>
-            {made.slice(0, 8).map((o) => <Command.Item key={o.path} value={`artifact ${o.path}`} keywords={[o.title, baseName(o.path)]} onSelect={run(() => onShow(o))}><Icon i={FILE_ICON[fileKind(o.path)]} /><span className="cut" dir="auto">{o.title}</span></Command.Item>)}
+        {things.length > 0 && (
+          <Command.Group heading={typed.trim() ? t.filesHere : t.madeHere}>
+            {things.map((o) => <Command.Item key={o.path} value={`artifact ${o.path}`} keywords={[o.title, baseName(o.path), o.path]} onSelect={run(() => onShow(o))}><Icon i={FILE_ICON[fileKind(o.path)]} /><span className="cut flex-none max-w-[60%]" dir="auto">{o.title}</span>{typed.trim() && <small className="cut flex-1" dir="ltr">{shortPath(o.path)}</small>}</Command.Item>)}
           </Command.Group>
         )}
         {row && (

@@ -110,6 +110,11 @@ export interface Shown {
 /** Something from the conversation that can be shown beside it. */
 export interface Output { path: string; title: string; url: string | null; made: boolean }
 
+/** What an agent may do without asking (crates/core/src/mode.rs). */
+export type Mode = "manual" | "edits" | "plan" | "auto" | "bypass" | "dontask";
+/** The mode it is in now; `found` false: the session doesn't have the one that was asked for. */
+export interface Turned { mode: Mode; found: boolean }
+
 /** The sidebar's foot (host/src/desk.rs). */
 export interface Claude { percent: number; resets: string | null; day: number | null; line: number | null; over: boolean; mine: number | null; others: number | null; level: "calm" | "warn" | "high" }
 export interface LimitWindow { percent: number; resets: string | null }

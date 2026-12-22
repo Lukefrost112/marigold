@@ -157,12 +157,17 @@ pub fn run() {
     let Some(u) = from_statusline(&v, crate::live::now_ms()) else {
         // Still say which model, so agy's footer isn't empty.
         if let Some(m) = v.get("model").and_then(|m| m.get("display_name")).and_then(Value::as_str) {
-            println!("{m}");
+            println!("{}", with_mode(&v, m));
         }
         return;
     };
     keep(&u);
-    println!("{}", footer_line(&u));
+    println!("{}", with_mode(&v, &footer_line(&u)));
+}
+
+/// The line stands where agy says its mode, so it says that first.
+fn with_mode(v: &Value, line: &str) -> String {
+    crate::mode::agy_word(v).map_or_else(|| line.to_string(), |m| format!("{m} · {line}"))
 }
 
 /// "2026-12-05T17:01:27Z" (UTC, optional fraction) → Unix seconds.

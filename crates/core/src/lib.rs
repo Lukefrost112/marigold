@@ -30,6 +30,7 @@ pub mod limits;
 pub mod live;
 #[cfg(unix)]
 pub mod mcp;
+pub mod mode;
 pub mod paths;
 pub mod prefs;
 pub mod proto;
