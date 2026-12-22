@@ -57,6 +57,8 @@ export const t = {
   isNew: "finished, and you haven't looked yet",
   nChanged: (n: number) => `${n} changed`,
   dividerLabel: "Size of the side panel",
+  listEdge: "Width of the session list",
+  listEdgeHow: "Drag to make the list wider or narrower. Double-click to put it back.",
 
   // Nothing to show
   unreachable: "Can't reach your sessions",

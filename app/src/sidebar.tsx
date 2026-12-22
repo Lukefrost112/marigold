@@ -130,7 +130,7 @@ function Session({ row, part, mark, finished, fresh, hint, folded, on, now, onSe
       {folded ? <State status={row.status} finished={finished} /> : (
         <span className="words">
           <span className="name cut" dir="auto">{row.name}</span>
-          <small><State status={row.status} finished={finished} /><span className="cut" dir="auto" title={line}>{(row.status === "waiting" && /^Run (.+)\?$/s.exec(line)?.[1]) || line || t.ready}</span>{hint ? <kbd dir="ltr">{hint}</kbd> : <time>{since(row.since_ms, now)}</time>}</small>
+          <small><State status={row.status} finished={finished} /><span className="line" dir="auto" title={line}>{(row.status === "waiting" && /^Run (.+)\?$/s.exec(line)?.[1]) || line || t.ready}</span>{hint ? <kbd dir="ltr">{hint}</kbd> : <time>{since(row.since_ms, now)}</time>}</small>
         </span>
       )}
     </button>

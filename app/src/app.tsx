@@ -17,6 +17,7 @@ import { t } from "./words";
 import { CopyButton, Open } from "./markdown";
 import { arrived, draft, stillOnWay, movePics, sendCommand, setDraft, useOnWay } from "./drafts";
 import { FILE_ICON, Side, type View } from "./side";
+import { Edge, useListWidth } from "./edge";
 import { Sidebar } from "./sidebar";
 import { Start } from "./start";
 import { NoSessions, OldService, OpenAgain, SetUp, useSetup } from "./first";
@@ -62,6 +63,7 @@ function useMedia(query: string): boolean {
   const [matches, set] = useState(q.matches);
   useEffect(() => {
     const f = () => set(q.matches);
+    f(); // another question, another answer
     q.addEventListener("change", f);
     return () => q.removeEventListener("change", f);
   }, [q]);
@@ -71,7 +73,7 @@ function useMedia(query: string): boolean {
 /** Below this the side panel covers the chat instead of squeezing it. */
 const ROOM = 800;
 /** The open sidebar leaves less than that (its width, and the ground around the panes). */
-const TIGHT = `(max-width: ${ROOM + 299}px)`;
+const tightAt = (list: number) => `(max-width: ${ROOM + list + 35}px)`;
 /** From this width on the overview stands beside the chat, when nothing else does: its column, and room left and right of the text. */
 const WIDE = 1040;
 
@@ -91,7 +93,8 @@ export function App() {
   const [side, setSide] = useState<View | null>(null);
   // Too narrow for an open sidebar: it stays folded, and folds again after a choice.
   const small = useMedia("(max-width: 759px)");
-  const tight = useMedia(TIGHT);
+  const [listWidth, setListWidth] = useListWidth();
+  const tight = useMedia(tightAt(listWidth ?? 264));
   // Beside the chat there is one thing: what Claude made, or a terminal.
   const [terminal, setTerminal] = useStored("terminal", false);
   const term = useRef(terminal);
@@ -446,6 +449,7 @@ export function App() {
       <TitleBar />
       <div className="room">
         <Sidebar data={data} selected={selected} folded={folded} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={() => setSettings("general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
+        {!folded && <Edge onWidth={setListWidth} />}
         <Leaving of={agentView && rows.some((r) => r.name === agentView.session) ? agentView : null}>{(a, open) => {
           const of = rows.find((r) => r.name === a.session);
           return of && <Details open={open} session={of} which={a.which} now={now} onOpen={(which) => setAgentView({ session: a.session, which, from: a.which })} onBack={a.from && (() => setAgentView({ session: a.session, which: a.from! }))} onClose={() => setAgentView(null)} />;

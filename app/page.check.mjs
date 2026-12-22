@@ -18,6 +18,61 @@ try {
   const only = process.env.PART?.split(",");
   const problems = [];
   const parts = (process.env.THEME ?? "dark,light").split(",").flatMap((colorScheme) => [
+    ["edge", async () => {
+      // The edges between the parts can be dragged, and a session's own line is read whole.
+      const e = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 820 } });
+      e.on("pageerror", (x) => problems.push(String(x)));
+      await e.goto(at);
+      await e.locator('nav button.row[aria-label^="footbridge ("]').click();
+      await e.getByText("Found it.").waitFor();
+      const wide = (q) => e.locator(q).evaluate((x) => Math.round(x.getBoundingClientRect().width));
+      const edge = e.getByRole("separator", { name: "Width of the session list" });
+      const drag = async (what, by) => { const b = await what.boundingBox(), x = b.x + b.width / 2, y = b.y + 80; await e.mouse.move(x, y); await e.mouse.down(); await e.mouse.move(x + by / 2, y, { steps: 3 }); await e.mouse.move(x + by, y, { steps: 3 }); await e.mouse.up(); };
+      assert.equal(await wide("nav"), 300);
+      const chat = await wide("main");
+      await drag(edge, 120);
+      assert.equal(await wide("nav"), 420);
+      assert.equal(await wide("main"), chat - 120);
+      await e.reload();
+      await edge.waitFor();
+      assert.equal(await wide("nav"), 420, "it stays, also after a restart");
+      await drag(edge, 500);
+      assert.equal(await wide("nav"), 520, "the chat keeps room");
+      await drag(edge, -900);
+      assert.equal(await wide("nav"), 220);
+      await edge.focus();
+      await e.keyboard.press("ArrowRight");
+      assert.equal(await wide("nav"), 236);
+      // A line that is longer than the list goes on below, and is cut only after two.
+      await e.evaluate(() => window.say.sessions({ rows: window.say.rows.map((r) => (r.name === "notes" ? { ...r, doing: "Comparing the third chapter with the lecture and all of its figures, tables and sources again" } : r.name === "research" ? { ...r, doing: "Short line" } : r)) }));
+      const lines = (n) => e.locator(`nav button.row[aria-label^="${n} ("] .line`).evaluate((x) => Math.round(x.getBoundingClientRect().height / 20));
+      await e.waitForFunction(() => [...document.querySelectorAll("nav .line")].some((x) => x.textContent.startsWith("Comparing")));
+      assert.equal(await lines("notes"), 2);
+      assert.equal(await lines("research"), 1);
+      await e.screenshot({ path: `shots/edge-${colorScheme}.png` });
+      await edge.dblclick();
+      assert.equal(await wide("nav"), 300, "a double click puts it back");
+      // Folded there is nothing to drag; the edge on the other side is dragged the same way.
+      await e.keyboard.press("Control+b");
+      assert.equal(await edge.count(), 0);
+      await e.keyboard.press("Control+b");
+      await e.locator('nav button.row[aria-label^="footbridge ("]').click();
+      await e.getByRole("button", { name: /^Files/ }).first().click();
+      const right = e.getByRole("separator", { name: "Size of the side panel" });
+      await right.waitFor();
+      await e.waitForTimeout(500);
+      const was = await wide("#side");
+      await drag(right, -90);
+      assert.ok(Math.abs((await wide("#side")) - was - 90) < 4, "the right edge too");
+      // A small window gives the chat more than half, whatever was chosen.
+      await e.keyboard.press("Escape");
+      await e.evaluate(() => localStorage.setItem("list-width", "520"));
+      await e.setViewportSize({ width: 800, height: 700 });
+      await e.reload();
+      await edge.waitFor();
+      assert.equal(await wide("nav"), 360);
+      await e.close();
+    }],
     ["caret", async () => {
       // The drawn caret (caret.ts) stands where the box's own would, in the colour of the flower.
       const c = await browser.newPage({ colorScheme, deviceScaleFactor: 1.5, viewport: { width: 1180, height: 780 } });
@@ -1489,6 +1544,8 @@ try {
       await sb.mouse.down();
       await sb.mouse.move(a.x + 60, a.y + a.height / 2 + 12, { steps: 3 });
       await sb.mouse.move(b.x + 60, b.y + b.height / 2 + dy, { steps: 8 });
+      // Near its end the list scrolls by itself; whoever drags goes after it.
+      for (let was = NaN, y = b.y; y !== was; ) { was = y; await sb.waitForTimeout(350); y = (await to.boundingBox()).y; await sb.mouse.move(b.x + 60, y + b.height / 2 + dy, { steps: 3 }); }
       await sb.waitForTimeout(60);
     };
     await carry("research", sb.getByText("Drag a session here"), 0);

@@ -75,6 +75,9 @@ for. Windows' own can't glide or fade, so a drawn one stands over it: 90 ms to w
 rest, still after a minute. `--caret` is darker than the accent on light, or a line of 2 px isn't seen. With animations off, or while letters are
 composed, it is the box's own again.
 
+**The list of sessions** (22 Dec) is as wide as you drag its edge (`edge.tsx`): 220 to 520, never more than 45 % of the window, a double click puts it
+back. What a session is doing takes two lines before it is cut off.
+
 ## Going to another session (21 Dec)
 
 The complaint: "why does it take a sec for the whole chat to load in when i switch sessions". Four things took the time: the reader looked only
