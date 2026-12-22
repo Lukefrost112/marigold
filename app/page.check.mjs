@@ -38,7 +38,21 @@ try {
       near(first.x, 14, "an empty box: at its start");
       assert.equal(first.own, "rgba(0, 0, 0, 0)", "one caret, not two");
       await c.keyboard.type("one");
-      assert.ok(await c.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(document.querySelector(".caret").hasAttribute("data-glides")))))), "it glides");
+      // Fast typing: the letters are there at once, and the caret stays with them. Moved, it glides.
+      const behind = () => c.evaluate(() => { const l = document.querySelector(".caret"), m = (t) => new DOMMatrix(t).m41; window.behind = []; const f = () => (window.behind.push(Math.abs(m(l.style.transform) - m(getComputedStyle(l).transform))), (window.beat = requestAnimationFrame(f))); f(); });
+      const most = () => c.evaluate(() => (cancelAnimationFrame(window.beat), Math.max(...window.behind)));
+      await behind();
+      await c.keyboard.type("wmwmwmwmwmwm", { delay: 30 });
+      const trail = await most();
+      assert.ok(trail <= 3.1, `it trails ${trail}px behind what you type`);
+      await look(); // the last letter stands
+      // Read from the movement itself: 90 ms can pass between two pictures on a busy machine.
+      await c.evaluate(() => { const go = Element.prototype.animate; Element.prototype.animate = function (k, o) { if (this.matches(".caret")) window.glide = k.transform.map((t) => new DOMMatrix(t).m41); return go.call(this, k, o); }; });
+      await c.keyboard.press("Home");
+      await c.waitForFunction(() => window.glide);
+      const [from, to] = await c.evaluate(() => window.glide);
+      assert.ok(from - to > 100, `moved, it glides all the way: ${from} to ${to}`);
+      await box.fill("one");
       const typed = await look();
       assert.ok(typed.x > first.x + 10, "it goes with what you type");
       for (const n of [1, 2]) {

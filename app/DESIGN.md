@@ -71,7 +71,7 @@ old messages, a list one after the other, and anything only because it could. Th
   `page.check.mjs`, part `motion`, holds down what must not move.
 
 **The caret** (`caret.ts`, 22 Dec) is marigold, the one exception to "yellow is only for what needs you": it is where you are, and it was asked
-for. Windows' own can't glide or fade, so a drawn one stands over it: 90 ms to where you type next, whole while you type, breathing when you
+for. Windows' own can't glide or fade, so a drawn one stands over it: 90 ms to where you move it, never more than 3 px behind what you type, whole while you type, breathing when you
 rest, still after a minute. `--caret` is darker than the accent on light, or a line of 2 px isn't seen. With animations off, or while letters are
 composed, it is the box's own again.
 

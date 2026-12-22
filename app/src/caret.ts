@@ -10,6 +10,9 @@ const isBox = (e: unknown): e is Box => e instanceof HTMLTextAreaElement || (e i
 /** What decides where a letter stands. */
 const COPIED = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontStretch", "fontVariantLigatures", "fontFeatureSettings", "fontVariationSettings", "fontKerning", "letterSpacing", "wordSpacing", "lineHeight", "textIndent", "textAlign", "textTransform", "direction", "unicodeBidi", "tabSize", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "wordBreak", "overflowWrap", "lineBreak"] as const;
 
+/** Milliseconds to where you move it, and how many pixels it may be behind what you type. */
+const GLIDE = 90, TRAIL = 3;
+
 export function drawCaret() {
   const line = document.createElement("i");
   line.className = "caret";
@@ -20,6 +23,7 @@ export function drawCaret() {
   twin.style.cssText = "position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;box-sizing:border-box;contain:layout style;";
   const words = twin.appendChild(document.createTextNode(""));
   let box: Box | null = null, composing = false, frame = 0, rest = 0, until = 0;
+  let slide: Animation | null = null;
   let was = { x: NaN, y: NaN, h: 0, text: "", at: -1 };
 
   const own = () => {
@@ -63,16 +67,24 @@ export function drawCaret() {
     const typed = v !== was.text || at !== was.at;
     if (line.parentElement !== b.parentElement) (b.parentElement.append(line), (was.x = NaN));
     if (x === was.x && y === was.y && h === was.h && !typed) return;
-    // It glides when you type or move it. When the box itself moves or scrolls, it goes with it;
-    // a box that grows for a new line does both at once.
-    if (typed) until = performance.now() + 90;
-    line.toggleAttribute("data-glides", !Number.isNaN(was.x) && performance.now() <= until);
+    // It glides when you move it. When the box itself moves or scrolls, it goes with it; a box that grows for a new line does both at once.
+    if (typed) until = performance.now() + GLIDE;
+    const glides = !Number.isNaN(was.x) && performance.now() <= until;
+    const now = glides ? new DOMMatrix(getComputedStyle(line).transform) : null;
+    slide?.cancel();
+    slide = null;
     line.style.height = `${h}px`;
     line.style.transform = `translate(${x}px, ${y}px)`;
+    if (now) {
+      // The letter you type is there at once, so the caret may not trail behind it: it only settles the last bit.
+      const writing = v !== was.text && y === was.y;
+      const from = writing ? x + Math.min(Math.max(now.m41 - x, -TRAIL), TRAIL) : now.m41;
+      slide = line.animate({ transform: [`translate(${from}px, ${writing ? y : now.m42}px)`, `translate(${x}px, ${y}px)`] }, { duration: writing ? GLIDE / 2 : GLIDE, easing: "ease-out", id: "glide" });
+    }
     was = { x, y, h, text: v, at };
     if (!b.hasAttribute("data-caret")) b.setAttribute("data-caret", "");
     // Whole while you type, and it starts to breathe when you rest. After a minute it stands still, and costs nothing.
-    for (const a of line.getAnimations()) if (!(a instanceof CSSTransition)) a.currentTime = 0;
+    for (const a of line.getAnimations()) if (a instanceof CSSAnimation) a.currentTime = 0;
     line.removeAttribute("data-rests");
     clearTimeout(rest);
     rest = window.setTimeout(() => line.setAttribute("data-rests", ""), 60_000);
