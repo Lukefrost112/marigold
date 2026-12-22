@@ -153,10 +153,12 @@ section { position: relative; }
 .last .in { position: relative; z-index: 2; padding: 48px var(--edge) 0; }
 .last h2 { font-size: clamp(3.25rem, 8.2vw, 7.5rem); }
 .last .in > p { margin: 14px auto 0; min-height: 1.5em; }
-.line { display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%; margin: 26px auto 0; padding: 10px 10px 10px 22px; background: var(--ink); color: var(--paper); border-radius: 18px; text-align: left; }
+.line { display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%; margin: 26px auto 0; padding: 10px 10px 10px 22px; background: var(--needs); color: var(--ink); border-radius: 18px; text-align: left; transition: background .55s, color .55s; }
 .line code { font: 400 1rem/1.5 var(--mono); overflow-wrap: anywhere; font-variant-ligatures: none; }
-.line button { flex: none; min-height: 46px; min-width: 96px; padding: 0 20px; border-radius: 12px; background: var(--paper); color: var(--ink); font-weight: 600; }
-.line button:hover { background: var(--ground); }
+.line button { flex: none; min-height: 46px; min-width: 96px; padding: 0 20px; border-radius: 12px; background: var(--ink); color: var(--needs); font-weight: 600; }
+.line button:hover { background: #3a3c30; }
+/* Copied: it needs you not, like the flower under it. */
+.last.answered .line { background: var(--back); color: var(--say); } .last.answered .line button { background: var(--say); color: var(--ink); }
 .bloom { position: absolute; left: 50%; bottom: 0; width: max(92vw, calc((min(100svh, 1100px) - 320px) * 2.12)); max-width: calc((max(min(100svh, 1100px), 760px) - 318px) * 2.12); transform: translateX(-50%); }
 .bloom .heart circle { fill: #8f6205; } .bloom .heart use { stroke: #7d5503; } .bloom .h0 { fill: #d3940b; } .bloom .h1 { fill: #e2a313; } .bloom .h2 { fill: #b87e06; }
 .bloom .k { fill: #cf920c; } .bloom path, .bloom use, .bloom circle { transition: fill .55s ease calc(var(--i, 0) * 40ms); }
