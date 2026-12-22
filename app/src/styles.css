@@ -185,6 +185,27 @@
   .fold > svg { flex: none; transition: rotate var(--m) var(--spring); }
   .fold[aria-expanded="true"] > svg { rotate: 90deg; }
   .fold em { flex: none; font-style: normal; color: var(--danger); }
+  /* The steps of an answer. The arrow stands at the end, and only the picture at the start says what sort it is. */
+  .fold:has(.kind) { gap: 10px; min-height: 34px; }
+  .fold:has(.kind) > svg { margin-inline-start: -4px; opacity: 0; transition: rotate var(--m) var(--spring), opacity var(--hover); }
+  .fold:is(:hover, :focus-visible, [aria-expanded="true"]) > svg { opacity: 1; }
+  @media (hover: none) { .fold > svg { opacity: 1 !important; } }
+  .fold b { font-weight: 400; color: var(--text); }
+  .fold code { font: 13px/20px var(--font-mono); color: var(--text); }
+  .fold i { flex: none; font: 12px/20px var(--font-mono); } .fold i.add { color: var(--code-word); } .fold i.del { color: var(--danger); }
+  .kind { --ink: var(--dim); display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 9px; color: var(--ink); background: color-mix(in srgb, var(--ink) 16%, var(--panel)); transition: scale var(--m) var(--spring); }
+  .kind[data-kind="bash"] { --ink: var(--code-word); } .kind[data-kind="edit"] { --ink: var(--code-text); } .kind[data-kind="read"] { --ink: var(--code-name); }
+  .kind[data-kind="search"] { --ink: var(--ansi4); } .kind[data-kind="agent"] { --ink: var(--ansi5); }
+  .fold:hover .kind { scale: 1.08; }
+  .kinds { display: flex; gap: 3px; flex: none; }
+  .steps { padding: 6px 0 2px; }
+  .steps .step { position: relative; padding-block: 2px; }
+  .steps .step + .step::before { content: ""; position: absolute; top: -4px; inset-inline-start: 12.5px; height: 8px; width: 1px; background: var(--outline-strong); }
+  .step > .opens .detail { margin-inline-start: 36px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .steps .step { animation: step-in .28s var(--spring) backwards; }
+    .fold[data-running] > .cut { -webkit-mask: linear-gradient(100deg, #000 40%, #0007 50%, #000 60%) 100% 0 / 300% 100%; mask: linear-gradient(100deg, #000 40%, #0007 50%, #000 60%) 100% 0 / 300% 100%; animation: shimmer 2.2s linear infinite; }
+  }
   .detail { margin: 4px 0 8px; border-radius: 18px; background: var(--lift); overflow: hidden; }
   .detail > p { padding: 10px 18px; font-size: 13px; color: var(--dim); }
   .detail > * + *, .part[data-out] { color: var(--dim); }
@@ -332,6 +353,8 @@
   .dots i { animation: dot-fade 1.5s step-end infinite; }
 }
 @media (prefers-reduced-motion: no-preference) { .verb { animation: show var(--l) var(--spring) backwards; } }
+@keyframes step-in { from { opacity: 0; translate: 0 6px; } }
+@keyframes shimmer { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
 @keyframes orbit { to { transform: translateX(-100%); } }
 @keyframes dot-fade { 0%, 70%, 100% { opacity: 0.3; } 3.5% { opacity: 0.32; } 7% { opacity: 0.37; } 10.5% { opacity: 0.44; } 14% { opacity: 0.54; } 17.5% { opacity: 0.65; } 21% { opacity: 0.76; } 24.5% { opacity: 0.86; } 28% { opacity: 0.93; } 31.5% { opacity: 0.98; } 35% { opacity: 1.00; } 38.5% { opacity: 0.98; } 42% { opacity: 0.93; } 45.5% { opacity: 0.86; } 49% { opacity: 0.76; } 52.5% { opacity: 0.65; } 56% { opacity: 0.54; } 59.5% { opacity: 0.44; } 63% { opacity: 0.37; } 66.5% { opacity: 0.32; } }
 /* ---------- Motion: one shape, three sizes. ---------- */

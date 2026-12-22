@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 vi.mock("./bridge", () => ({ bridge: {} }));
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-import { applyUpdate, asked, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl } from "./logic";
+import { applyUpdate, asked, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl } from "./logic";
 import orbit from "./orbit.svg?raw";
 import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
@@ -12,6 +12,12 @@ import type { Item, Row, ToolItem } from "./types";
 import { lively, VERBS, verb } from "./verbs";
 
 const tool = (name: string, summary = ""): ToolItem => ({ kind: "tool", id: name + summary, name, summary, detail: { text: "", cut: false }, files: [], made: null, result: null });
+test("a command without what comes before it", () => {
+  expect(bareCommand("cd ~/a; export X=1 && cargo test -q")).toBe("cargo test -q");
+  expect(bareCommand("# why\nS=/tmp/x; ls")).toBe("ls");
+  expect(bareCommand("cd /tmp")).toBe("cd /tmp");
+  expect(bareCommand('cd "$(pwd)"; ls')).toBe('cd "$(pwd)"; ls');
+});
 const reply = (text: string): Item => ({ kind: "reply", text, cut: false });
 
 test("a message is on its way until it is seen, also when Claude writes the picture in it another way", () => {

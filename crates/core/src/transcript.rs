@@ -285,6 +285,14 @@ impl Transcript {
                         self.items.push(Item::Reply(Text::new(s)));
                     }
                 }
+                // What it says between two steps, when it says it no other way: the terminal shows it as "… · summary". Other
+                // thinking comes without its text.
+                Some("thinking") if record.get("thinkingDisplay").and_then(Value::as_str) == Some("updates") => {
+                    let s = b.get("thinking").and_then(Value::as_str).unwrap_or("").trim();
+                    if !s.is_empty() {
+                        self.items.push(Item::Reply(Text::new(s)));
+                    }
+                }
                 Some("tool_use") => {
                     let id = b.get("id").and_then(Value::as_str).unwrap_or("").to_string();
                     let name = b.get("name").and_then(Value::as_str).unwrap_or("tool").to_string();
@@ -652,6 +660,17 @@ mod tests {
         let all: Vec<_> = t.items.iter().map(|i| match i { Item::Advice(a) => (a.until_ms.unwrap() - a.since_ms, a.failed, a.text.as_ref().map(|t| t.text.as_str())), _ => panic!("{i:?}") }).collect();
         assert_eq!(all, [(8000, false, None), (2000, false, Some("Look again.")), (1000, true, None)]);
     }
+    #[test]
+    fn what_it_says_between_two_steps_is_shown_and_its_thinking_is_not() {
+        let line = |text: &str, display: Option<&str>| {
+            let mut v = json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":text,"signature":"x"}]}});
+            if let Some(d) = display { v["thinkingDisplay"] = d.into(); }
+            v.to_string() + "\n"
+        };
+        let t = Transcript::from_text(&(line("", Some("updates")) + &line("The tests pass.", Some("updates")) + &line("hm", Some("full")) + &line("hm", None)));
+        assert_eq!(t.items, [Item::Reply(Text::new("The tests pass."))]);
+    }
+
     #[test]
     fn what_a_call_made_is_kept_with_its_files() {
         let call = |name: &str, input: Value, answer: Value, error: bool| {

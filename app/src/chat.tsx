@@ -1,8 +1,8 @@
-import { Alert02Icon, ArrowDown02Icon, ArrowRight01Icon, LayoutRightIcon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowDown02Icon, ArrowRight01Icon, BotIcon, CommandLineIcon, File01Icon, LayoutRightIcon, PencilEdit02Icon, PuzzleIcon, Search01Icon } from "@hugeicons/core-free-icons";
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bridge } from "./bridge";
 import { t } from "./words";
-import { asked, baseName, blocks, cards, changed, commandIn, fileKind, group, modelName, pressed, since, toolsLine, toolWords, type Block } from "./logic";
+import { asked, bareCommand, baseName, blocks, cards, changed, commandIn, fileKind, group, modelName, pressed, since, toolsLine, toolWords, type Block } from "./logic";
 import { CopyButton, Markdown, Open } from "./markdown";
 import { coloured, FILE_ICON, Lines } from "./side";
 import type { Item, Output, Question, Row, ToolItem } from "./types";
@@ -11,19 +11,31 @@ import { appear, glide, Opens, Presence, resize, still } from "./motion";
 import { lively } from "./verbs";
 import { Button, cn, Dots, Icon, IconButton } from "./ui";
 
+const KINDS: Record<ReturnType<typeof group>, typeof ArrowRight01Icon> = { bash: CommandLineIcon, edit: PencilEdit02Icon, read: File01Icon, search: Search01Icon, agent: BotIcon, other: PuzzleIcon };
+/** What sort of step it is, by its picture and colour. Never marigold: that means "this needs you". */
+const Kind = ({ of }: { of: ReturnType<typeof group> }) => <span className="kind" data-kind={of} aria-hidden><Icon i={KINDS[of]} size={15} /></span>;
+
 function Tool({ tool }: { tool: ToolItem }) {
   const [open, setOpen] = useState(false);
   const { file } = useContext(Open);
   const g = group(tool.name);
   const path = g === "edit" || g === "read" ? tool.files[0] : undefined;
   const [verb, what] = toolWords(tool);
+  const command = g === "bash" && verb && tool.detail.text ? bareCommand(tool.detail.text) : "";
+  const html = useMemo(() => (command ? coloured(command.slice(0, 200), "bash") : null), [command]);
+  const [add, del] = useMemo(() => {
+    const lines = g === "edit" && !tool.detail.cut ? changed(tool.detail.text, false) : [];
+    return [lines.filter((l) => l.sign === "+").length, lines.filter((l) => l.sign === "-").length];
+  }, [g, tool.detail]);
   return (
-    <div>
+    <div className="step">
       <div className="flex items-center gap-1">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="fold">
+        <button type="button" aria-expanded={open} data-running={!tool.result || undefined} onClick={() => setOpen(!open)} className="fold">
+          <Kind of={g} />
+          <span className="cut" dir="auto" title={path}>{verb && <>{verb} </>}{command ? (html ? <code dir="ltr" dangerouslySetInnerHTML={{ __html: html }} /> : <code dir="ltr">{command}</code>) : <b>{path ? baseName(path) : what}</b>}</span>
+          {add > 0 && <i className="add">+{add}</i>}{del > 0 && <i className="del">−{del}</i>}
+          {!tool.result ? <span className="sr-only">{t.running}</span> : tool.result.error && <em>{t.failed}</em>}
           <Icon i={ArrowRight01Icon} size={16} />
-          <span className="cut" dir="auto" title={path}>{t.didWhat(verb, path ? baseName(path) : what)}</span>
-          {!tool.result ? <Dots label={t.running} /> : tool.result.error && <em>{t.failed}</em>}
         </button>
         {path && <IconButton label={t.showFileBeside(baseName(path))} i={LayoutRightIcon} size={16} className="small" onClick={() => file(path)} />}
       </div>
@@ -88,18 +100,21 @@ const Tools = memo(
     const [open, setOpen] = useState(false);
     const failed = tools.filter((x) => x.result?.error).length;
     const made = cards(tools);
-    // One call needs no list: it opens at once. A file keeps its row, with the button to show it.
-    const one = tools.length === 1 && !["edit", "read"].includes(group(tools[0]!.name)) ? tools[0] : undefined;
+    const kinds = [...new Set(tools.map((x) => group(x.name)))].slice(0, 4);
     return (
       <div className="flex flex-col gap-3">
-        <div>
-          <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="fold">
-            <Icon i={ArrowRight01Icon} size={16} />
-            <span className="cut" dir="auto">{toolsLine(tools)}</span>
-            {failed > 0 && <em>{t.failedCount(failed)}</em>}
-          </button>
-          <Opens>{open && <div className="mt-1 ps-6">{one ? <Detail tool={one} /> : tools.map((x, i) => <Tool key={x.id || i} tool={x} />)}</div>}</Opens>
-        </div>
+        {/* One call needs no list. */}
+        {tools.length === 1 ? <Tool tool={tools[0]!} /> : (
+          <div>
+            <button type="button" aria-expanded={open} data-running={tools.some((x) => !x.result) || undefined} onClick={() => setOpen(!open)} className="fold">
+              <span className="kinds">{kinds.map((k) => <Kind key={k} of={k} />)}</span>
+              <span className="cut" dir="auto">{toolsLine(tools)}</span>
+              {failed > 0 && <em>{t.failedCount(failed)}</em>}
+              <Icon i={ArrowRight01Icon} size={16} />
+            </button>
+            <Opens>{open && <div className="steps">{tools.map((x, i) => <Tool key={x.id || i} tool={x} />)}</div>}</Opens>
+          </div>
+        )}
         {made.slice(-4).map((o) => <Card key={o.path} o={o} />)}
         {made.length > 4 && <small>{t.moreMade(made.length - 4)}</small>}
       </div>

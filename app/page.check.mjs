@@ -802,12 +802,12 @@ try {
     await beside.getByRole("button", { name: /Show another file/ }).click();
     await edge.getByRole("menuitem", { name: "All changes" }).click();
     await make(3);
-    await edge.getByRole("log").getByText("page3.html").waitFor();
+    await edge.getByRole("log").getByRole("button", { name: "page3.html Page" }).waitFor();
     assert.match(await beside.textContent(), /^1 file changed/, "the changes you are reading stay");
     await edge.keyboard.press("Control+`");
     await edge.getByRole("region", { name: "Terminal", exact: true }).waitFor();
     await make(4);
-    await edge.getByRole("log").getByText("page4.html").waitFor();
+    await edge.getByRole("log").getByRole("button", { name: "page4.html Page" }).waitFor();
     assert.equal(await beside.count(), 0, "a terminal stays");
 
     // It covers the chat when there is no room; a click on what is under it closes it. Nothing to show: no button.

@@ -58,6 +58,14 @@ export function toolWords(t: ToolItem): [verb: string, what: string] {
   return group(t.name) === "bash" && !command ? ["", what] : [toolVerb(t.name), what];
 }
 
+/** What a command is about: without the folder it goes to first, and what it sets up. */
+export function bareCommand(s: string): string {
+  const line = s.split("\n").find((l) => l.trim() && !l.trim().startsWith("#"))?.trim() ?? "";
+  let now = line;
+  for (let was = ""; was !== now; ) was = now, now = now.replace(/^(?:(?:cd|pushd|export|set|source|\.)\s[^;&|"'$()]*|\w+=[^\s;&|"'$()]*)\s*(?:&&|;)\s*/, "");
+  return now || line;
+}
+
 /** The Rust side describes a running call ("Running cargo test"); here it is past. */
 export function stripVerb(s: string): string {
   return s.replace(/^(Running|Editing|Writing|Reading|Searching for|Searching|Fetching|Agent:|Looking for)\s+/, "");
