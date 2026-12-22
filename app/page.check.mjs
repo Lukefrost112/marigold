@@ -519,6 +519,10 @@ try {
     await page.getByText("The 2019 field study is the one to trust", { exact: false }).waitFor();
     await page.locator("header.head").getByText("Gemini 4 Neon").waitFor();
     await shot("rail-gemini");
+    // Its model is a button too, and nothing is left standing in the chat as on its way: Gemini doesn't write a command down.
+    await page.locator("header.head").getByRole("button", { name: "Gemini 4 Neon. Change the model" }).click();
+    await page.waitForFunction(() => window.calls.some((c) => c === "send research /model"));
+    assert.equal(await page.locator(".you", { hasText: "/model" }).count(), 0, "no message on its way");
     await page.keyboard.press("Control+`");
     await page.getByRole("tab", { name: "research's screen" }).click();
     await page.getByRole("tab", { name: "research's screen", selected: true }).waitFor();

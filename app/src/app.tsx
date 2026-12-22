@@ -346,10 +346,12 @@ export function App() {
     if (name !== selected && i >= 0 && i < 9 && hints.slow("go")) setHint({ name, key: `Ctrl+${i + 1}` });
     choose(name);
   };
-  /** Opens Claude's own menu for it, as if you had typed the command. What you are writing stays. */
+  /** Opens the agent's own menu for it, as if you had typed the command. What you are writing stays. */
   const changeModel = () => {
     setError(null);
-    void sendCommand(row!.name, "/model", row!.status === "working").catch((e) => setError(String(e)));
+    // Gemini doesn't write a command down in its conversation, so it would stand in the chat as on its way for half a minute.
+    const sent = row!.agent === "gemini" ? bridge.send(row!.name, "/model") : sendCommand(row!.name, "/model", row!.status === "working");
+    void sent.catch((e) => setError(String(e)));
   };
 
   useEffect(() => {
@@ -390,9 +392,10 @@ export function App() {
     return () => off.abort();
   }, [shortcut, startWith, row, acts, arrange, arranging]);
 
-  const model = chat?.model ? modelName(chat.model) : "";
-  // Its menu opens over Claude's prompt, so there has to be one.
-  const canType = !!row && row.agent === "claude" && !locked && row.status === "idle" && !menu;
+  // Gemini's is known from its first answer on; until then its name is the button.
+  const model = chat?.model ? modelName(chat.model) : row?.agent === "gemini" ? t.agents.gemini : "";
+  // Its menu opens over the agent's prompt, so there has to be one.
+  const canType = !!row && (row.agent === "claude" || row.agent === "gemini") && !locked && row.status === "idle" && !menu;
   const openWork = (which: Which) => setAgentView({ session: row!.name, which });
   const folders = useMemo(() => new Set(rows.map((r) => r.cwd)), [rows]);
   const waiting = row?.status === "waiting";

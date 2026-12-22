@@ -512,8 +512,10 @@ pub(crate) fn agy_menu(screen: &str) -> bool {
 /// is on the screen up to line `last`.
 fn above(lines: &[&str], first: usize, last: usize) -> (String, String) {
     let from = first.saturating_sub(24);
-    let top = (from..first).rev().find(|&i| rule(lines[i])).map_or(from, |i| i + 1);
-    let text = lines[top..first].iter().map(|l| plain(l)).collect::<Vec<_>>().join("\n").trim().to_string();
+    // The line under a search field (agy's list of models) is no edge: what it is about stands above the field.
+    let field = |i: usize| i > 0 && rule(lines[i]) && plain(lines[i - 1]).starts_with("Search:");
+    let top = (from..first).rev().find(|&i| rule(lines[i]) && !field(i)).map_or(from, |i| i + 1);
+    let text = (top..first).filter(|&i| !field(i) && !(i + 1 < first && field(i + 1))).map(|i| plain(lines[i])).collect::<Vec<_>>().join("\n").trim().to_string();
     (text, lines[top..=last].join("\n"))
 }
 
@@ -543,7 +545,7 @@ fn plain_menu(screen: &str, pointer: char) -> Option<Question> {
     let first = (0..on).rev().take_while(same).last().unwrap_or(on);
     let last = (on + 1..lines.len()).take_while(same).last().unwrap_or(on);
     let choices: Vec<Choice> = (first..=last)
-        .map(|i| Choice { key: String::new(), label: plain(lines[i]).trim_start_matches(pointer).trim().to_string(), detail: String::new() })
+        .map(|i| Choice { key: String::new(), label: plain(lines[i]).trim_start_matches(pointer).split_whitespace().collect::<Vec<_>>().join(" "), detail: String::new() })
         .collect();
     let (text, anchor) = above(&lines, first, last);
     if text.is_empty() {
@@ -719,7 +721,7 @@ fn answer_in(read: impl Fn(&str) -> Option<Question>, seen: &Question, index: us
         keys(&choice.key, &seen.anchor)?;
         return taken(&seen.anchor, screen);
     }
-    let mut moved = None;
+    let mut moved: Option<(usize, std::time::Instant)> = None;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         match read(&screen()?) {
@@ -728,12 +730,13 @@ fn answer_in(read: impl Fn(&str) -> Option<Question>, seen: &Question, index: us
                     keys(take, &now.anchor)?;
                     return taken(&now.anchor, screen);
                 }
-                // One step, then wait until the screen shows it.
-                if moved != Some(now.pointer) {
+                // One step, then wait until the screen shows it. agy's list of models drops keys in its first second
+                // (1.6.1), so a step that did nothing is made again. One too many is seen, and taken back.
+                if moved.is_none_or(|(from, at)| from != now.pointer || at.elapsed().as_millis() > 1200) {
                     // Beside each other, "left" goes back (seen in 2.1.353); in a list, "up".
                     let row = now.anchor.lines().last().is_some_and(|l| in_a_row(l).is_some_and(|(c, _)| c.iter().eq(now.choices.iter().map(|c| &c.label))));
                     keys(if now.pointer < index { "\x1b[B" } else if row { "\x1b[D" } else { "\x1b[A" }, &now.anchor)?;
-                    moved = Some(now.pointer);
+                    moved = Some((now.pointer, std::time::Instant::now()));
                 }
             }
             _ => bail!("the question on the screen has changed"),
@@ -782,6 +785,15 @@ fn numbered_menu(screen: &str, pointer: char) -> Option<Question> {
                 if next.is_none_or(|(n, _)| n as usize != choices.len() + 1) {
                     break;
                 }
+            }
+            // Under choices to tick stands how to go on, without a number: arrows get there, a digit only ticks.
+            _ if matches!(plain(l).trim_start_matches(pointer).trim(), "Next" | "Submit") && choices.iter().all(|c| c.label.starts_with('[')) => {
+                if plain(l).starts_with(pointer) {
+                    on = Some(choices.len());
+                }
+                choices.push(Choice { key: String::new(), label: plain(l).trim_start_matches(pointer).trim().to_string(), detail: String::new() });
+                last = i;
+                break;
             }
             _ => {
                 let c = choices.last_mut()?;
@@ -846,6 +858,29 @@ mod tests {
         assert_eq!(q.choices.iter().map(|c| (c.key.as_str(), c.label.as_str())).collect::<Vec<_>>(), [("", "Yes, I trust this folder"), ("", "No, exit")]);
         // A message now would be its answer.
         assert!(in_the_way("g", AGY_ASKS).is_some());
+    }
+
+    #[test]
+    fn choices_to_tick_have_a_button_to_go_on() {
+        let on_next = include_str!("../tests/fixtures/ticks-on-next.txt");
+        let on_first = on_next.replace("    1. [ ] Apple", "  ❯ 1. [ ] Apple").replace("❯    Next", "     Next");
+        for (screen, pointer) in [(on_next, 4), (on_first.as_str(), 0)] {
+            let q = question(screen).unwrap();
+            let is: Vec<_> = q.choices.iter().map(|c| (c.key.as_str(), c.label.as_str(), c.detail.as_str())).collect();
+            assert_eq!(is, [("1", "[ ] Apple", "Apple"), ("2", "[✔] Pear", "Pear"), ("3", "[ ] Plum", "Plum"), ("4", "[ ] Type something else", ""), ("", "Next", "")]);
+            assert_eq!(q.pointer, pointer);
+            assert!(screen.contains(&q.anchor));
+        }
+        // Elsewhere the word is only a word.
+        assert_eq!(question("Which?\n\n❯ 1. Yes\n     Next\n  2. No\n").unwrap().choices[0].detail, "Next");
+    }
+
+    #[test]
+    fn agy_models_become_buttons() {
+        let q = question(include_str!("../tests/fixtures/agy/model.txt")).expect("its list of models");
+        assert_eq!(q.text, "Switch Model");
+        assert_eq!(q.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Gemini Neon", "Gemini Carbon", "Gemini Helium", "Gemini Hydrogen", "Orchestrator (current)", "Claude Opus 5.5", "Claude Sonnet 5.5"]);
+        assert_eq!(q.pointer, 4);
     }
 
     /// The whole way a button goes, on a session that asks now: `MARIGOLD_ANSWER=<session>:<choice from 0>` with the
@@ -951,7 +986,7 @@ mod tests {
         assert_eq!(typed, ["\r"], "pressed once, never again by itself");
         let (r, typed) = play(1, "\x1b[B");
         assert!(r.is_err());
-        assert_eq!(typed, ["\x1b[B"], "never Enter on the wrong choice");
+        assert!(typed.len() > 1 && typed.iter().all(|k| k == "\x1b[B"), "tried again, never Enter on the wrong choice: {typed:?}");
         let changed = answer(&question(TRUST).unwrap(), 1, || Ok("other".into()), |_, _| panic!("typed"));
         assert!(changed.is_err());
         let q = question(PERMISSION).unwrap();
