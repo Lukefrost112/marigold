@@ -312,6 +312,7 @@
   .find [cmdk-item] { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 14px; }
   .find [cmdk-item][data-selected="true"] { background: var(--lift); }
   .find [cmdk-item] svg { flex: none; color: var(--dim); }
+  .find-note { padding: 10px 14px 4px; font-size: 13px; color: var(--dim); }
   .find [cmdk-empty] { padding: 14px; color: var(--dim); }
 
   .bone { display: block; height: 16px; border-radius: 8px; background: var(--lift); }

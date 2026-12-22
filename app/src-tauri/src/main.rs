@@ -625,6 +625,15 @@ fn open_outside(app: AppHandle, path: String) -> Result<(), String> {
     r.map_err(|e| e.to_string())
 }
 
+/// The session itself in the system's terminal.
+#[tauri::command(async)]
+fn open_terminal(name: String) -> Result<(), String> {
+    if test_run() {
+        return Err(format!("test run, not opened: {name}"));
+    }
+    marigold_host::term::outside(&name).map_err(|e| format!("Could not open a terminal: {e}"))
+}
+
 /// Your own shell in `cwd`. Output comes as raw bytes, the exit code as a number.
 #[tauri::command(async)]
 fn term_open(terms: State<'_, Terms>, cwd: String, cols: u16, rows: u16, out: Channel<InvokeResponseBody>) -> Result<u32, String> {
@@ -686,6 +695,11 @@ fn past(db: State<'_, Db>) -> Vec<Past> {
         .filter_map(|s| Some((live::record_for(&records, s)?.session_id.clone()?, s.name.clone())))
         .collect();
     desk::past(&desk::conversations(), &sessions, &running, marigold_core::usage::now_secs() as u64)
+}
+
+#[tauri::command(async)]
+fn made() -> Result<serde_json::Value, String> {
+    desk::made().map_err(|e| format!("{e:#}"))
 }
 
 /// A folder as it was typed (`~/x`), in full; an error when there is none like it.
@@ -1124,6 +1138,7 @@ fn smoke_desk(args: &[String]) -> Option<()> {
         format!("{what} ({} ms): {r}\n", t.elapsed().as_millis())
     };
     let mut report = String::new();
+    report += &time("made in all sessions", &mut || desk::made().map_or_else(|e| format!("{e:#}"), |v| format!("{} things", v.as_array().map_or(0, Vec::len))));
     report += &time("limits", &mut || format!("{:?}", desk::limits()));
     report += &time("scan", &mut || format!("{} conversations", desk::conversations().len()));
     report += &time("scan again", &mut || format!("{} conversations", desk::conversations().len()));
@@ -1208,8 +1223,8 @@ fn main() {
         .manage(Terms::default())
         .manage(Voice::default())
         .invoke_handler(tauri::generate_handler![
-            sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, term_open, term_input, term_resize,
-            term_drawn, term_close, window, voice_start, voice_stop, folders, past, suggest_name, start_session, limits, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output
+            sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, open_terminal, term_open, term_input, term_resize,
+            term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, suggest_name, start_session, limits, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output
         ])
         .setup(move |app| {
             // Taken by another program: the bar is then simply not on a key.

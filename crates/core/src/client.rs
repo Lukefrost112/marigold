@@ -219,6 +219,12 @@ pub fn attach(name: &str, cols: u16, rows: u16) -> Result<Attached> {
     Ok(Attached { info: resp.session.context("keeper sent no session info")?, reader, writer })
 }
 
+/// Where the helper is inside Linux.
+#[cfg(not(unix))]
+pub fn linux_helper() -> String {
+    wsl::helper()
+}
+
 /// Run the helper inside Linux for one answer (`where`, `setup`): what it printed.
 #[cfg(not(unix))]
 pub fn run_helper(args: &[&str]) -> Result<String> {

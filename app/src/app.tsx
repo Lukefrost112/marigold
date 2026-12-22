@@ -1,4 +1,4 @@
-import { Add01Icon, AiBrain01Icon, FolderAddIcon, Mic01Icon, PinIcon, PinOffIcon, Settings02Icon, SmileIcon, StopIcon, SparklesIcon, ComputerTerminal01Icon, DashboardSquare02Icon, Files01Icon, Search01Icon, SidebarLeftIcon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
+import { LinkSquare02Icon, Add01Icon, AiBrain01Icon, FolderAddIcon, Mic01Icon, PinIcon, PinOffIcon, Settings02Icon, SmileIcon, StopIcon, SparklesIcon, ComputerTerminal01Icon, DashboardSquare02Icon, Files01Icon, Search01Icon, SidebarLeftIcon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { Command } from "cmdk";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -27,8 +27,8 @@ import { TerminalPanel, type TermTab } from "./terminal";
 import { setVoiceNames, talk, useVoiceLevel } from "./voice";
 import { Overview, Strip } from "./work";
 import type { Act } from "./actions";
-import type { Change, ChatEvent, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
-import { Boundary, Button, Icon, State, Tip } from "./ui";
+import type { Change, ChatEvent, Found, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
+import { IconButton, Boundary, Button, Icon, State, Tip } from "./ui";
 
 interface Chat { session: string; missing: boolean; items: Item[]; earlier: boolean; queue: string[]; wordless: number; model: string | null; stamp: Stamp | null }
 
@@ -479,6 +479,7 @@ export function App() {
                       {wide && <Flip name={t.overview} keys="Ctrl+I" i={DashboardSquare02Icon} on={showOverview} onClick={() => shortcut("i")} />}
                       {(first || side) && <Flip name={t.files} more={files.length ? t.nChanged(files.length) : undefined} keys="Ctrl+." i={Files01Icon} on={side !== null && !terminal} onClick={() => shortcut(".")} />}
                       <Flip name={t.terminal} keys="Ctrl+`" i={ComputerTerminal01Icon} on={terminal} onClick={toggleTerminal} />
+                      {row.status !== "exited" && <IconButton label={t.openCli} i={LinkSquare02Icon} onClick={() => acts.run("cli", row)} />}
                       <MoreMenu row={row} run={acts.run} />
                     </header>
                     {chat?.missing ? (
@@ -590,15 +591,32 @@ interface PaletteProps { row: Row | null; run: (a: Act, r: Row) => void; arrange
 function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onOverview, onProject, onSettings, onStart, open, setOpen, rows, onSelect, onFold, onTerminal, made, files, onShow }: PaletteProps) {
   const [typed, setTyped] = useState("");
   // At rest the last few; what you type is looked for in all of them, and in the files that were changed.
-  const things = typed.trim() ? [...made, ...files] : made.slice(0, 8);
-  useEffect(() => { if (!open) setTyped(""); }, [open]);
+  // Those of the sessions that aren't open come from their files; what came the last time stays until it is there.
+  const [all, setAll] = useState<Found[] | null>(null);
+  const [looking, setLooking] = useState<"" | "now" | "failed">("");
+  useEffect(() => {
+    if (!open) return setTyped("");
+    let live = true;
+    setLooking("now");
+    bridge.made().then((a) => live && (setAll(a), setLooking("")), () => live && setLooking("failed"));
+    return () => void (live = false);
+  }, [open]);
+  const id = (o: Output) => o.url ?? o.path;
+  const [here, there] = useMemo(() => {
+    if (!typed.trim()) return [made.slice(0, 8), []];
+    const had = new Set([...made, ...files].map(id));
+    const more = (all ?? []).map((o) => ({ ...o, title: o.title || baseName(o.path) })).filter((o) => !(o.session === row?.name && had.has(id(o))));
+    const hit = (o: Output) => found(typed, [o.title, baseName(o.path), o.path]) > 0;
+    return [[...made, ...files, ...more.filter((o) => o.session === row?.name)].filter(hit).slice(0, 40), more.filter((o) => o.session !== row?.name && hit(o)).slice(0, 40)];
+  }, [typed, all, made, files, row?.name]);
+  const thing = (o: Output, from?: string) => <Command.Item key={`${from} ${id(o)}`} value={`artifact ${from ?? ""} ${id(o)}`} keywords={[o.title, baseName(o.path), o.path]} onSelect={run(() => onShow(o))}><Icon i={FILE_ICON[fileKind(o.path)]} /><span className="cut flex-none max-w-[60%]" dir="auto">{o.title}</span>{from ? <small className="cut flex-1" dir="auto">{from}</small> : typed.trim() && <small className="cut flex-1" dir="ltr">{shortPath(o.path)}</small>}</Command.Item>;
   const run = (f: () => void) => () => (setOpen(false), f());
   const line = (id: string, name: string, i: IconSvgElement, also: string[], go: () => void, keys?: string) => <Command.Item key={id} value={id} keywords={[name, ...also]} onSelect={run(go)}><Icon i={i} /><span className="cut flex-1" dir="auto">{name}</span>{keys && <small><kbd dir="ltr">{keys}</kbd></small>}</Command.Item>;
   return (
     <Command.Dialog open={open} onOpenChange={setOpen} label={t.find} filter={(_, typed, words) => found(typed, words ?? [])} overlayClassName="shade" contentClassName="find">
       <div className="find-in"><Icon i={Search01Icon} /><Command.Input placeholder={t.find} value={typed} onValueChange={setTyped} /></div>
       <Command.List className="scroller">
-        <Command.Empty>{t.findNothing}</Command.Empty>
+        {looking !== "now" && <Command.Empty>{t.findNothing}</Command.Empty>}
         <Command.Group heading={t.sessions}>
           {rows.map((r, i) => (
             <Command.Item key={r.name} value={`session ${r.name}`} keywords={[r.name, r.cwd]} onSelect={run(() => onSelect(r.name))}>
@@ -609,11 +627,7 @@ function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onO
             </Command.Item>
           ))}
         </Command.Group>
-        {things.length > 0 && (
-          <Command.Group heading={typed.trim() ? t.filesHere : t.madeHere}>
-            {things.map((o) => <Command.Item key={o.path} value={`artifact ${o.path}`} keywords={[o.title, baseName(o.path), o.path]} onSelect={run(() => onShow(o))}><Icon i={FILE_ICON[fileKind(o.path)]} /><span className="cut flex-none max-w-[60%]" dir="auto">{o.title}</span>{typed.trim() && <small className="cut flex-1" dir="ltr">{shortPath(o.path)}</small>}</Command.Item>)}
-          </Command.Group>
-        )}
+        {here.length > 0 && <Command.Group heading={typed.trim() ? t.filesHere : t.madeHere}>{here.map((o) => thing(o))}</Command.Group>}
         {row && (
           <Command.Group heading={t.thisSession(row.name)}>
             {onStop && line("stop what it does", t.stopNow, StopIcon, t.also.interrupt, onStop)}
@@ -635,7 +649,10 @@ function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onO
           <Command.Item value="show or hide the terminal" keywords={[t.toggleTerminal, ...t.also.terminal]} onSelect={run(onTerminal)}><Icon i={ComputerTerminal01Icon} /><span className="flex-1">{t.toggleTerminal}</span><small><kbd dir="ltr">Ctrl+`</kbd></small></Command.Item>
           <Command.Item value="fold or show the sidebar" keywords={[t.toggleSidebar, ...t.also.sidebar]} onSelect={run(onFold)}><Icon i={SidebarLeftIcon} /><span className="flex-1">{t.toggleSidebar}</span><small><kbd dir="ltr">Ctrl+B</kbd></small></Command.Item>
         </Command.Group>
+        {/* Last: they come a moment later, and must not move what is there. */}
+        {there.length > 0 && <Command.Group heading={t.filesThere}>{there.map((o) => thing(o, o.session))}</Command.Group>}
       </Command.List>
+      {typed.trim() && looking && <p className="find-note" role="status">{looking === "now" ? t.lookingThere : t.notThere}</p>}
     </Command.Dialog>
   );
 }

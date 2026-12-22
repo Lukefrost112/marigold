@@ -63,7 +63,7 @@ try {
       // Everything can be found by another word for it.
       await row("footbridge").click();
       await u.getByText("Found it.").waitFor();
-      for (const [word, name] of [["kill", "Stop the session…"], ["cancel", "Stop what it's doing"], ["title", "Rename"], ["favorite", "Pin"], ["diff", "Files"], ["dark", "Settings"], ["last week", "Resume"], ["voice", "Talk instead of typing"]]) {
+      for (const [word, name] of [["kill", "Stop the session…"], ["cancel", "Stop what it's doing"], ["title", "Rename"], ["favorite", "Pin"], ["diff", "Files"], ["dark", "Settings"], ["last week", "Resume"], ["voice", "Talk instead of typing"], ["original", "Open in a terminal window"]]) {
         await u.keyboard.press("Control+k");
         await u.getByPlaceholder("Search sessions, files and actions").fill(word);
         const hit = u.locator(".find [cmdk-item]").first();
@@ -84,6 +84,22 @@ try {
       await u.screenshot({ path: `shots/find-file-${colorScheme}.png` });
       await u.keyboard.press("Enter");
       await u.waitForFunction(() => window.calls.includes("show /home/me/Projects/footbridge/src/solver.rs"));
+      // The real thing, in a terminal window: from the top of the chat, and found by other words.
+      await u.getByRole("button", { name: "Open in a terminal window" }).click();
+      await u.waitForFunction(() => window.calls.includes("terminal footbridge"));
+      await u.screenshot({ path: `shots/head-${colorScheme}.png` });
+      // And what the other sessions made, by its title, also when one file became two pages.
+      await row("footbridge").click();
+      await u.keyboard.press("Control+k");
+      await u.keyboard.type("tide");
+      await u.getByText("Looking in the other sessions…").waitFor();
+      await u.getByRole("option", { name: /Tide tables.*notes/ }).waitFor();
+      assert.equal(await u.locator(".find [cmdk-item]").count(), 3);
+      assert.equal(await u.locator(".find-note").count(), 0);
+      await u.screenshot({ path: `shots/find-there-${colorScheme}.png` });
+      await u.getByRole("option", { name: /Tide prices/ }).click();
+      await u.waitForFunction(() => window.calls.includes("show /tmp/publish/index.html"));
+      await u.getByRole("heading", { name: "footbridge" }).waitFor();
       // The model stands under the name, and opens Claude's own menu; what you are writing stays.
       await row("notes").click();
       await box.fill("half a thought");

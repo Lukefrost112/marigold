@@ -425,6 +425,16 @@ export const fake: Bridge = {
   letGo: async () => (calls.push("let go"), left.splice(0), onSessions?.({ rows: location.search.includes("first") ? [] : [...rows], projects, left: [], error: null, can_type: true })),
   removeSession: async (name) => void calls.push(`remove ${name}`),
   folders: async () => ({ recent: ["/home/me/Projects/footbridge", "/home/me/Projects/notes", "/home/me/Projects/shopfront", "/home/me"] }),
+  openTerminal: async (name) => void calls.push(`terminal ${name}`),
+  made: async () => {
+    await new Promise((r) => setTimeout(r, 300));
+    if (location.search.includes("nomade")) throw "the keeper does not answer";
+    return [
+      { session: "notes", path: "/tmp/publish/index.html", title: "Tide tables", url: "https://claude.ai/artifact/T1", made: true, at: 3 },
+      { session: "shopfront", path: "/tmp/publish/index.html", title: "Tide prices", url: "https://claude.ai/artifact/T2", made: true, at: 2 },
+      { session: "notes", path: "/home/me/Projects/notes/tide-notes.md", title: "", url: null, made: false, at: 1 },
+    ];
+  },
   past: async () => ([
     { id: "a1", title: "Fix the deflection plot near the support", project: "footbridge", cwd: "/home/me/Projects/footbridge", ago: "2 h ago", prompts: 14, open_as: null, agent: "claude" },
     { id: "a2", title: "Summarise the week's notes", project: "notes", cwd: "/home/me/Projects/notes", ago: "yesterday", prompts: 6, open_as: "notes", agent: "claude" },

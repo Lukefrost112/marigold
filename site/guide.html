@@ -136,7 +136,7 @@
 <section id="keys">
 <h2>Keys</h2>
 <table><thead><tr><th>Key</th><th>What it does</th></tr></thead><tbody>
-<tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td>Find a session or anything Marigold can do, also by another word</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td>Find a session, anything Marigold can do, or a page, picture or file that any of your sessions made or changed</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>1</kbd> … <kbd>9</kbd></td><td>Go to that session. One that needs you is always first</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>, <kbd>R</kbd></td><td>New session; go on with an old conversation</td></tr>
 <tr><td><kbd>Ctrl</kbd>+<kbd>.</kbd> &nbsp; <kbd>Ctrl</kbd>+<kbd>`</kbd> &nbsp; <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>Files, terminal, overview</td></tr>
@@ -173,11 +173,11 @@ curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co
 
 <section id="terminal">
 <h2>From a terminal</h2>
-<p>The same sessions, without the window. This part works in any Linux.</p>
+<p>The same sessions, without the window. This part works in any Linux. From the window, the button <b>Open in a terminal window</b> at the top of a chat does it for you.</p>
 <table><thead><tr><th>Command</th><th>What it does</th></tr></thead><tbody>
 <tr><td><code>marigold new bridge ~/bridge</code></td><td>Start a session called bridge in that folder, and show it. <kbd>Ctrl</kbd>+<kbd>\</kbd> leaves it running</td></tr>
 <tr><td><code>marigold ls</code></td><td>All sessions, and who waits for what</td></tr>
-<tr><td><code>marigold attach bridge</code></td><td>Show it here</td></tr>
+<tr><td><code>marigold attach</code></td><td>Pick a running session and use it here, exactly as its own program shows it. With a name (<code>marigold attach bridge</code>) it opens that one. This works when the window doesn’t</td></tr>
 <tr><td><code>marigold resume plot</code></td><td>Find an old conversation with that word, and go on with it</td></tr>
 <tr><td><code>marigold send bridge "run the tests"</code></td><td>Write to it. It waits while the session is busy</td></tr>
 <tr><td><code>marigold kill bridge</code></td><td>Stop it</td></tr>

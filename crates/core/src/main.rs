@@ -18,7 +18,8 @@ USAGE:
         pick a past Claude conversation (newest first, filtered by the words
         in <search>) and start `claude --resume <id>` in its folder
   marigold ls [--json]          list sessions with their status
-  marigold attach <name>        attach this terminal; detach with Ctrl+\\
+  marigold attach [name]        a session in this terminal, as its own program shows it (no name: pick one);
+                                Ctrl+\\ leaves it running
   marigold hub                  all sessions as tabs of one kitty window (needs the terminal kitty)
   marigold peek <name>          print the session's screen as plain text
   marigold send <name> <text>   type a message into a session (queued while it is busy)
@@ -33,6 +34,7 @@ USAGE:
   marigold setup --limits    also show how much of the week is used (through Claude Code's status line)
   marigold version           which version this is
   marigold limits            ask agy (Gemini) how much of the week is used, if that was a while ago
+  marigold made              what the sessions made and changed, as JSON (for the search)
   marigold where             what Marigold finds on this machine (JSON)
   marigold restore              open again what ran before the computer or the keeper was restarted
   marigold keeper restart       after an update: close every session, start the new keeper, open them again
@@ -78,7 +80,7 @@ fn run(args: &[String]) -> Result<i32> {
         "new" => cmd_new(rest),
         "resume" | "r" => cmd_resume(rest),
         "ls" | "list" => cmd_ls(rest.iter().any(|a| a == "--json")),
-        "attach" | "a" => attach(need(rest, 0, "name")?),
+        "attach" | "a" => rest.first().map_or_else(attach_which, |name| attach(name)),
         "hub" => cmd_hub(),
         // Hidden: relays for Marigold's Windows window (see bridge.rs).
         "bridge" => marigold_core::bridge::run_bridge().map(|_| 0),
@@ -90,6 +92,10 @@ fn run(args: &[String]) -> Result<i32> {
         "where" => {
             marigold_core::before::move_in(&marigold_core::paths::bases());
             println!("{}", serde_json::to_string(&marigold_core::setup::here())?);
+            Ok(0)
+        }
+        "made" => {
+            println!("{}", serde_json::to_string(&marigold_core::made::all()?)?);
             Ok(0)
         }
         "limits" => {
@@ -510,6 +516,34 @@ pub fn find_detach(buf: &[u8]) -> Option<usize> {
     buf.windows(pat.len()).position(|w| w == pat)
 }
 
+/// `marigold attach` alone: the way in when you don't know the name, or the window doesn't open.
+fn attach_which() -> Result<i32> {
+    let mut sessions = client::request(&Request::List)?.sessions;
+    sessions.retain(|s| s.exit_code.is_none());
+    if sessions.is_empty() {
+        println!("No session is running. `marigold restore` opens what ran before, `marigold resume` an old conversation.");
+        return Ok(1);
+    }
+    for (i, s) in sessions.iter().enumerate() {
+        println!("{:>3}. {}   {}", i + 1, s.name, s.cwd);
+    }
+    if !is_tty() {
+        return Ok(0);
+    }
+    print!("Which one? [1-{}, Enter = cancel] ", sessions.len());
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    let line = line.trim();
+    if line.is_empty() {
+        return Ok(0);
+    }
+    let by_number = line.parse::<usize>().ok().and_then(|n| sessions.get(n.wrapping_sub(1)));
+    let Some(s) = by_number.or_else(|| sessions.iter().find(|s| s.name == line)) else { bail!("no session {line:?}") };
+    println!("Ctrl+\\ leaves it running.");
+    attach(&s.name)
+}
+
 fn attach(name: &str) -> Result<i32> {
     if !is_tty() {
         bail!("attach needs a terminal");
@@ -551,6 +585,10 @@ fn attach(name: &str) -> Result<i32> {
             if let Some(i) = find_detach(&buf[..n]) {
                 if i > 0 {
                     let _ = input_writer.send_input(&buf[..i]);
+                }
+                // A small window would leave it small: Marigold reads its menus from the screen.
+                if last.0 < 120 || last.1 < 30 {
+                    let _ = input_writer.resize(120, 36);
                 }
                 input_writer.detach();
                 break;

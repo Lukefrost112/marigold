@@ -1,4 +1,4 @@
-import { ArrowDown01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatQuestionIcon, Delete02Icon, Folder01Icon, FolderAddIcon, MoreHorizontalIcon, PaintBoardIcon, PencilEdit02Icon, PinIcon, PinOffIcon, RotateClockwiseIcon, SmileIcon, StopCircleIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatQuestionIcon, LinkSquare02Icon, Delete02Icon, Folder01Icon, FolderAddIcon, MoreHorizontalIcon, PaintBoardIcon, PencilEdit02Icon, PinIcon, PinOffIcon, RotateClockwiseIcon, SmileIcon, StopCircleIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { ContextMenu, Dialog, DropdownMenu } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { bridge } from "./bridge";
@@ -12,7 +12,7 @@ import { step } from "./arrange";
 import { Dot, IconDialog, ProjectDialog, TAGS, useArrange } from "./projects";
 
 /** What you can do to a session, from its row (right click, or the Menu key) and from the chat's header (More). */
-export type Act = "rename" | "ask" | "restart" | "stop" | "remove" | "icon" | "newproject" | "plan";
+export type Act = "rename" | "ask" | "restart" | "stop" | "remove" | "icon" | "newproject" | "plan" | "cli";
 
 export function acts(row: Row): { act: Act; name: string; i: typeof PencilEdit02Icon; danger?: boolean; keys?: string }[] {
   const ended = row.status === "exited";
@@ -21,6 +21,7 @@ export function acts(row: Row): { act: Act; name: string; i: typeof PencilEdit02
   return [
     { act: "rename", name: t.rename, i: PencilEdit02Icon, keys: "F2" },
     ...(other ? [{ act: "ask" as const, name: t.askThis(other), i: BubbleChatQuestionIcon }] : []),
+    ...(ended ? [] : [{ act: "cli" as const, name: t.openCli, i: LinkSquare02Icon }]),
     { act: "restart", name: ended ? t.restart : t.restartRunning, i: RotateClockwiseIcon },
     ended ? { act: "remove", name: t.removeFromList, i: Delete02Icon, danger: true } : { act: "stop", name: t.stopRunning, i: StopCircleIcon, danger: true },
   ];
@@ -31,6 +32,7 @@ export function useSessionActions(onRenamed: (from: string, to: string) => void,
   const [asking, setAsking] = useState<{ act: Act; row: Row } | null>(null);
   const run = (act: Act, row: Row) => {
     // Restarting a running session ends what it is doing, so it asks first, as stopping does.
+    if (act === "cli") return void bridge.openTerminal(row.name).catch((e) => onError(String(e)));
     if (act === "rename" || act === "ask" || act === "icon" || act === "newproject" || act === "stop" || act === "plan" || (act === "restart" && row.status !== "exited")) return setAsking({ act, row });
     void (act === "restart" ? bridge.restartSession(row.name) : bridge.removeSession(row.name)).catch((e) => onError(String(e)));
   };

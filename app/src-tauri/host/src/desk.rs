@@ -131,6 +131,14 @@ pub fn setup_from(json: &str) -> Option<Setup> {
     })
 }
 
+/// What every session made and changed, the newest first (`marigold made`, on the Linux side: those files are big).
+pub fn made() -> anyhow::Result<serde_json::Value> {
+    #[cfg(unix)]
+    return Ok(serde_json::to_value(marigold_core::made::all()?)?);
+    #[cfg(not(unix))]
+    Ok(serde_json::from_str(&client::run_helper(&["made"])?)?)
+}
+
 pub fn setup() -> Setup {
     #[cfg(unix)]
     let said = serde_json::to_string(&marigold_core::setup::here()).map_err(anyhow::Error::from);

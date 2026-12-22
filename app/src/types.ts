@@ -109,6 +109,8 @@ export interface Shown {
 }
 /** Something from the conversation that can be shown beside it. */
 export interface Output { path: string; title: string; url: string | null; made: boolean }
+/** One of those, from any session (crates/core/src/made.rs). `title`: empty when only its file's name says it. */
+export interface Found extends Output { session: string; at: number }
 
 /** What an agent may do without asking (crates/core/src/mode.rs). */
 export type Mode = "manual" | "edits" | "plan" | "auto" | "bypass" | "dontask";

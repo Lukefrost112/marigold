@@ -115,10 +115,11 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "marigold-core"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "libc",
+ "memchr",
  "nix 0.31.3",
  "portable-pty",
  "serde",

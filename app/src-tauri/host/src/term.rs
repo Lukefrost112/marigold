@@ -81,6 +81,41 @@ fn size(cols: u16, rows: u16) -> PtySize {
     PtySize { cols: cols.clamp(2, 1000), rows: rows.clamp(1, 500), pixel_width: 0, pixel_height: 0 }
 }
 
+/// Session `name` in a terminal window of the system's own: the program itself, with nothing of Marigold's window between.
+pub fn outside(name: &str) -> std::io::Result<()> {
+    if !marigold_core::proto::valid_name(name) {
+        return Err(std::io::Error::other("not a session's name"));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const NEW_CONSOLE: u32 = 0x10;
+        let distro = marigold_core::paths::wsl_distro();
+        let helper = marigold_core::client::linux_helper();
+        let inside = ["-d", &distro, "--exec", &helper, "attach", name];
+        let mut tried = std::process::Command::new("wt.exe").args(["-w", "new", "new-tab", "--title", name, "wsl.exe"]).args(inside).spawn();
+        if tried.is_err() {
+            // No Windows Terminal: the old console window.
+            tried = std::process::Command::new("wsl.exe").args(inside).creation_flags(NEW_CONSOLE).spawn();
+        }
+        tried.map(drop)
+    }
+    #[cfg(not(windows))]
+    {
+        let marigold = marigold_core::paths::find_program("marigold").unwrap_or_else(|| "marigold".into());
+        let own = std::env::var("TERMINAL").ok().filter(|t| !t.is_empty());
+        let known = [("x-terminal-emulator", "-e"), ("kitty", "--"), ("ghostty", "-e"), ("alacritty", "-e"), ("foot", "--"), ("gnome-terminal", "--"), ("konsole", "-e"), ("xterm", "-e")];
+        for (program, flag) in own.iter().map(|t| (t.as_str(), "-e")).chain(known) {
+            if let Some(p) = marigold_core::paths::find_program(program) {
+                let mut child = std::process::Command::new(p).arg(flag).arg(&marigold).args(["attach", name]).spawn()?;
+                std::thread::spawn(move || child.wait());
+                return Ok(());
+            }
+        }
+        Err(std::io::Error::other(format!("No terminal program was found. In one of yours: marigold attach {name}")))
+    }
+}
+
 /// The person's login shell, in `cwd` (a Linux path) or at home when that is gone.
 pub fn shell(cwd: &str) -> CommandBuilder {
     // Windows may not look into /mnt/c through WSL; by its own name it can.

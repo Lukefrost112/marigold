@@ -279,12 +279,15 @@ export const t = {
   findNothing: "Nothing matches.",
   madeHere: "Made in this chat",
   filesHere: "Made and changed in this session",
+  filesThere: "Made and changed in other sessions",
+  lookingThere: "Looking in the other sessions…",
+  notThere: "Could not look in the other sessions",
   thisSession: (name: string) => `This session, ${its(name)}`,
   stopNow: "Stop what it's doing",
   dictate: "Talk instead of typing",
   /** Other words for the same thing, so that it is found by the one that comes to mind. */
   also: {
-    rename: ["name", "title", "call"], ask: ["second opinion", "gemini", "other agent"], restart: ["again", "reload", "reset"], stop: ["end", "kill", "quit", "close", "exit", "terminate"], remove: ["delete", "clear", "close"],
+    rename: ["name", "title", "call"], ask: ["second opinion", "gemini", "other agent"], restart: ["again", "reload", "reset"], cli: ["original", "command line", "cli", "real", "raw", "attach", "windows terminal"], stop: ["end", "kill", "quit", "close", "exit", "terminate"], remove: ["delete", "clear", "close"],
     icon: ["picture", "symbol", "emoji", "logo"], pin: ["favourite", "favorite", "top", "keep", "star"], interrupt: ["cancel", "abort", "interrupt", "esc", "halt"], model: ["opus", "sonnet", "haiku", "fable", "switch"], files: ["changes", "diff", "changed", "edited", "code"],
     overview: ["running", "status", "subagents", "workflows", "background commands", "tasks", "progress"], newSession: ["start", "create", "open", "add", "claude"], project: ["group", "folder"], settings: ["preferences", "options", "theme", "dark", "light", "look", "appearance"], skills: ["plugins", "turn on", "turn off"],
     resume: ["history", "past", "old", "previous", "continue", "last week"], terminal: ["shell", "console", "command line"], sidebar: ["list", "hide", "collapse"], talk: ["voice", "microphone", "speak", "dictate"],
@@ -455,6 +458,7 @@ export const t = {
   // The session menu (actions.tsx).
   rename: "Rename",
   restart: "Restart",
+  openCli: "Open in a terminal window",
   restartRunning: "Restart…",
   stopRunning: "Stop the session…",
   removeFromList: "Remove from list",

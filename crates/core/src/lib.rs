@@ -29,6 +29,8 @@ pub mod jobs;
 pub mod limits;
 pub mod live;
 #[cfg(unix)]
+pub mod made;
+#[cfg(unix)]
 pub mod mcp;
 pub mod mode;
 pub mod paths;

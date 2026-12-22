@@ -1979,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "marigold"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "marigold-core",
@@ -1995,10 +1995,11 @@ dependencies = [
 
 [[package]]
 name = "marigold-core"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "anyhow",
  "libc",
+ "memchr",
  "nix 0.31.4",
  "portable-pty",
  "serde",
