@@ -87,15 +87,22 @@ install() {
     # Windows lets a program that runs be renamed, not overwritten.
     # The one set aside last time may still be open; then this one gets a name of its own.
     rm -f "$APP"/marigold.exe.old* 2>/dev/null || true
+    # Copied first, then two renames: a click on it in between must not find nothing.
+    cp "$tmp/marigold.exe" "$APP/marigold.exe.new" || stop "could not write to $APP"
     aside=$APP/marigold.exe.old; [ -e "$aside" ] && aside=$aside-$(date +%s)
     [ -f "$APP/marigold.exe" ] && mv -f "$APP/marigold.exe" "$aside"
+    mv -f "$APP/marigold.exe.new" "$APP/marigold.exe"
     rm -f "$aside" 2>/dev/null || true
     ls "$APP"/marigold.exe.old* >/dev/null 2>&1 && OPEN=yes   # Windows keeps the file of a window that is open
-    cp "$tmp/marigold.exe" "$APP/marigold.exe"
     cp "$tmp/WebView2Loader.dll" "$APP/WebView2Loader.dll" 2>/dev/null || [ -f "$APP/WebView2Loader.dll" ] || stop "could not write to $APP"
     # Which Linux it belongs to: there may be more than one.
     "$BIN/marigold" where > "$APP/place.json"
-    powershell '$w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut([Environment]::GetFolderPath("Programs") + "\Marigold.lnk"); $s.TargetPath = $env:LOCALAPPDATA + "\Programs\Marigold\marigold.exe"; $s.WorkingDirectory = $env:LOCALAPPDATA + "\Programs\Marigold"; $s.Description = "Your Claude Code sessions in one window"; $s.Save()' >/dev/null || say "(The entry in the Start menu could not be made.)"
+    # The icon is a file of its own that updates leave alone. Taken from the program, it went blank while that was replaced.
+    # In a release from before 0.1.16 it is missing, and the program's own is used.
+    [ ! -f "$tmp/marigold.ico" ] || cmp -s "$tmp/marigold.ico" "$APP/marigold.ico" || cp "$tmp/marigold.ico" "$APP/marigold.ico"
+    # The entry in the Start menu, and the one on the taskbar if it was pinned there; then Windows is told to look again.
+    powershell '$w = New-Object -ComObject WScript.Shell; $app = $env:LOCALAPPDATA + "\Programs\Marigold"; $menu = [Environment]::GetFolderPath("Programs") + "\Marigold.lnk"; $pin = $env:APPDATA + "\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Marigold.lnk"; foreach ($p in $menu, $pin) { if ($p -eq $pin -and -not (Test-Path $pin)) { continue }; $s = $w.CreateShortcut($p); $s.TargetPath = $app + "\marigold.exe"; $s.WorkingDirectory = $app; $s.Description = "Your coding agents in one window"; if (Test-Path ($app + "\marigold.ico")) { $s.IconLocation = $app + "\marigold.ico,0" }; $s.Save() }' >/dev/null || say "(The entry in the Start menu could not be made.)"
+    powershell '$n = Add-Type -PassThru -Name Shell -Namespace Marigold -MemberDefinition ("[DllImport(~shell32.dll~)] public static extern void SHChangeNotify(int e, uint f, System.IntPtr a, System.IntPtr b);".Replace("~", [string][char]34)); $n::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero)' >/dev/null 2>&1 || true
     say "In Windows: Marigold, in the Start menu"
   else
     say "This Linux isn't WSL, so there is no window: use marigold new, ls and attach."
@@ -143,7 +150,7 @@ remove() {
   fi
   if [ $WSL = yes ] && [ -d "${APP:?}" ]; then
     powershell 'Get-Process marigold -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\Programs\Marigold\*" } | Stop-Process; Start-Sleep -Milliseconds 500; Remove-Item -ErrorAction SilentlyContinue ([Environment]::GetFolderPath("Programs") + "\Marigold.lnk")' >/dev/null || true
-    rm -f "${APP:?}/marigold.exe" "${APP:?}"/marigold.exe.old* "${APP:?}/WebView2Loader.dll" "${APP:?}/place.json"
+    rm -f "${APP:?}/marigold.exe" "${APP:?}"/marigold.exe.old* "${APP:?}/WebView2Loader.dll" "${APP:?}/marigold.ico" "${APP:?}/place.json"
     rmdir "${APP:?}" 2>/dev/null || true
     # What its web view kept: the size of the text, drafts, which hints were shown.
     rm -rf "${APP%/Programs/*}/io.github.lukefrost112.marigold"

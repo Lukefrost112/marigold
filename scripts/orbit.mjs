@@ -1,8 +1,9 @@
 // Draws app/src/orbit.svg: node scripts/orbit.mjs. Three equal masses that follow each other along a figure of eight, a real
 // answer to the three-body problem (Moore 1993; Chenciner and Montgomery 2000), worked out here from Newton's gravity.
-// 96 pictures side by side, 24 by 12 each: the app moves the strip on by one picture at a time.
+// 96 pictures side by side, 24 by 12 each: the app moves the strip on by one picture at a time. Every picture has an empty edge:
+// between two pixels of the screen, what touches it shows as a sliver in the next one.
 import { writeFileSync } from "node:fs";
-const FRAMES = 96, W = 24, H = 12, SCALE = 8.7, PERIOD = 6.32591398, SUB = 100;
+const FRAMES = 96, W = 24, H = 12, SCALE = 7.9, PERIOD = 6.32591398, SUB = 100;
 const pull = (s) => {
   const a = [0, 0, 0, 0, 0, 0];
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== j) {
@@ -28,6 +29,6 @@ const paths = [4, 3, 2, 1, 0].map((ago) => {
     const p = at[(f - ago * 1.35 + FRAMES * 2 | 0) % FRAMES];
     return `M${+(f * W + W / 2 + p[2 * i] * SCALE).toFixed(2)} ${+(H / 2 - p[2 * i + 1] * SCALE).toFixed(2)}h0`;
   })).join("");
-  return `<path d="${d}" stroke-width="${+(4.8 * (1 - ago * 0.09)).toFixed(2)}" opacity="${ago ? +(0.36 - ago * 0.065).toFixed(3) : 1}"/>`;
+  return `<path d="${d}" stroke-width="${+(4.3 * (1 - ago * 0.09)).toFixed(2)}" opacity="${ago ? +(0.36 - ago * 0.065).toFixed(3) : 1}"/>`;
 });
 writeFileSync(new URL("../app/src/orbit.svg", import.meta.url), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${FRAMES * W} ${H}" fill="none" stroke="#000" stroke-linecap="round">${paths.join("")}</svg>\n`);

@@ -2,6 +2,7 @@ import { expect, test, vi } from "vitest";
 vi.mock("./bridge", () => ({ bridge: {} }));
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
 import { applyUpdate, asked, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl } from "./logic";
+import orbit from "./orbit.svg?raw";
 import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
 import { ICONS } from "./icons";
@@ -283,4 +284,11 @@ test("a word while it thinks, what it does otherwise", () => {
   expect(verb("a", 1000, 20_999)).toBe(verb("a", 1000, 1000));
   expect(new Set(VERBS.map((_, i) => verb("a", 1000, 1000 + i * 20_000))).size).toBe(VERBS.length);
   expect(new Set(["a", "b", "c", "d"].map((n) => verb(n, 1000, 1000))).size).toBeGreaterThan(1);
+});
+
+test("each picture of the orbit has an empty edge, so none shows a sliver of the next", () => {
+  for (const [, dots, width] of orbit.matchAll(/d="([^"]+)" stroke-width="([\d.]+)"/g)) for (const [, x] of dots!.matchAll(/M([\d.]+)/g)) {
+    const at = Number(x) % 24, r = Number(width) / 2;
+    expect(Math.min(at - r, 24 - at - r)).toBeGreaterThan(1.2);
+  }
 });
