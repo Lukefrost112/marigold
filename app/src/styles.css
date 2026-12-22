@@ -146,7 +146,7 @@
   .row[data-s="waiting"][aria-current] { box-shadow: inset 0 0 0 2px var(--row-text); }
   .row[data-s="waiting"] small { color: inherit; }
   .row[data-s="waiting"] .state { color: var(--row-icon); }
-  .state { display: grid; place-items: center; flex: none; width: 21px; color: var(--dim); }
+  .state { display: grid; place-items: center; flex: none; width: 24px; color: var(--dim); }
   /* Folded: a strip of initials, with the state under them. */
   nav.pane[data-folded] { width: 64px; }
   nav[data-folded] > header { flex-direction: column; padding: 12px 0 4px; }
@@ -311,25 +311,22 @@
   .bone { display: block; height: 16px; border-radius: 8px; background: var(--lift); }
 }
 
-/* Claude is at work: three dots. 33 pictures a second, written out, because a 240 Hz screen would otherwise draw eight times
-   as often. The delays are negative: none stands still at first and then jumps. */
-.dots { display: inline-flex; gap: 3px; width: 21px; flex: none; }
-.dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.row small .dots { width: 16px; gap: 2px; }
-.row small .dots i { width: 4px; height: 4px; }
+/* An agent is at work: three bodies on their orbit (scripts/orbit.mjs). A strip of 96 pictures that moves on 30 times a second,
+   however fast the screen is: one thing to move, whatever is drawn on it. 24 and 16 wide, so that a picture is a whole number of
+   pixels at 125, 150 and 175 % too. */
+.dots { display: block; width: 24px; height: 12px; flex: none; overflow: hidden; }
+.dots i { display: block; width: 9600%; height: 100%; background: currentColor; mask: url("./orbit.svg") 0 0 / 100% 100% no-repeat; }
+.row small .dots, .queue header .dots { width: 16px; height: 8px; }
 @media (prefers-reduced-motion: no-preference) {
-  .dots i { animation: dot 1.2s step-end infinite; }
-  .dots i:nth-child(2) { animation-delay: -1.05s; }
-  .dots i:nth-child(3) { animation-delay: -0.9s; }
+  .dots i { animation: orbit 3.2s steps(96) infinite; }
 }
-/* Windows' animations are off: nothing moves, but the dots still show that it is alive, by fading. */
+/* Windows' animations are off: nothing moves, but it still shows that it is alive, by fading. */
 @media (prefers-reduced-motion: reduce) {
   .dots i { animation: dot-fade 1.5s step-end infinite; }
-  .dots i:nth-child(2) { animation-delay: -1.3s; }
-  .dots i:nth-child(3) { animation-delay: -1.1s; }
 }
+@media (prefers-reduced-motion: no-preference) { .verb { animation: show var(--l) var(--spring) backwards; } }
+@keyframes orbit { to { transform: translateX(-100%); } }
 @keyframes dot-fade { 0%, 70%, 100% { opacity: 0.3; } 3.5% { opacity: 0.32; } 7% { opacity: 0.37; } 10.5% { opacity: 0.44; } 14% { opacity: 0.54; } 17.5% { opacity: 0.65; } 21% { opacity: 0.76; } 24.5% { opacity: 0.86; } 28% { opacity: 0.93; } 31.5% { opacity: 0.98; } 35% { opacity: 1.00; } 38.5% { opacity: 0.98; } 42% { opacity: 0.93; } 45.5% { opacity: 0.86; } 49% { opacity: 0.76; } 52.5% { opacity: 0.65; } 56% { opacity: 0.54; } 59.5% { opacity: 0.44; } 63% { opacity: 0.37; } 66.5% { opacity: 0.32; } }
-@keyframes dot { 0%, 60%, 100% { transform: translateY(0); } 2.5% { transform: translateY(-0.07px); } 5% { transform: translateY(-0.27px); } 7.5% { transform: translateY(-0.59px); } 10% { transform: translateY(-1.00px); } 12.5% { transform: translateY(-1.48px); } 15% { transform: translateY(-2.00px); } 17.5% { transform: translateY(-2.52px); } 20% { transform: translateY(-3.00px); } 22.5% { transform: translateY(-3.41px); } 25% { transform: translateY(-3.73px); } 27.5% { transform: translateY(-3.93px); } 30% { transform: translateY(-4.00px); } 32.5% { transform: translateY(-3.93px); } 35% { transform: translateY(-3.73px); } 37.5% { transform: translateY(-3.41px); } 40% { transform: translateY(-3.00px); } 42.5% { transform: translateY(-2.52px); } 45% { transform: translateY(-2.00px); } 47.5% { transform: translateY(-1.48px); } 50% { transform: translateY(-1.00px); } 52.5% { transform: translateY(-0.59px); } 55% { transform: translateY(-0.27px); } 57.5% { transform: translateY(-0.07px); } }
 /* ---------- Motion: one shape, three sizes. ---------- */
 @property --turn { syntax: "<angle>"; inherits: false; initial-value: 60deg; }
 :root { --lights: var(--accent), color-mix(in srgb, var(--accent) 45%, #fff) 12%, var(--accent) 26%, color-mix(in srgb, var(--accent) 60%, #d2491a) 50%; }
@@ -748,8 +745,6 @@
   /* Its words start where the message box's do (20 px in), and each message is a little one of yours, waiting. */
   .queue { padding: 8px 8px 0; border-bottom: 1px solid var(--outline-strong); }
   .queue header { display: flex; align-items: center; gap: 8px; min-height: 36px; padding-inline-start: 14px; color: var(--dim); }
-  .queue header .dots { width: 16px; gap: 2px; }
-  .queue header .dots i { width: 4px; height: 4px; }
   .queue header .btn { gap: 10px; }
   .queue ul { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-height: 148px; overflow-y: auto; padding: 4px 0 12px; }
   .queue li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; padding: 6px 14px; border-radius: 16px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow-wrap: anywhere; }

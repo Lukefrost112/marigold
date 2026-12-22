@@ -3,7 +3,7 @@ const $ = (s) => document.querySelector(s);
 const ICON = {
   waiting: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M10 9a2 2 0 1 1 2.9 1.8c-.6.3-.9.8-.9 1.4v.8"/><path d="M12 16.5v.01"/></svg>',
   done: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 14 3.5 3.5L19 6.5"/></svg>',
-  working: '<span class="dots"><i></i><i></i><i></i></span>',
+  working: '<span class="dots"><i></i></span>',
 };
 const SAYS = { waiting: "Needs you", working: "Working", done: "Done" };
 const sessions = [

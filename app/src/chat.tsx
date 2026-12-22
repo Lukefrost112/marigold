@@ -8,6 +8,7 @@ import { coloured, FILE_ICON, Lines } from "./side";
 import type { Item, Output, Question, Row, ToolItem } from "./types";
 import { focusChat, sinceOnward } from "./focus";
 import { appear, glide, Opens, Presence, resize, still } from "./motion";
+import { lively } from "./verbs";
 import { Button, cn, Dots, Icon, IconButton } from "./ui";
 
 function Tool({ tool }: { tool: ToolItem }) {
@@ -333,7 +334,8 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
           <Opens>{(row.status === "working" || running || sent) && (
             <div className="flex min-w-0 items-center gap-2.5 pt-5 text-dim" role="status">
               <Dots />
-              <span className="cut" dir="auto">{running ? t.running : (row.status === "working" && row.activity) || t.working}</span>
+              {/* The word changes for the eye only: it isn't read out each time. */}
+              {running ? <span className="cut">{t.running}</span> : <Doing text={lively(row.status === "working" ? row.activity : "", row.name, row.status === "working" ? row.since_ms : sent ?? null, now)} said={(row.status === "working" && row.activity) || t.working} />}
               <small className="flex-none tabular-nums" aria-hidden>{since(running ?? (row.status === "working" ? row.since_ms : sent) ?? null, now)}</small>
             </div>
           )}</Opens>
@@ -358,6 +360,8 @@ function Loading() {
     </div>
   );
 }
+
+const Doing = ({ text, said }: { text: string; said: string }) => text === said ? <span className="cut" dir="auto">{text}</span> : <><span key={text} className="cut verb" aria-hidden>{text}</span><span className="sr-only">{said}</span></>;
 
 /** An answer in your own words: Gemini's "Write-in...". */
 function OwnWords({ busy, onSend }: { busy: boolean; onSend: (text: string | null) => void }) {

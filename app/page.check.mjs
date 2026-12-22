@@ -1242,7 +1242,7 @@ try {
     await ak.close();
     }],
     ["wide", async () => {
-    // A maximised window: the conversation keeps to the message box's column. The dots' last picture is their first, and all run in step.
+    // A maximised window: the conversation keeps to the message box's column. The orbits show whole pictures, one after another, and all run in step.
     {
     const full = await browser.newPage({ colorScheme, viewport: { width: 1674, height: 1066 }, deviceScaleFactor: 1.5 });
     await full.goto(`${at}?phone`);
@@ -1252,12 +1252,21 @@ try {
     assert.ok(said[1] - said[0] <= 700, `the conversation is ${said[1] - said[0]} px wide`);
     assert.ok(Math.abs((said[0] + said[1]) / 2 - (field[0] + field[1]) / 2) <= 1, "in the middle, over the message box");
     await full.screenshot({ path: `shots/wide-${colorScheme}.png` });
-    const beats = await full.evaluate(() => [...document.querySelectorAll(".dots")].map((d) => [...d.children].map((i) => { const a = i.getAnimations()[0]; const at = (t) => ((a.currentTime = t), getComputedStyle(i).transform); const phase = (a.currentTime - a.effect.getTiming().delay) % 1200; return [phase, at(a.effect.getTiming().delay + 12000), at(a.effect.getTiming().delay + 13199)]; })));
+    const beats = await full.evaluate(() => [...document.querySelectorAll(".dots")].map((d) => [...d.children].map((i) => { const a = i.getAnimations()[0]; const at = (t) => ((a.currentTime = t), getComputedStyle(i).transform); const phase = a.currentTime % 3200, x = (t) => new DOMMatrix(at(t)).m41 / d.clientWidth; return [phase, x(32000), x(32000 + 1650), x(35199)]; })));
     assert.ok(beats.length > 1);
-    for (const d of beats) for (const [i, [phase, first, last]] of d.entries()) {
-      assert.equal(first, last, "no jump between two rounds");
-      const off = Math.abs(phase - beats[0][i][0]); assert.ok(Math.min(off, 1200 - off) < 1, `in step (${off} ms apart)`);
+    for (const d of beats) for (const [i, [phase, first, middle, last]] of d.entries()) {
+      assert.deepEqual([first, middle, last].map((x) => Math.round(x * 100) / 100 + 0), [0, -49, -95], "whole pictures, from the first to the last");
+      const off = Math.abs(phase - beats[0][i][0]); assert.ok(Math.min(off, 3200 - off) < 1, `in step (${off} ms apart)`);
     }
+    // While it only thinks there is a word, the same one in the list and in the chat; it isn't read out.
+    await full.evaluate(() => { const { rows } = window.say; window.say.sessions({ rows: rows.map((r) => r.name === "footbridge" ? { ...r, status: "working", activity: "Thinking…", doing: "" } : r) }); });
+    const word = full.locator(".talk [role=status] .verb");
+    await word.waitFor();
+    const says = await word.textContent();
+    assert.match(says, /^[A-Z][a-z]+ing…$/);
+    assert.equal(await full.locator(".talk [role=status] .sr-only").textContent(), "Thinking…");
+    await full.waitForFunction((w) => document.querySelector('nav button[aria-label^="footbridge"]').textContent.includes(w), says);
+    await full.screenshot({ path: `shots/thinking-${colorScheme}.png` });
     await full.close();
     }
     }],
@@ -1273,9 +1282,10 @@ try {
     await sb.goto(`${at}?arranged&queue`);
     await rowOf("footbridge").click();
     assert.deepEqual(await namesNow(), ["shopfront", "notes", "footbridge", "research", "old-run"], "waiting, pinned, project, the rest");
-    // Animations off in Windows: the dots fade instead of jumping, they don't stand still.
+    // Animations off in Windows: the bodies fade instead of moving, they don't stand still.
     assert.equal(await sb.locator(".talk .dots i").first().evaluate((e) => getComputedStyle(e).animationName), "dot-fade");
     const queue = sb.getByRole("region", { name: "Claude reads these next" });
+    await queue.getByRole("listitem").nth(1).waitFor(); // it comes after the list of sessions
     assert.equal(await queue.getByRole("listitem").count(), 2);
     await sb.screenshot({ path: `shots/arranged-${colorScheme}.png` });
     const say = sb.getByRole("textbox", { name: "Message footbridge" });

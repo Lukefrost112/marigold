@@ -1,3 +1,4 @@
+import { lively } from "./verbs";
 import { ArrowRight01Icon, ArrowUp01Icon, BotIcon, FileEditIcon, TerminalIcon, Tick02Icon, WorkflowCircle03Icon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
@@ -64,7 +65,7 @@ export function Line({ icon, title, under, x, now, code, bad, onOpen, children }
 }
 
 export const HelperLine = ({ h, now, onOpen }: { h: Helper; now: number; onOpen: Open }) => (
-  <Line icon={ICON.helper} title={h.desc} under={on(h) ? h.activity || t.working : t.took(since(h.started, h.ended!))} x={h} now={now} onOpen={h.id ? () => onOpen({ what: "helper", id: h.id! }) : undefined} />
+  <Line icon={ICON.helper} title={h.desc} under={on(h) ? lively(h.activity, h.id ?? h.desc, h.started, now ?? Date.now()) : t.took(since(h.started, h.ended!))} x={h} now={now} onOpen={h.id ? () => onOpen({ what: "helper", id: h.id! }) : undefined} />
 );
 const FlowLine = ({ f, now, onOpen }: { f: Flow; now: number; onOpen: Open }) => {
   const s = size(f), at = f.phases[s.phase - 1];

@@ -10,6 +10,7 @@ const out = process.argv[2];
 if (!out) throw new Error("usage: node site-build.mjs <out>");
 rmSync(out, { recursive: true, force: true });
 cpSync(new URL("site/", import.meta.url), out, { recursive: true, filter: (f) => !/\.mjs$|card\.html$/.test(f) });
+cpSync(new URL("app/src/orbit.svg", import.meta.url), `${out}/orbit.svg`);
 for (const name of ["index", "guide", "design"]) {
   let page = readFileSync(`${out}/${name}.html`, "utf8");
   const swap = (from, to) => {

@@ -8,6 +8,7 @@ import { ICONS } from "./icons";
 import { asCommand, began, came, ended, leave, goingIn as goingOf, menuKeys, suggest, went } from "./commands";
 import { stillOnWay, withPaths, type OnWay } from "./drafts";
 import type { Item, Row, ToolItem } from "./types";
+import { lively, VERBS, verb } from "./verbs";
 
 const tool = (name: string, summary = ""): ToolItem => ({ kind: "tool", id: name + summary, name, summary, detail: { text: "", cut: false }, files: [], made: null, result: null });
 const reply = (text: string): Item => ({ kind: "reply", text, cut: false });
@@ -272,4 +273,14 @@ test("a command is on its way until the chat has one more, and one that failed i
   went("s", "/clear", false, false);
   came("s", [cmd("/clear")]);
   look(); expect(now).toEqual([]); // a new, shorter chat
+});
+
+test("a word while it thinks, what it does otherwise", () => {
+  expect(lively("Editing app.rs", "a", 0, 0)).toBe("Editing app.rs");
+  for (const only of ["", "Thinking…", "Thinking", "Thinking… (3s)"]) expect(lively(only, "a", 0, 0)).toMatch(/^[A-Z][a-z]+ing…$/);
+  expect(new Set(VERBS).size).toBe(VERBS.length);
+  // The same for 20 seconds, then another; none comes back before all of them were there.
+  expect(verb("a", 1000, 20_999)).toBe(verb("a", 1000, 1000));
+  expect(new Set(VERBS.map((_, i) => verb("a", 1000, 1000 + i * 20_000))).size).toBe(VERBS.length);
+  expect(new Set(["a", "b", "c", "d"].map((n) => verb(n, 1000, 1000))).size).toBeGreaterThan(1);
 });

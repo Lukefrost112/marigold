@@ -38,11 +38,11 @@ export function Tip({ text, side = "bottom", children }: { text: ReactNode; side
   );
 }
 
-/** All dots run after the page's own clock, so ones that are drawn anew go on where the others were. */
+/** They all run after the page's own clock, so ones that are drawn anew go on where the others were. */
 const inStep = (e: HTMLElement | null) => e?.getAnimations?.({ subtree: true }).forEach((a) => (a.startTime = 0));
-/** Something is going on. */
+/** Something is going on: three bodies that circle each other (orbit.svg). */
 export function Dots({ label }: { label?: string }) {
-  return <span ref={inStep} className="dots" role={label ? "img" : undefined} aria-label={label} aria-hidden={!label}><i /><i /><i /></span>;
+  return <span ref={inStep} className="dots" role={label ? "img" : undefined} aria-label={label} aria-hidden={!label}><i /></span>;
 }
 
 /** A session's state as a shape, not only a colour. One that has ended has none. `finished`: a moment ago, so the tick draws itself. */
