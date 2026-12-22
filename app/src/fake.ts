@@ -116,7 +116,7 @@ export const calls: string[] = ((window as unknown as { calls: string[] }).calls
 /** For the stress run: say anything, at any time, in any order. */
 (window as unknown as { say: unknown }).say = {
   chat: (e: Partial<ChatEvent>) => onChat?.({ session: "", generation, missing: false, update: null, ...e }),
-  sessions: (e: Partial<Sessions>) => onSessions?.({ rows, error: null, can_type: true, ...e }),
+  sessions: (e: Partial<Sessions>) => onSessions?.({ rows, projects, error: null, can_type: true, ...e }),
   question: (e: QuestionEvent) => onQuestion?.(e),
   menu: (e: MenuEvent) => onMenu?.(e),
   mode: (session: string, mode: Mode | null) => onMode?.({ session, mode }),

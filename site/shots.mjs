@@ -10,8 +10,12 @@ const at = "http://127.0.0.1:4199/";
 mkdirSync(`${root}site/shots`, { recursive: true });
 const go = (p, name) => p.locator(`nav button[aria-label^="${name}"]`).first().click();
 const bridge = async (p) => { await go(p, "footbridge"); await p.getByText("Found it.").waitFor(); };
+const quiet = (p) => p.evaluate(() => window.say.sessions({ rows: window.say.rows.map((r) => (r.name === "shopfront" ? { ...r, status: "working", activity: "Running npm test", doing: "Fixing the checkout page" } : r)) }));
 const shots = {
   window: { q: "?arranged", width: 1360, height: 850, do: bridge },
+  // The same window when nobody waits: the front page goes from this one to the one with a yellow row.
+  calm: { q: "?arranged", width: 1360, height: 850, do: async (p) => { await quiet(p); await bridge(p); } },
+  smallcalm: { q: "?arranged", width: 560, height: 800, do: async (p) => { await quiet(p); await go(p, "footbridge"); await p.getByText("Found it.").waitFor(); } },
   small: { q: "?arranged", width: 560, height: 800, do: async (p) => { await go(p, "shopfront"); await p.getByRole("button", { name: /Yes$/ }).waitFor(); } },
   question: { width: 1180, height: 760, do: async (p) => { await go(p, "shopfront"); await p.getByRole("button", { name: /Yes$/ }).waitFor(); }, only: (p) => p.locator(".dock") },
   running: { q: "?busy", width: 1600, height: 900, do: async (p) => { await bridge(p); }, only: (p) => p.getByRole("complementary", { name: "Overview" }) },

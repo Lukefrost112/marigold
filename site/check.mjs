@@ -46,6 +46,13 @@ try {
         if (!html || (id && !html.includes(`id="${id}"`))) wrong.push(`${where}: goes nowhere: ${l}`);
       }
       if (page === "index" && (width === 1440 || width === 390)) {
+        // With motion the question lies on the petal at the end of the first stage; go there as somebody who scrolls.
+        await p.evaluate(() => { const s = document.querySelector(".pin"); document.documentElement.style.scrollBehavior = "auto"; scrollTo(0, s.offsetTop + (s.offsetHeight - innerHeight) * 0.9); });
+        await p.waitForFunction(() => document.querySelector(".ask").hasAttribute("data-here"));
+        await p.waitForTimeout(400);
+        // One block: the headline and the answers begin and end together, and the block is in the middle of the screen.
+        const q = await p.evaluate(() => { const b = (s) => document.querySelector(s).getBoundingClientRect(), h = b(".q .open h2"), o = b(".q ol"), all = b(".q .open"); return { left: Math.abs(h.left - o.left), right: innerWidth > 860 ? Math.abs(h.right - o.right) : 0, off: Math.abs((all.top + all.bottom) / 2 - innerHeight / 2), inside: all.top >= 0 && all.bottom <= innerHeight }; });
+        if (q.left > 2 || q.right > 2 || q.off > 30 || !q.inside) wrong.push(`${where}: the question isn't one block in the middle: ${JSON.stringify(q)}`);
         // The question on the page answers like the window does: by its button and by its number, and it can be asked again.
         await p.getByRole("button", { name: /^1\s*Yes$/ }).click();
         await p.getByRole("button", { name: "Ask me again" }).waitFor();
@@ -54,8 +61,20 @@ try {
         await p.keyboard.press("3");
         await p.getByRole("button", { name: "Ask me again" }).waitFor();
       }
+      if (page === "index") {
+        // Every picture is there, also those that load only when you come to them.
+        for (const i of await p.locator("img:visible").all()) { await i.scrollIntoViewIfNeeded(); }
+        const gone = await p.evaluate(async () => { const all = [...document.images].filter((i) => i.checkVisibility()); await Promise.all(all.map((i) => i.decode().catch(() => {}))); return all.filter((i) => !i.naturalWidth).map((i) => i.currentSrc); });
+        if (gone.length) wrong.push(`${where}: missing pictures: ${gone}`);
+      }
       await p.close();
     }
+    // Animations off: nothing moves by itself, both screens are there, and nothing waits for a scroll to be seen.
+    const calm = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme, reducedMotion: "reduce" });
+    await calm.goto(`${at}index.html`);
+    const found = await calm.evaluate(() => ({ running: document.getAnimations().length, stage: document.documentElement.classList.contains("stage"), wind: document.querySelector(".wind").checkVisibility(), roots: getComputedStyle(document.querySelector(".roots path")).strokeDasharray }));
+    if (found.running || found.stage || found.wind || found.roots !== "none") wrong.push(`animations off: ${JSON.stringify(found)}`);
+    await calm.close();
   }));
   // The guide's lines can be copied, and are what the installer says of itself.
   const guide = readFileSync(`${out}/guide.html`, "utf8"), install = readFileSync(`${out}/install.sh`, "utf8");
