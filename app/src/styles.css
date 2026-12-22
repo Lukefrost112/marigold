@@ -6,7 +6,7 @@
 :root {
   color-scheme: light;
   --ground: #d9ddcb; --panel: #fdfdfa; --lift: #eceee2; --outline: #dcdfce; --outline-strong: #b9beaa;
-  --text: #23271a; --dim: #5a614a; --accent: #f2b51d; --on-accent: #2b2105; --focus: #66732f;
+  --text: #23271a; --dim: #5a614a; --accent: #f2b51d; --caret: #b87400; --on-accent: #2b2105; --focus: #66732f;
   --tint: #fbe6ac; --row: #f2b51d; --row-text: #2b2105; --row-icon: #2b2105;
   --add: #e0f0d3; --del: #fadfd3; --danger: #a1401f; --lifted: 0 12px 32px #2f361c38;
   --code-word: #42691c; --code-text: #a1401f; --code-name: #1f6358;
@@ -23,7 +23,7 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --ground: #070806; --panel: #252722; --lift: #3a3d35; --outline: #454840; --outline-strong: #656a5c;
-    --text: #ecece5; --dim: #b8bcae; --accent: #f0bf45; --on-accent: #2b2105; --focus: #d2dc9a;
+    --text: #ecece5; --dim: #b8bcae; --accent: #f0bf45; --caret: #f0bf45; --on-accent: #2b2105; --focus: #d2dc9a;
     --tint: #4d3f17; --row: #4d3f17; --row-text: #fbe9bb; --row-icon: #f0bf45;
     --add: #2c4323; --del: #4f3026; --danger: #f6b29a; --lifted: 0 16px 40px #000a;
     --code-word: #b5d98a; --code-text: #f2ad92; --code-name: #9fd3c7;
@@ -35,7 +35,7 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --ground: #070806; --panel: #252722; --lift: #3a3d35; --outline: #454840; --outline-strong: #656a5c;
-  --text: #ecece5; --dim: #b8bcae; --accent: #f0bf45; --on-accent: #2b2105; --focus: #d2dc9a;
+  --text: #ecece5; --dim: #b8bcae; --accent: #f0bf45; --caret: #f0bf45; --on-accent: #2b2105; --focus: #d2dc9a;
   --tint: #4d3f17; --row: #4d3f17; --row-text: #fbe9bb; --row-icon: #f0bf45;
   --add: #2c4323; --del: #4f3026; --danger: #f6b29a; --lifted: 0 16px 40px #000a;
   --code-word: #b5d98a; --code-text: #f2ad92; --code-name: #9fd3c7;
@@ -67,7 +67,12 @@
   pre, code, .lines, .printed { font-family: var(--font-mono); font-variant-ligatures: none !important; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   ::selection { background: color-mix(in srgb, var(--focus) 45%, transparent); }
-  textarea, input { caret-color: var(--text); user-select: text; }
+  textarea, input { caret-color: var(--caret); user-select: text; }
+  /* caret.ts draws it instead, so that it can glide. */
+  [data-caret] { caret-color: transparent; }
+  .caret { position: absolute; top: 0; left: 0; z-index: 1; width: 2px; border-radius: 1px; background: var(--caret); pointer-events: none; animation: breathe 1.1s steps(16) infinite alternate; }
+  .caret[data-glides] { transition: transform calc(90ms * var(--k)) ease-out; }
+  .caret[data-rests] { animation: none; }
   textarea::placeholder, input::placeholder { color: var(--dim); opacity: 1; }
   /* A hint longer than the box is one line that fades out, never half of a second one. */
   textarea::placeholder { white-space: nowrap; overflow: hidden; mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent); }
@@ -353,6 +358,7 @@
   .dots i { animation: dot-fade 1.5s step-end infinite; }
 }
 @media (prefers-reduced-motion: no-preference) { .verb { animation: show var(--l) var(--spring) backwards; } }
+@keyframes breathe { 0%, 45% { opacity: 1; } 85%, 100% { opacity: 0.1; } }
 @keyframes step-in { from { opacity: 0; translate: 0 6px; } }
 @keyframes shimmer { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
 @keyframes orbit { to { transform: translateX(-100%); } }

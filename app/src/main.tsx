@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App, TitleBar } from "./app";
 import { Bar } from "./bar";
+import { drawCaret } from "./caret";
 import "@fontsource-variable/figtree/wght.css";
 import "@fontsource-variable/jetbrains-mono/wght.css";
 import "./arabic.css";
@@ -26,6 +27,7 @@ const Broken = () => (
   </div>
 );
 
+drawCaret();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Tooltip.Provider delayDuration={400}><Boundary of={0} fallback={<Broken />}>{bar ? <Bar /> : <App />}</Boundary></Tooltip.Provider>

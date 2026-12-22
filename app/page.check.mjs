@@ -18,6 +18,93 @@ try {
   const only = process.env.PART?.split(",");
   const problems = [];
   const parts = (process.env.THEME ?? "dark,light").split(",").flatMap((colorScheme) => [
+    ["caret", async () => {
+      // The drawn caret (caret.ts) stands where the box's own would, in the colour of the flower.
+      const c = await browser.newPage({ colorScheme, deviceScaleFactor: 1.5, viewport: { width: 1180, height: 780 } });
+      c.on("pageerror", (e) => problems.push(String(e)));
+      await c.goto(at);
+      await c.locator('nav button.row[aria-label^="footbridge ("]').click();
+      await c.getByText("Found it.").waitFor();
+      const box = c.locator(".composer textarea");
+      // By then the box has its new height, and the caret has arrived.
+      const look = () => c.waitForTimeout(400).then(() => c.evaluate(() => {
+        const l = document.querySelector(".caret"), b = document.activeElement;
+        const r = l?.getBoundingClientRect(), f = b.getBoundingClientRect();
+        return { there: !!l, x: r && r.x - f.x, y: r && r.y - f.y, h: r?.height, wide: f.width, tall: f.height, own: getComputedStyle(b).caretColor };
+      }));
+      const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a}, not ${b}`);
+      await box.fill("");
+      const first = await look();
+      near(first.x, 14, "an empty box: at its start");
+      assert.equal(first.own, "rgba(0, 0, 0, 0)", "one caret, not two");
+      await c.keyboard.type("one");
+      assert.ok(await c.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(document.querySelector(".caret").hasAttribute("data-glides")))))), "it glides");
+      const typed = await look();
+      assert.ok(typed.x > first.x + 10, "it goes with what you type");
+      for (const n of [1, 2]) {
+        await c.keyboard.press("Shift+Enter");
+        const l = await look();
+        near(l.x, 14, "a new line starts at the start");
+        near(l.y, typed.y + 24 * n, "a new line is one line down");
+      }
+      await c.keyboard.type("x");
+      await c.keyboard.press("ArrowUp");
+      near((await look()).y, typed.y + 24, "an empty line between two others");
+      // Letters of one width: arithmetic.
+      await box.fill("/mo");
+      const at3 = (await look()).x;
+      await c.keyboard.type("del");
+      near((await look()).x - 14, (at3 - 14) * 2, "six letters are twice three");
+      await box.fill("word ".repeat(60));
+      const wrapped = await look();
+      assert.ok(wrapped.y > typed.y + 24 && wrapped.x < wrapped.wide, "it wraps with the text");
+      await box.fill("line\n".repeat(30) + "end");
+      const low = await look();
+      assert.ok(low.there && low.y > 0 && low.y + low.h <= low.tall, "a long draft: at its end, in the box");
+      await box.evaluate((e) => (e.scrollTop = 0));
+      await c.waitForFunction(() => !document.querySelector(".caret"), null, { timeout: 2000 }); // scrolled away
+      await box.fill("مرحبا");
+      const arabic = await look();
+      assert.ok(arabic.x > arabic.wide / 2 && arabic.x < arabic.wide - 30, "Arabic: left of the word, on the right");
+      // Marked text has no caret; and it is the box's own again without the focus.
+      await c.keyboard.press("Control+a");
+      assert.equal((await look()).there, false);
+      await c.keyboard.press("ArrowLeft");
+      assert.equal((await look()).there, true);
+      await box.evaluate((e) => e.blur());
+      assert.equal(await c.locator(".caret, [data-caret]").count(), 0);
+      // What is sent leaves the box, and the caret goes back with it.
+      await box.fill("send this");
+      await c.keyboard.press("Enter");
+      await c.waitForFunction(() => document.querySelector(".composer textarea").value === "");
+      near((await look()).x, 14, "after sending: at the start");
+      // Any other box: Ctrl+K. To be seen on both grounds.
+      await box.fill("The caret glides");
+      await look();
+      const seen = await c.evaluate(() => {
+        const lum = (v) => { const p = document.createElement("canvas").getContext("2d"); p.fillStyle = v; p.fillRect(0, 0, 1, 1); const [r, g, b] = [...p.getImageData(0, 0, 1, 1).data].map((x) => ((x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const of = (n) => lum(getComputedStyle(document.documentElement).getPropertyValue(n).trim()), on = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        return [on(of("--caret"), of("--lift")), on(of("--caret"), of("--panel"))];
+      });
+      assert.ok(seen.every((r) => r >= 3), `the caret is seen on what it stands on: ${seen}`);
+      await c.evaluate(() => document.querySelector(".caret").getAnimations().forEach((a) => (a.pause(), (a.currentTime = 0))));
+      await c.locator(".dock").first().screenshot({ path: `shots/caret-${colorScheme}.png` });
+      await c.keyboard.press("Control+k");
+      await c.getByPlaceholder("Search sessions, files and actions").waitFor();
+      await c.waitForTimeout(400);
+      const k0 = await look();
+      await c.keyboard.type("foot");
+      const k = await look();
+      assert.ok(k.there && k.x > k0.x + 10 && k.y >= 0 && k.y + k.h <= k.tall, "the caret in Ctrl+K");
+      await c.keyboard.press("Escape");
+      // Windows' animations are off: the box's own, in the same colour.
+      await c.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await box.fill("still");
+      const calm = await look();
+      assert.equal(calm.there, false);
+      assert.notEqual(calm.own, "rgba(0, 0, 0, 0)", "never without a caret");
+      await c.close();
+    }],
     ["ux", async () => {
       // What people looked for and didn't find (walk.plan.mjs has the ways themselves).
       const u = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
