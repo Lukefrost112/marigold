@@ -14,6 +14,7 @@ import { Face } from "./projects";
 import { extra, goGuest, invite, lineNow, onLine, onLost, type Can, type GuestRow, type Page } from "./remote";
 import { ModePick } from "./mode";
 import { LimitsLines } from "./foot";
+import { askThere } from "./share";
 import { Side, type View } from "./side";
 import { TitleBar, useSessions } from "./app";
 import { Strip } from "./work";
@@ -129,6 +130,7 @@ export function GuestApp() {
                     <Face row={row} />
                     <div><h1 className="cut" dir="auto">{row.name}</h1><small className="cut">{t.agentIn(t.agents[row.agent], baseName(row.cwd))}</small></div>
                     {row.agent === "claude" && may("write") && may("run") && mode?.session === row.name && mode.mode && <ModePick row={row} mode={mode.mode} only={["plan", "manual", "edits"]} busy={turning} disabled={!connected || turning || row.status !== "idle"} onPick={(to) => (setTurning(true), setError(null), void bridge.setMode(row.name, to).catch((e) => setError(String(e))).finally(() => setTurning(false)))} onClosed={() => {}} />}
+                    {lent?.on && row.agent !== "other" && may("write") && <IconButton label={t.runMine} i={ComputerArrowUpIcon} disabled={!connected} onClick={() => askThere(row.name, t.theGuest)} />}
                     {row.pages && may("write") && may("run") && <IconButton label={t.again} i={RefreshIcon} disabled={!connected} onClick={() => setAgain(row.name)} />}
                     {row.agent === "claude" && may("write") && !may("run") && <IconButton label={t.notAllowed(t.again)} className="opacity-45" i={RefreshIcon} disabled={!connected} onClick={() => setWish({ what: "run", asked: false })} />}
                     {!canFiles && <IconButton label={t.notAllowed(t.files)} className="opacity-45" i={Files01Icon} disabled={!connected} onClick={() => setWish({ what: "files", asked: false })} />}

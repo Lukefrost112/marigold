@@ -530,6 +530,7 @@
   .past:disabled { opacity: 0.6; }
 
   /* The sidebar's foot (foot.tsx): the limits. */
+  .foot .btn[data-wants] { background: var(--tint); }
   .foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 14px; border-top: 1px solid var(--outline); }
   .small-text { align-self: flex-start; min-height: 32px; padding: 2px 12px; font-size: 13px; color: var(--dim); }
   .limits { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px 0; }

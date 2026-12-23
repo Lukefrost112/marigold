@@ -599,6 +599,8 @@ export const t = {
   none: "Nothing",
   runOn: (who: string) => `Run on ${who}'s computer`,
   runThere: (who: string) => `Run this on ${who}'s computer with \`marigold-remote run -- COMMAND\` and tell me how it went: `,
+  runMine: "Run on this computer",
+  theGuest: "the guest",
   lendTitle: "Help with heavy work",
   lendAbout: "The owner's sessions can run builds and tests on this computer, one at a time. Off until you switch it on, and only while this window is open and connected. It needs Linux (WSL) with Marigold in it here.",
   lendOff: "This computer doesn't help",
