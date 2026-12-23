@@ -1,4 +1,5 @@
 //! The guest's side: a connection that keeps itself, and hands on what comes. Marigold's window draws it.
+use crate::door::Doors;
 use crate::wire::{self, Ask, Lines, Tell};
 use anyhow::{Context, Result};
 use iroh::endpoint::presets;
@@ -24,7 +25,7 @@ pub enum News { Line(Line), Tell(Tell) }
 
 /// Put a question to the owner. While there is no line it is lost, and says so: nothing is sent later behind anybody's back.
 #[derive(Clone)]
-pub struct Guest { ask: mpsc::Sender<Ask>, on: std::sync::Arc<std::sync::atomic::AtomicBool> }
+pub struct Guest { ask: mpsc::Sender<Ask>, doors: std::sync::Arc<Doors>, page: mpsc::Sender<(String, u16, std::sync::mpsc::Sender<Result<String, String>>)>, on: std::sync::Arc<std::sync::atomic::AtomicBool> }
 
 impl Guest {
     pub fn ask(&self, a: Ask) -> Result<(), String> {
@@ -33,23 +34,39 @@ impl Guest {
     }
 }
 
+impl Guest {
+    /// A page of a session, as an address for this computer's browser.
+    pub fn page(&self, name: &str, port: u16) -> Result<String, String> {
+        const NO: &str = "There is no connection right now.";
+        if self.doors.line.lock().unwrap().is_none() { return Err(NO.into()); }
+        let (tell, told) = std::sync::mpsc::channel();
+        self.page.try_send((name.into(), port, tell)).map_err(|_| NO)?;
+        told.recv_timeout(Duration::from_secs(5)).map_err(|_| NO)?
+    }
+}
+
 /// Starts a thread that lives as long as the returned handle.
 pub fn start(owner: EndpointId, key: PathBuf, news: impl Fn(News) + Send + 'static) -> Result<Guest> {
     let secret = wire::key(&key)?;
     let (ask, mut asks) = mpsc::channel(32);
     let on = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let g = Guest { ask, on: on.clone() };
+    let doors = std::sync::Arc::new(Doors::new(key.with_file_name("pages")));
+    let (page, mut wanted) = mpsc::channel::<(String, u16, std::sync::mpsc::Sender<Result<String, String>>)>(8);
+    let g = Guest { ask, page, doors: doors.clone(), on: on.clone() };
     std::thread::Builder::new().name("remote".into()).spawn(move || {
         let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() else { return };
         rt.block_on(async {
+            let d = doors.clone();
+            tokio::spawn(async move { while let Some((name, port, tell)) = wanted.recv().await { let _ = tell.send(d.open(name, port).await.map_err(|e| format!("{e:#}"))); } });
             let mut pause = 1;
             loop {
                 news(News::Line(Line::Calling));
-                let r = line(owner, &secret, &mut asks, &news, &on).await;
+                let r = line(owner, &secret, &mut asks, &news, &on, &doors).await;
+                *doors.line.lock().unwrap() = None;
                 let was_on = on.swap(false, std::sync::atomic::Ordering::SeqCst);
                 let refused = match r { Ok(End::Dropped) => return, Ok(End::Refused) => true, Ok(End::Over) | Err(_) => false };
                 while let Ok(a) = asks.try_recv() {
-                    if let Ask::Do { id, .. } = a { news(News::Tell(Tell::Done { id, ok: None, error: Some("The connection broke. It may not have arrived.".into()) })); }
+                    if let Ask::Do { id, .. } | Ask::New { id, .. } = a { news(News::Tell(Tell::Done { id, ok: None, error: Some("The connection broke. It may not have arrived.".into()) })); }
                 }
                 news(News::Line(Line::Off { refused }));
                 pause = if was_on { 1 } else { (pause * 2).min(8) };
@@ -62,7 +79,7 @@ pub fn start(owner: EndpointId, key: PathBuf, news: impl Fn(News) + Send + 'stat
 
 enum End { Dropped, Refused, Over }
 
-async fn line(owner: EndpointId, secret: &iroh::SecretKey, asks: &mut mpsc::Receiver<Ask>, news: &impl Fn(News), on: &std::sync::atomic::AtomicBool) -> Result<End> {
+async fn line(owner: EndpointId, secret: &iroh::SecretKey, asks: &mut mpsc::Receiver<Ask>, news: &impl Fn(News), on: &std::sync::atomic::AtomicBool, doors: &Doors) -> Result<End> {
     let ep = Endpoint::builder(presets::N0).secret_key(secret.clone()).bind().await?;
     let r = async {
         let c = tokio::time::timeout(Duration::from_secs(12), ep.connect(owner, wire::ALPN)).await??;
@@ -81,7 +98,7 @@ async fn line(owner: EndpointId, secret: &iroh::SecretKey, asks: &mut mpsc::Rece
                             Tell::Wait {} => news(News::Line(Line::Wait { words: wire::words(&owner, &ep.id()) })),
                             Tell::Over {} => return Ok(End::Over),
                             t => {
-                                if !on.swap(true, std::sync::atomic::Ordering::SeqCst) { news(News::Line(Line::On)); }
+                                if !on.swap(true, std::sync::atomic::Ordering::SeqCst) { *doors.line.lock().unwrap() = Some(c.clone()); news(News::Line(Line::On)); }
                                 news(News::Tell(t));
                             }
                         }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Two real windows, the owner's and the guest's, over the internet: window.py <marigold-remote> <marigold.exe> <folder for pictures>
-The owner's has a made-up home in WSL with a keeper of its own, the guest's a Linux that isn't there. Both run off the screen. Needs Node for Windows."""
+The owner's has a made-up home in WSL with a keeper of its own, the guest's a Linux that isn't there. Both run off the screen. Needs Node for Windows, and Plannotator here."""
 import json, os, shutil, subprocess, sys, tempfile, time
 ME = os.path.dirname(os.path.abspath(__file__)); R, EXE, SHOTS = map(os.path.abspath, sys.argv[1:4]); BIN = os.environ["HOME"] + "/.local/bin"
 T = tempfile.mkdtemp(prefix="mr-"); H = T + "/home"; os.makedirs(SHOTS, exist_ok=True); NAMES = ["proj", "readonly", "hidden", "free"]

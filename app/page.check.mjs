@@ -95,7 +95,25 @@ try {
       await g.getByText("From the owner").waitFor();
       await shot("work");
       // Only what a guest may do is there.
-      for (const name of ["Terminal", "New session", "Settings", "Overview"]) assert.equal(await g.getByRole("button", { name: new RegExp(`^${name}`) }).count(), 0, `no ${name} for a guest`);
+      for (const name of ["Terminal", "Settings", "Overview"]) assert.equal(await g.getByRole("button", { name: new RegExp(`^${name}`) }).count(), 0, `no ${name} for a guest`);
+      // A plan in the browser, a new session of their own, and the same one again after a yes.
+      await g.getByText("A plan waits for an answer").waitFor();
+      await g.getByRole("button", { name: "Open", exact: true }).first().click();
+      await g.getByText("Opened in your browser.").waitFor();
+      assert((await calls(g)).includes("page footbridge 38091"));
+      await g.getByRole("button", { name: "Start again" }).click();
+      await g.getByText("What runs in it stops.").waitFor();
+      await shot("pages");
+      assert(!(await calls(g)).some((c) => c.includes('"restart"')), "not before a yes");
+      await g.getByRole("alertdialog").getByRole("button", { name: "Start again" }).click();
+      await g.waitForFunction(() => window.calls.some((c) => c.includes('"restart":{}')));
+      await g.getByRole("button", { name: "New session" }).click();
+      await g.getByLabel("What is it for?").fill("arch");
+      await shot("start");
+      assert.equal(await g.getByText("2 subagents").count(), 1, "what runs is said once");
+      await g.getByRole("button", { name: "Start", exact: true }).click();
+      await g.waitForFunction(() => window.calls.some((c) => c.includes('"project":"Bridges","name":"arch"')));
+      await g.getByLabel("What is it for?").waitFor({ state: "detached" });
       const box = g.locator(".composer textarea");
       await box.fill("Try the longer span");
       await box.press("Enter");

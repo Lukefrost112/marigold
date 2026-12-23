@@ -129,7 +129,18 @@ function Mine() {
           )}
           {r.projects.filter((p) => r.sessions.some((s) => s.project === p)).map((p) => {
             const its = r.sessions.filter((s) => s.project === p), own = r.shares.find((s) => "project" in s.of && s.of.project.name === p);
-            return <Row key={`p ${p}`} name={p} under={t.inProject(its.length)} level={levelOf(own?.can ?? [])} onPick={(l) => give({ project: { name: p } }, p, its.some((s) => s.free), l)} />;
+            const starts = !!r.new_in?.includes(p);
+            return (
+              <div key={`p ${p}`}>
+                <Row name={p} under={t.inProject(its.length)} level={levelOf(own?.can ?? [])} onPick={(l) => give({ project: { name: p } }, p, its.some((s) => s.free), l)} />
+                {own?.can.includes("write") && r.folders?.includes(p) && (
+                  <label className="setting ms-4">
+                    <span className="flex flex-col"><span>{t.mayStart}</span><small>{t.mayStartText}</small></span>
+                    <Switch.Root className="switch" aria-label={`${p}: ${t.mayStart}`} checked={starts} disabled={busy} onCheckedChange={(on) => void run({ do: "new", project: p, on })}><Switch.Thumb className="switch-thumb" /></Switch.Root>
+                  </label>
+                )}
+              </div>
+            );
           })}
           {r.sessions.map((s) => {
             const own = r.shares.some((x) => "session" in x.of && x.of.session.name === s.name && x.of.session.cwd === s.cwd);

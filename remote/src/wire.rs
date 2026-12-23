@@ -17,6 +17,8 @@ pub enum Ask {
     /// This chat from now on. `n`: which time, so an answer to an older one is known.
     Open { name: String, n: u64 },
     Do { id: u64, name: String, what: Act },
+    /// A session of their own in one of the projects; gives back its name.
+    New { id: u64, project: String, name: String },
     Here {},
 }
 
@@ -37,6 +39,16 @@ pub enum Act {
     HelperChat { of: String, fresh: bool },
     Output { of: String },
     File { path: String },
+    /// Again from its own conversation, in Manual.
+    Restart {},
+}
+
+/// The first line of a stream of its own: which page. After it comes what the browser asked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageAsk {
+    pub name: String,
+    pub port: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -161,6 +173,8 @@ mod tests {
             r#"{"do":{"id":1,"name":"a","what":{"input":{"text":"x","enter":false}}}}"#,
             r#"{"do":{"id":1,"name":"a","what":{"say":{"text":"x","raw":true}}}}"#,
             r#"{"do":{"id":1,"name":"a","what":{"mode":{"to":"bypass"}}}}"#,
+            r#"{"new":{"id":1,"project":"P","name":"a","folder":"/etc"}}"#,
+            r#"{"do":{"id":1,"name":"a","what":{"restart":{"mode":"auto"}}}}"#,
             r#""list""#,
         ] {
             assert!(serde_json::from_str::<Ask>(l).is_err(), "{l}");

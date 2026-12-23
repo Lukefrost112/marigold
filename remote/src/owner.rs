@@ -3,7 +3,7 @@
 //! `serve` runs by itself, beside the keeper, while sharing is on. The owner's window changes files ([`crate::ctl`]) and this
 //! reads them again before every answer; a crash here takes no session with it.
 use crate::rights::{Away, Can, Rights};
-use crate::show;
+use crate::{pages, show};
 use crate::wire::{self, Act, Ask, Lines, Tell};
 use anyhow::{Context, Result, bail};
 use base64::Engine;
@@ -134,10 +134,11 @@ impl Now {
                 // The command it asks about is for those who may say yes to it.
                 "activity": if files || can.contains(&Can::Approve) { s.activity.clone() } else { String::new() },
                 "note": s.note, "doing": s.doing, "tool": null, "since_ms": s.since_ms, "agents": w.helpers.iter().filter(|h| h.ended.is_none()).count(), "work": w,
-                "color": self.prefs.color(&s.name), "icon": self.prefs.icons.get(&s.name), "pinned": self.prefs.pinned.contains(&s.name), "project": project, "can": can,
+                "color": self.prefs.color(&s.name), "icon": self.prefs.icons.get(&s.name), "pinned": self.prefs.pinned.contains(&s.name), "project": project, "pages": pages::of(s, &can), "can": can,
             }))
         }).collect();
-        json!({ "rows": rows, "projects": projects.iter().map(|p| json!({ "name": p, "folder": null })).collect::<Vec<_>>(), "left": [], "error": null, "can_type": true })
+        for p in &self.rights.new_in { if !projects.contains(&p.as_str()) && self.rights.new_folder(&self.prefs, p, now()).is_some() { projects.push(p) } }
+        json!({ "rows": rows, "projects": projects.iter().map(|p| json!({ "name": p, "folder": null, "new": self.rights.new_folder(&self.prefs, p, now()).is_some() })).collect::<Vec<_>>(), "left": [], "error": null, "can_type": true })
     }
 }
 
@@ -250,8 +251,31 @@ fn act(guest: &str, name: &str, what: Act) -> Result<Value> {
             n.may(name, Can::Files)?;
             Ok(serde_json::to_value(work::printed(n.may(name, Can::Run)?, &of))?)
         }
+        Act::Restart {} => {
+            n.may(name, Can::Write)?;
+            n.may(name, Can::Run)?;
+            let _one = keyboard(name);
+            done(desk::restart_in(name, Some("default")))
+        }
         Act::File { path } => file(&n.may(name, Can::Files)?.cwd, &path),
     }
+}
+
+/// A new session for the guest. Its name begins with theirs: so nothing is said about names that are taken by others.
+fn begin(guest: &str, project: &str, name: &str) -> Result<Value> {
+    static LATELY: Mutex<VecDeque<Instant>> = Mutex::new(VecDeque::new());
+    let n = Now::read()?;
+    let folder = n.rights.new_folder(&n.prefs, project, now()).context("you can't start sessions there")?.to_string();
+    let slug = |s: &str| s.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join("-");
+    let (who, what) = (slug(guest), slug(name));
+    let base: String = format!("{}-{}", if who.is_empty() { "guest" } else { &who }, if what.is_empty() { "session" } else { &what }).chars().take(36).collect();
+    let name = (1..99).map(|i| if i == 1 { base.clone() } else { format!("{base}-{i}") }).find(|n_| n.all.iter().all(|s| s.name != *n_)).context("choose another name")?;
+    // Each one costs the owner's limits.
+    let mut lately = LATELY.lock().unwrap_or_else(|e| e.into_inner());
+    while lately.front().is_some_and(|t| t.elapsed() > Duration::from_secs(3600)) { lately.pop_front(); }
+    if lately.len() >= 6 { bail!("that is enough new sessions for this hour") }
+    lately.push_back(Instant::now());
+    Ok(desk::start_asking(&name, &folder)?.into())
 }
 
 fn pictures() -> PathBuf {
@@ -363,7 +387,7 @@ async fn hello(ep: &Endpoint, c: &iroh::endpoint::Connection) -> Result<()> {
     }
     let guest = guest.context("nobody")?;
     log("guest here");
-    talk(&guest, who, tx, rx).await
+    talk(&guest, who, c, tx, rx).await
 }
 
 struct Open {
@@ -382,7 +406,7 @@ struct Open {
 const ITEMS: usize = 60;
 const BYTES: usize = 150_000;
 
-async fn talk(guest: &Guest, who: EndpointId, mut tx: iroh::endpoint::SendStream, rx: iroh::endpoint::RecvStream) -> Result<()> {
+async fn talk(guest: &Guest, who: EndpointId, c: &iroh::endpoint::Connection, mut tx: iroh::endpoint::SendStream, rx: iroh::endpoint::RecvStream) -> Result<()> {
     let mut lines = Lines::new(rx, wire::GUEST_LINE);
     let mut open: Option<Open> = None;
     let mut list = Value::Null;
@@ -391,6 +415,7 @@ async fn talk(guest: &Guest, who: EndpointId, mut tx: iroh::endpoint::SendStream
     tell_window(&state);
     let (done, mut finished) = tokio::sync::mpsc::channel::<Tell>(16);
     let mut told = Instant::now();
+    let many = std::sync::Arc::new(tokio::sync::Semaphore::new(24));
     let mut tick = tokio::time::interval(Duration::from_millis(600));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -402,6 +427,15 @@ async fn talk(guest: &Guest, who: EndpointId, mut tx: iroh::endpoint::SendStream
                     tell_window(&state);
                     open = Some(Open { name, n, tail: None, items: vec![], start: 0, shown: vec![], queue: vec![], first: true, question: None });
                     tick.reset_immediately();
+                }
+                Ask::New { id, project, name } => {
+                    let (g, done) = (guest.name.clone(), done.clone());
+                    if done.capacity() < 4 { continue }
+                    tokio::task::spawn_blocking(move || {
+                        let r = begin(&g, &project, &name);
+                        log(&format!("{g} starts {name:?} in {project:?}: {}", r.as_ref().map_or_else(|e| format!("{e:#}"), |v| v.to_string())));
+                        let _ = done.blocking_send(match r { Ok(v) => Tell::Done { id, ok: Some(v), error: None }, Err(e) => Tell::Done { id, ok: None, error: Some(format!("{e:#}")) } });
+                    });
                 }
                 Ask::Do { id, name, what } => {
                     while asked.front().is_some_and(|t| t.elapsed() > Duration::from_secs(60)) { asked.pop_front(); }
@@ -419,6 +453,20 @@ async fn talk(guest: &Guest, who: EndpointId, mut tx: iroh::endpoint::SendStream
                     });
                 }
             },
+            s = c.accept_bi() => {
+                let (ptx, prx) = s?;
+                // One too many waits for nothing: it is closed, and the browser asks again.
+                let Ok(one) = many.clone().try_acquire_owned() else { continue };
+                let g = guest.name.clone();
+                tokio::spawn(async move {
+                    let _one = one;
+                    let _ = pages::serve(g, ptx, prx, |a| {
+                        let n = Now::read()?;
+                        let s = n.may(&a.name, Can::See)?;
+                        pages::of(s, &n.can(s)).into_iter().find(|p| p.port == a.port).context("no such page")
+                    }).await;
+                });
+            }
             Some(t) = finished.recv() => wire::write(&mut tx, &t).await?,
             _ = tick.tick() => {
                 if lines.heard.elapsed() > Duration::from_secs(45) { bail!("no sign of them") }

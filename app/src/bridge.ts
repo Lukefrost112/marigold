@@ -217,6 +217,7 @@ const wire: Wire = {
   join: (invite) => invoke("remote_join", { invite }),
   ask: (ask) => invoke("remote_ask", { ask }),
   leave: () => invoke("remote_leave"),
+  page: (name, port) => invoke("remote_page", { name, port }),
   onLine: (f) => on("remote-line", f),
   onTell: (f) => on("remote-tell", f),
 };

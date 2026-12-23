@@ -576,7 +576,7 @@ pub fn restart_plan(s: &proto::SessionInfo) -> (Option<String>, Vec<String>) {
     (id, argv)
 }
 
-fn in_plan_mode(argv: Vec<String>) -> Vec<String> {
+fn in_mode(argv: Vec<String>, mode: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = argv.into_iter();
     while let Some(a) = rest.next() {
@@ -587,7 +587,7 @@ fn in_plan_mode(argv: Vec<String>) -> Vec<String> {
         }
     }
     let at = 1.min(out.len());
-    out.splice(at..at, ["--permission-mode".to_string(), "plan".to_string()]);
+    out.splice(at..at, ["--permission-mode".to_string(), mode.to_string()]);
     out
 }
 
@@ -603,18 +603,39 @@ pub fn restart_plans() -> Result<Vec<String>> {
         .collect())
 }
 
+/// As a guest may start one ([`marigold_core::remote`]): Claude, which asks before it runs things, whatever the owner's settings say.
+pub fn start_asking(name: &str, folder: &str) -> Result<String> {
+    if let Some(why) = check(name, folder, &taken()?, |f| paths::local(f).is_dir()) {
+        bail!(why);
+    }
+    let mut r = request(name, folder, Agent::Claude, None);
+    if let Request::Create { argv, .. } = &mut r {
+        *argv = in_mode(vec!["claude".into()], "default");
+    }
+    client::request(&r)?;
+    Ok(name.to_string())
+}
+
 /// `plan`: Claude in plan mode. A session started like this has that mode, one where /plan opens its sidebar has not.
 pub fn restart(name: &str, plan: bool) -> Result<()> {
+    restart_in(name, plan.then_some("plan"))
+}
+
+/// `mode`: Claude's, instead of the one it was started with.
+pub fn restart_in(name: &str, mode: Option<&str>) -> Result<()> {
     let s = session(name)?;
     let (_, mut argv) = restart_plan(&s);
-    if plan {
+    if let Some(mode) = mode {
         if Agent::of(&s.argv) != Agent::Claude {
-            bail!("only Claude is started again in plan mode");
+            bail!("only Claude is started again in another mode");
         }
         if argv.is_empty() {
             bail!("the background service doesn't say how it was started");
         }
-        argv = in_plan_mode(argv);
+        if mode == "default" && argv.iter().any(|a| a.contains("dangerously")) {
+            bail!("it was started without permission questions");
+        }
+        argv = in_mode(argv, mode);
     }
     if s.status == proto::Status::Exited {
         client::request(&Request::Forget { name: name.into() })?;
@@ -1206,7 +1227,7 @@ mod tests {
 
     #[test]
     fn plan_mode_takes_the_place_of_the_mode_it_was_started_in() {
-        let go = |a: &[&str]| in_plan_mode(a.iter().map(|s| s.to_string()).collect()).join(" ");
+        let go = |a: &[&str]| in_mode(a.iter().map(|s| s.to_string()).collect(), "plan").join(" ");
         assert_eq!(go(&["claude", "--name", "a", "--resume", "x"]), "claude --permission-mode plan --name a --resume x");
         assert_eq!(go(&["claude", "--permission-mode", "auto", "--resume", "x"]), "claude --permission-mode plan --resume x");
         assert_eq!(go(&["claude", "--permission-mode=auto"]), "claude --permission-mode plan");

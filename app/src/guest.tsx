@@ -1,4 +1,4 @@
-import { Files01Icon, UserMultiple02Icon, ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Files01Icon, RefreshIcon, UserMultiple02Icon, ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Details } from "./agent";
 import { ordered } from "./arrange";
@@ -11,7 +11,7 @@ import { applyUpdate, baseName, outputs, since, statusLine } from "./logic";
 import { Open } from "./markdown";
 import { Leaving, Opens, useCalm } from "./motion";
 import { Face } from "./projects";
-import { goGuest, invite, lineNow, onLine, onLost, type Can, type GuestRow } from "./remote";
+import { extra, goGuest, invite, lineNow, onLine, onLost, type Can, type GuestRow, type Page } from "./remote";
 import { Side, type View } from "./side";
 import { TitleBar, useSessions } from "./app";
 import { Strip } from "./work";
@@ -58,6 +58,8 @@ export function GuestApp() {
   const [error, setError] = useState<string | null>(null);
   const [side, setSide] = useState<View | null>(null);
   const [which, setWhich] = useState<Which | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [again, setAgain] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
   const join = useCallback(() => void wire.join(invite() ?? "").catch((e) => setError(String(e))), []);
@@ -66,7 +68,8 @@ export function GuestApp() {
   const rows = useMemo(() => ordered(data?.rows ?? [], data?.projects) as GuestRow[], [data]);
   const row = rows.find((r) => r.name === selected) ?? null;
   useEffect(() => void (selected === null && rows[0] && setSelected(rows[0].name)), [rows, selected]);
-  const pick = (name: string) => (setSelected(name), setSide(null), setWhich(null), setError(null), settle());
+  const pick = (name: string) => (setSelected(name), setStarting(false), setAgain(null), setSide(null), setWhich(null), setError(null), settle());
+  const rooms = (data?.projects ?? []).filter((p) => (p as { new?: boolean }).new).map((p) => p.name);
   const may = (c: Can) => !!row?.can.includes(c);
   const { chat, question } = useChat(row?.name);
   const ways = useOnWay(row?.name ?? "");
@@ -91,7 +94,8 @@ export function GuestApp() {
       <TitleBar />
       <div className="room">
         <nav aria-label={t.shared} className="pane">
-          <header><h2>{t.shared}</h2></header>
+          <header><h2>{t.shared}</h2>{connected && rooms.length > 0 && <IconButton label={t.startIn} i={Add01Icon} aria-pressed={starting} onClick={() => setStarting(!starting)} />}</header>
+          {starting && rooms.length > 0 && <Start rooms={rooms} onStarted={pick} />}
           <div className="rows scroller">
             {connected || had ? rows.map((r) => (
               <button key={r.name} type="button" className="row" data-s={r.status} aria-current={r.name === selected || undefined} onClick={() => pick(r.name)}>
@@ -115,6 +119,7 @@ export function GuestApp() {
                   <header className="head">
                     <Face row={row} />
                     <div><h1 className="cut" dir="auto">{row.name}</h1><small className="cut">{t.agentIn(t.agents[row.agent], baseName(row.cwd))}</small></div>
+                    {row.pages && may("write") && may("run") && <IconButton label={t.again} i={RefreshIcon} disabled={!connected} onClick={() => setAgain(row.name)} />}
                     {canFiles && (files.length > 0 || side) && <IconButton label={t.files} i={Files01Icon} aria-pressed={!!side} onClick={() => setSide(side ? null : (made[0] ?? files[0]!))} />}
                   </header>
                   {items?.length === 0 ? <Middle title={t.nothingSaid} /> : <Boundary of={items} fallback={<Middle title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} sent={onWay.find((w) => !w.queued)?.at} jump={null} running={undefined} /></Boundary>}
@@ -122,10 +127,17 @@ export function GuestApp() {
                     <Opens>{!connected && <p role="status" className="strip"><Dots />{t.brokeOff}</p>}</Opens>
                     <Opens>{error && <Problem onClose={() => setError(null)}>{error}</Problem>}</Opens>
                     <Opens>{waiting && question && <Ask name={row.name} agent={t.agents[row.agent]} question={question} items={items ?? []} locked={!connected} onError={setError} />}</Opens>
-                    <Opens>{waiting && chat && !question && <p className="strip bg-(--tint)">{t.asksOwner(row.name)}</p>}</Opens>
-                    {may("run") && <Strip key={row.name} show row={row} now={now} onOpen={setWhich} />}
+                    {again === row.name && (
+                      <div className="strip justify-between gap-3" role="alertdialog" aria-label={t.againSure(row.name)}>
+                        <span className="min-w-0"><b className="font-medium">{t.againSure(row.name)}</b><small className="block text-dim">{t.againText}</small></span>
+                        <span className="flex flex-none gap-1"><Button autoFocus onClick={() => setAgain(null)}>{t.cancel}</Button><Button className="soft" onClick={() => (setAgain(null), void extra.again(row.name).catch((e) => setError(String(e))))}>{t.again}</Button></span>
+                      </div>
+                    )}
+                    {row.pages?.map((p) => <PageLine key={p.port} name={row.name} page={p} locked={!connected} onError={setError} />)}
+                    <Opens>{waiting && chat && !question && !row.pages?.some((p) => p.plan) && <p className="strip bg-(--tint)">{t.asksOwner(row.name)}</p>}</Opens>
+                    {may("run") && <Strip key={`runs ${row.name}`} show row={row} now={now} onOpen={setWhich} />}
                     <Opens>{queued.length > 0 && <Queue title={t.queue(t.agents[row.agent])} messages={queued} />}</Opens>
-                    {may("write") ? <Composer key={row.name} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} /> : <p className="strip">{t.readsOnly}</p>}
+                    {may("write") ? <Composer key={`box ${row.name}`} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} /> : <p className="strip">{t.readsOnly}</p>}
                   </div>
                 </div>
                 {side && <div ref={calm} className="aside h-full w-1/2"><Side now={side} cwd={row.cwd} made={made} files={files} changes={[]} onPick={setSide} onClose={() => setSide(null)} onKey={() => false} onError={setError} /></div>}
@@ -135,6 +147,32 @@ export function GuestApp() {
           )}
         </main>
       </div>
+    </div>
+  );
+}
+
+/** A session of their own, where the owner lets them. */
+function Start({ rooms, onStarted }: { rooms: string[]; onStarted: (name: string) => void }) {
+  const [room, setRoom] = useState(rooms[0]!), [name, setName] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const go = () => (setBusy(true), setError(null), extra.begin(room, name.trim()).then(onStarted, (e) => (setError(String(e)), setBusy(false))));
+  return (
+    <form className="flex flex-col gap-2 px-3 pb-3" aria-label={t.startIn} onSubmit={(e) => (e.preventDefault(), name.trim() && !busy && void go())}>
+      {rooms.length > 1 && <div role="radiogroup" aria-label={t.startIn} className="-ms-2 flex flex-wrap gap-1">{rooms.map((r) => <Button key={r} role="radio" aria-checked={r === room} onClick={() => setRoom(r)}>{r}</Button>)}</div>}
+      <input className="field" autoFocus dir="auto" maxLength={30} placeholder={t.startWhat} aria-label={t.startWhat} value={name} onChange={(e) => setName(e.target.value)} />
+      <small className="text-dim">{t.startAbout(room)}</small>
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      <Button type="submit" className="main self-end" disabled={busy || !name.trim()}>{busy ? <Dots /> : t.startGo}</Button>
+    </form>
+  );
+}
+
+/** A web page of the session: it opens in this computer's browser, through the same line. */
+function PageLine({ name, page, locked, onError }: { name: string; page: Page; locked: boolean; onError: (e: string) => void }) {
+  const [opened, setOpened] = useState("");
+  return (
+    <div className="strip justify-between gap-3" role="status">
+      <span className="min-w-0"><b className="font-medium">{page.plan ? t.planPage : t.webPage(page.port)}</b><small className="block text-dim" title={opened || undefined}>{opened ? t.pageOpened : page.plan ? t.planPageText : t.webPageText}</small></span>
+      <Button className="soft flex-none" disabled={locked} onClick={() => void wire.page(name, page.port).then(setOpened, (e) => onError(String(e)))}>{t.openPage}</Button>
     </div>
   );
 }

@@ -20,4 +20,13 @@ Rules that stay: exact name AND same folder; "not shared" and "doesn't exist" ar
 the note stands first in what is typed; a second plain warning before write on a session that doesn't ask; a question we can't name counts as a
 permission; never "don't ask again", "accept all" or auto mode from a guest; one `serve` at a time; nothing said while disconnected is sent later.
 
-Not there: a terminal, the mode, new sessions, limits, local pages such as plan reviews, and running jobs on the guest's computer.
+**Pages** (`pages.rs` at the owner, `door.rs` at the guest). A plan in Plannotator, or what a background command serves, opens in the guest's own browser. Each
+request is a stream of its own on the same connection. Only a port that a process under that session listens on, and of those only Plannotator and what
+is under a background command: a session's tool servers can have pages about everything. Of Plannotator only the plan and its answer pass; the answer is
+written again, with the note and without the mode the page would set ("accept edits"). The door answers only to its own name (`page.marigold.localhost`),
+so another web site can't answer a plan. What never changes (`immutable`) is kept at the guest: 1.3 MB is half a minute through a relay.
+
+**New sessions and starting again**: always Claude in Manual, whatever the owner's settings say. New ones only in a project where the owner said so, by itself
+(full control doesn't include it), six an hour, and with the guest's name in front, so a taken name says nothing.
+
+Not there: a terminal, the mode, and limits.

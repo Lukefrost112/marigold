@@ -1,4 +1,5 @@
 // Works both windows through their debugging ports, as two people would (window.py starts them).
+import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(), J = JSON.stringify;
 const ok = (m) => console.log(`ok ${((Date.now() - t0) / 1000).toFixed(1)} ${m}`);
@@ -7,9 +8,9 @@ const has = (t) => `document.body.innerText.includes(${J(t)})`;
 const find = (t) => `[...document.querySelectorAll("button, [role=menuitemradio]")].findLast((b) => (b.getAttribute("aria-label") ?? b.innerText).trim().startsWith(${J(t)}) && !b.disabled)`;
 const row = (n) => `[...document.querySelectorAll("nav button.row")].find((b) => b.querySelector(".name")?.innerText === ${J(n)})`;
 
-async function open(who, port) {
+async function open(who, port, at = "tauri.localhost") {
   let page;
-  for (let i = 0; i < 100 && !page; i++) { await sleep(200); page = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((p) => p.type === "page" && p.url.includes("tauri.localhost") && !p.url.includes("?bar")), () => null); }
+  for (let i = 0; i < 100 && !page; i++) { await sleep(200); page = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((p) => p.type === "page" && p.url.includes(at) && !p.url.includes("?bar")), () => null); }
   if (!page) fail(`no window: ${who}`);
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
   let id = 0; const wait = new Map(); ws.onmessage = (e) => { const m = JSON.parse(e.data); wait.get(m.id)?.(m); wait.delete(m.id); };
@@ -32,7 +33,8 @@ async function open(who, port) {
     no: async (what, e) => { if (await w.js(e)) { await w.shot(`failed-${who}`); fail(`${who}: ${what}`); } },
     give: async (n, now, level) => { await w.press(`${n}: ${now}`); await w.press(level); },
   };
-  await w.until("the page", `!!document.querySelector("nav")`);
+  w.close_ = () => cdp("Browser.close");
+  if (who !== "edge") await w.until("the page", `!!document.querySelector("nav")`);
   return w;
 }
 const [o, g] = await Promise.all([open("owner", 9333), open("guest", 9334)]);
@@ -60,6 +62,13 @@ await g.until("the answer arrived", has("run got key 1")); await g.until("the qu
 await g.js(`(async () => { const c = document.createElement("canvas"); c.width = 2400; c.height = 1200; const g = c.getContext("2d"); g.fillStyle = "#963"; g.fillRect(0, 0, 2400, 1200); const b = await new Promise((r) => c.toBlob(r)); const d = new DataTransfer(); d.items.add(new File([b], "a.png", { type: "image/png" })); document.querySelector(".composer textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); })()`);
 await g.until("the picture in the box", `!!document.querySelector(".composer img")`); await g.say("what is this"); await g.until("the picture is said", has("(with a picture)")); await g.no("where it lies is shown", has("/pictures/")); await g.shot("5-guest-chat");
 await o.until("the owner sees the picture", `[...document.querySelectorAll("[role=log] img")].some((i) => i.naturalWidth === 1600)`); await o.shot("6-owner-chat"); ok("a picture, seen on both sides");
+await g.say("open plan"); await g.until("a plan is offered", has("A plan waits for an answer")); await g.press("Open"); const url = await g.until("its address", `document.querySelector("[title^='http://page.marigold.localhost']")?.title`); await g.shot("5b-guest-plan");
+const edge = spawn("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", ["--headless", "--remote-debugging-port=9335", `--user-data-dir=${process.cwd()}\\edge`, "--no-first-run", url], { stdio: "ignore" });
+const e = await open("edge", 9335, "page.marigold.localhost"); await e.until("the plan in Edge", has("Build the span"), 40); await e.shot("5c-plan-in-edge"); await e.close_(); edge.kill();
+const port = Number(new URL(url).port), H = { Host: `page.marigold.localhost:${port}`, "Content-Type": "application/json" };
+const { request } = await import("node:http"); const ask = (method, path, body) => new Promise((r) => { const q = request({ host: "127.0.0.1", port, method, path, headers: H }, (a) => { let s = ""; a.on("data", (d) => (s += d)); a.on("end", () => r([a.statusCode, s])); }); q.on("error", (x) => fail(`${method} ${path}: ${x}`)); q.end(body); });
+const plan = JSON.parse((await ask("GET", "/api/plan"))[1]); await ask("POST", "/api/deny", J({ feedback: "make it longer", serverSession: plan.serverSession }));
+await g.until("the answer reached the session", has("make it longer")); await g.until("no page any more", `!${has("A plan waits for an answer")}`); ok("a plan, opened in Edge there and sent back");
 await g.press("readonly", row("readonly")); await g.until("reads only", has("You can read this session.")); await g.no("can write", `!!document.querySelector(".composer textarea")`); ok("read only: no box");
 await g.press("proj", row("proj")); await g.until("the chat again", has("good morning"));
 

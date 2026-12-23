@@ -34,7 +34,13 @@ fn run(args: &[String]) -> Result<()> {
                 guest::News::Tell(t) => println!("{}", serde_json::to_string(&t).unwrap_or_default()),
             })?;
             for l in std::io::stdin().lines() {
-                match serde_json::from_str(&l?) { Ok(a) => if let Err(e) = g.ask(a) { println!("{e}") }, Err(e) => println!("{e}") }
+                let l = l?;
+                // {"page":["name",port]}: its address.
+                if let Some((name, port)) = serde_json::from_str::<serde_json::Value>(&l).ok().and_then(|v| Some((v["page"][0].as_str()?.to_string(), v["page"][1].as_u64()? as u16))) {
+                    println!("{}", serde_json::json!({ "url": g.page(&name, port) }));
+                    continue;
+                }
+                match serde_json::from_str(&l) { Ok(a) => if let Err(e) = g.ask(a) { println!("{e}") }, Err(e) => println!("{e}") }
             }
             Ok(())
         }

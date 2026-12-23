@@ -64,6 +64,8 @@ pub struct Rights {
     pub private: BTreeSet<String>,
     pub away: Away,
     pub full_until: Option<u64>,
+    /// Projects in whose folder they may start sessions. Said apart from everything else, full control too.
+    pub new_in: BTreeSet<String>,
 }
 
 impl Rights {
@@ -122,6 +124,13 @@ impl Rights {
             Answer | Approve => Err("only the owner answers this one"),
             _ => Err("the owner hasn't shared that"),
         }
+    }
+
+    /// The folder a new session of theirs would be in. What is shared of it is what the project gives.
+    pub fn new_folder<'a>(&self, prefs: &'a SessionPrefs, project: &str, now: u64) -> Option<&'a str> {
+        let shared = self.shares.iter().any(|s| matches!(&s.of, Of::Project { name } if name == project) && s.can.contains(&See) && s.can.contains(&Write));
+        if !self.is_on(now) || !shared || !self.new_in.contains(project) { return None }
+        prefs.projects.iter().find(|p| p.name == project)?.folder.as_deref()
     }
 
     pub fn give(&mut self, of: Of, can: BTreeSet<Can>) {
@@ -195,6 +204,20 @@ mod tests {
         assert_eq!(r.may(&all, &p, "x", See, 0), Err(NOT_SHARED), "taken out of it");
         r.give(Of::Session { name: "y".into(), cwd: "/p/y".into() }, [Write].into());
         assert_eq!(r.may(&all, &p, "y", Write, 0), Err(NOT_SHARED), "no writing without seeing");
+    }
+
+    #[test]
+    fn new_sessions_only_where_it_was_said() {
+        let p = prefs();
+        let mut r = Rights { on: true, full_until: Some(100), ..Default::default() };
+        assert_eq!(r.new_folder(&p, "P", 0), None, "not by full control");
+        r.new_in.insert("P".into());
+        assert_eq!(r.new_folder(&p, "P", 0), None, "nor where they could not write");
+        r.give(Of::Project { name: "P".into() }, [See, Write].into());
+        assert_eq!(r.new_folder(&p, "P", 0), Some("/p"));
+        assert_eq!(r.new_folder(&p, "Q", 0), None);
+        r.on = false;
+        assert_eq!(r.new_folder(&p, "P", 0), None);
     }
 
     #[test]

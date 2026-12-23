@@ -62,6 +62,17 @@ pub fn remote_ask(joined: State<'_, Joined>, ask: Ask) -> Result<(), String> {
     joined.0.lock().unwrap().as_ref().ok_or("There is no connection.")?.ask(ask)
 }
 
+/// A page of a session, in this computer's browser. A test gets its address and no browser.
+#[tauri::command(async)]
+pub fn remote_page(app: AppHandle, joined: State<'_, Joined>, name: String, port: u16) -> Result<String, String> {
+    let g = joined.0.lock().unwrap().clone().ok_or("There is no connection.")?;
+    let url = g.page(&name, port)?;
+    if std::env::var_os("MARIGOLD_TEST").is_none() {
+        tauri_plugin_opener::OpenerExt::opener(&app).open_url(&url, None::<&str>).map_err(|e| e.to_string())?;
+    }
+    Ok(url)
+}
+
 #[tauri::command]
 pub fn remote_leave(joined: State<'_, Joined>) {
     *joined.0.lock().unwrap() = None;

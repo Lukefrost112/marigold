@@ -523,6 +523,7 @@ export const fake: Bridge = {
     if (what.do === "off") (shares.on = false), (shares.full_until = null);
     if (what.do === "away") shares.away = what.away;
     if (what.do === "full") shares.full_until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null;
+    if (what.do === "new") shares.new_in = what.on ? [what.project] : [];
     if (what.do === "private") shares.private = [...shares.private.filter((n) => n !== what.name), ...(what.on ? [what.name] : [])];
     if (what.do === "private") shares.sessions = shares.sessions.map((s) => (s.name === what.name ? { ...s, private: what.on } : s));
     if (what.do === "give" || what.do === "take") {
@@ -542,7 +543,7 @@ export const fake: Bridge = {
 /** ?shares: on, somebody is here. ?knock: somebody wants in as soon as it is on. */
 let knocked = location.search.includes("knock");
 const shares: Remote = {
-  on: location.search.includes("shares"), until: null, away: "wait", full_until: null, shares: [], private: [], projects: ["Bridges"],
+  on: location.search.includes("shares"), until: null, away: "wait", full_until: null, shares: [], private: [], new_in: [], folders: ["Bridges"], projects: ["Bridges"],
   sessions: rows.filter((r) => r.status !== "exited").map((r) => ({ name: r.name, cwd: r.cwd, project: r.name === "footbridge" ? "Bridges" : null, free: r.name === "footbridge", can: [], private: false })),
   guest: location.search.includes("shares") ? { name: "Sam", key: "k" } : null, state: { online: false, here: false, since: null, at: null, waiting: null }, invite: `marigold-${"3f9a07c1".repeat(8)}`,
 };
@@ -551,7 +552,7 @@ const here = (): Remote["state"] => ({ online: shares.on, here: shares.on && !!s
 /** The guest's side, ?remote. &wait: not let in yet. &closed: sharing is off. &refused. */
 let tellGuest: ((t: never) => void) | undefined, lineGuest: ((l: Line) => void) | undefined;
 const q = location.search;
-const guestRows = () => rows.filter((r) => r.name !== "old-run").map((r) => ({ ...r, can: r.name === "footbridge" ? ["see", "write", "answer", "run", "files"] : r.name === "shopfront" ? (q.includes("approve") ? ["see", "write", "answer", "approve"] : ["see", "write"]) : ["see"] }));
+const guestRows = () => rows.filter((r) => r.name !== "old-run").map((r) => ({ ...r, pages: r.name === "footbridge" ? [{ port: 38091, plan: true }, { port: 5173, plan: false }] : [], can: r.name === "footbridge" ? ["see", "write", "answer", "run", "files"] : r.name === "shopfront" ? (q.includes("approve") ? ["see", "write", "answer", "approve"] : ["see", "write"]) : ["see"] }));
 export const fakeWire: Wire = {
   join: async (i) => {
     calls.push(`join ${i}`);
@@ -560,7 +561,7 @@ export const fakeWire: Wire = {
       if (q.includes("wait")) return lineGuest?.({ line: "wait", words: "nuji kinu pika hive" });
       if (q.includes("closed") || q.includes("refused")) return lineGuest?.({ line: "off", refused: q.includes("refused") });
       lineGuest?.({ line: "on" });
-      tellGuest?.({ list: { list: { rows: q.includes("empty") ? [] : guestRows(), projects: [], left: [], error: null, can_type: true } } } as never);
+      tellGuest?.({ list: { list: { rows: q.includes("empty") ? [] : guestRows(), projects: [{ name: "Bridges", folder: null, new: true }], left: [], error: null, can_type: true } } } as never);
     }, 60);
     (window as unknown as { line: (l: Line) => void }).line = (l) => lineGuest?.(l);
   },
@@ -574,12 +575,15 @@ export const fakeWire: Wire = {
         tellGuest?.({ question: { n, question: name === "shopfront" && q.includes("approve") ? question : null } } as never);
       }, 40);
     }
+    const start = (a as { new?: { id: number; name: string } }).new;
+    if (start) setTimeout(() => tellGuest?.({ done: { id: start.id, ok: "footbridge", error: null } } as never), 30);
     if (m.do) {
       const { id, what } = m.do;
       setTimeout(() => tellGuest?.({ done: { id, ok: what.file ? { path: what.file.path, name: "solver.rs", kind: "text", text: "fn solve() {}", cut: false, served: null, data: null, stamp: "1" } : null, error: null } } as never), 30);
     }
   },
   leave: async () => void calls.push("leave"),
+  page: async (name, port) => (calls.push(`page ${name} ${port}`), `http://page.marigold.localhost:${port}/`),
   onLine: (f) => ((lineGuest = f), () => {}),
   onTell: (f) => ((tellGuest = f as never), () => {}),
 };

@@ -3,17 +3,23 @@ import type { ChatEvent, QuestionEvent, Row, Sessions, Shown } from "./types";
 
 /** What a guest may do in a session (remote/src/rights.rs). The owner's side says no by itself; this only keeps a button from lying. */
 export type Can = "see" | "write" | "answer" | "approve" | "run" | "files" | "pages";
-export type GuestRow = Row & { can: Can[] };
+export interface Page { port: number; plan: boolean }
+export type GuestRow = Row & { can: Can[]; pages?: Page[] };
 export type Line = { line: "calling" } | { line: "wait"; words: string } | { line: "on" } | { line: "off"; refused: boolean };
 type Tell =
   | { list: { list: Sessions } } | { chat: { n: number; chat: ChatEvent } } | { question: { n: number; question: QuestionEvent["question"] } }
   | { done: { id: number; ok: unknown; error: string | null } } | { wait: object } | { over: object } | { here: object };
+
+/** Asked by the guest's own page, beside what the bridge has. Set by the bridge. */
+export const extra: { begin: (project: string, name: string) => Promise<string>; again: (name: string) => Promise<null> } = { begin: () => Promise.reject(""), again: () => Promise.reject("") };
 
 /** The line to the owner, as the program (or the fake) has it. */
 export interface Wire {
   join(invite: string): Promise<void>;
   ask(ask: object): Promise<void>;
   leave(): Promise<void>;
+  /** In this computer's browser. */
+  page(name: string, port: number): Promise<string>;
   onLine(f: (l: Line) => void): () => void;
   onTell(f: (t: Tell) => void): () => void;
 }
@@ -41,12 +47,15 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
   const waiting = new Map<number, { ok: (v: never) => void; no: (e: string) => void }>();
   const lists = new Set<(s: Sessions) => void>(), chats = new Set<(c: ChatEvent) => void>(), questions = new Set<(q: QuestionEvent) => void>();
   const shown = new Map<string, string>();
-  const act = <T>(name: string, what: object) =>
+  const put = <T>(ask: (id: number) => object) =>
     new Promise<T>((ok, no) => {
       const i = ++id;
       waiting.set(i, { ok, no });
-      wire.ask({ do: { id: i, name, what } }).catch((e) => (waiting.delete(i), no(String(e))));
+      wire.ask(ask(i)).catch((e) => (waiting.delete(i), no(String(e))));
     });
+  const act = <T>(name: string, what: object) => put<T>((id) => ({ do: { id, name, what } }));
+  extra.begin = (project, name) => put((id) => ({ new: { id, project, name } }));
+  extra.again = (name) => act(name, { restart: {} });
   const pick = (name: string) => (open = name, wire.ask({ open: { name, n } }).catch(() => {}));
   wire.onLine((l) => {
     line = l;
@@ -129,7 +138,7 @@ async function small(bytes: Uint8Array): Promise<string> {
 export type Of = { session: { name: string; cwd: string } } | { project: { name: string } };
 export interface Remote {
   on: boolean; until: number | null; away: "wait" | "go"; full_until: number | null;
-  shares: { of: Of; can: Can[] }[]; private: string[];
+  shares: { of: Of; can: Can[] }[]; private: string[]; new_in?: string[]; folders?: string[];
   sessions: { name: string; cwd: string; project: string | null; free: boolean; can: Can[]; private: boolean }[];
   projects: string[]; guest: { name: string; key: string } | null; state: Here; invite: string;
 }
@@ -137,4 +146,4 @@ export interface Here { online: boolean; here: boolean; since: number | null; at
 export interface Glance { on: boolean; runs: boolean; guest: { name: string } | null; state: Here | null }
 export type Ctl =
   | { do: "state" | "off" | "refuse" | "forget" } | { do: "on"; hours?: number } | { do: "give"; of: Of; can: Can[] } | { do: "take"; of: Of }
-  | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "allow"; key: string; name: string };
+  | { do: "new"; project: string; on: boolean } | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "allow"; key: string; name: string };

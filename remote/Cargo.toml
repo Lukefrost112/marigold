@@ -7,10 +7,11 @@ description = "Marigold's remote mode: a guest works in the sessions the owner s
 
 [dependencies]
 anyhow = "1"
+flate2 = "1"
 iroh = "=1.7.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-util", "sync", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-util", "net", "sync", "signal"] }
 
 [target.'cfg(unix)'.dependencies]
 marigold-core = { path = "../crates/core" }

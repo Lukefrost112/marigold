@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""A stand-in for Claude Code: writes what is typed to a transcript, and puts questions on its screen ("ask run", "ask colour", "ask plan")."""
+"""A stand-in for Claude Code: writes what is typed to a transcript, and puts questions on its screen ("ask run", "ask colour", "ask plan").
+"open plan": a plan in Plannotator, whose answer goes into the chat. "serve": a background command with a web page."""
 import sys, os, json, re, tty, subprocess
-tty.setraw(0); i = sys.argv[sys.argv.index("--resume") + 1]
+tty.setraw(0); i = sys.argv[sys.argv.index("--resume") + 1] if "--resume" in sys.argv else "99999999-1111-1111-1111-111111111111"
 d = os.environ["HOME"] + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()); os.makedirs(d, exist_ok=True); f = open(f"{d}/{i}.jsonl", "a")
 n = 0
 def put(k, c):
@@ -35,5 +36,16 @@ while True:
         if asked:
             tool, given, screen = ASK[asked]
             hook("PermissionRequest", tool_name=tool, tool_input=given); draw(screen)
+        elif t.endswith("open plan"):
+            h = json.dumps({"session_id": i, "hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode", "permission_mode": "plan", "cwd": os.getcwd(), "tool_input": {"plan": "# The bridge\n\n1. Build the span"}})
+            r = subprocess.run(["plannotator"], input=h, capture_output=True, text=True, env={**os.environ, "BROWSER": "/bin/true", "PLANNOTATOR_BROWSER": "/bin/true"})
+            put("assistant", [{"type": "text", "text": "plannotator said " + r.stdout}]); hook("Stop"); draw(PROMPT)
+        elif t.endswith("serve"):
+            out = os.environ["HOME"] + "/job.output"
+            subprocess.Popen([sys.executable, "-u", "-m", "http.server", "--bind", "127.0.0.1", "0"], stdin=subprocess.DEVNULL, stdout=open(out, "w"), stderr=subprocess.STDOUT)
+            subprocess.Popen([sys.executable, "-u", "-m", "http.server", "--bind", "127.0.0.1", "0"], stdin=subprocess.DEVNULL, stdout=open(out + ".hidden", "w"), stderr=subprocess.STDOUT)
+            import time; time.sleep(1)
+            hook("PostToolUse", tool_name="Bash", tool_input={"command": "serve", "description": "Serve the page"}, tool_response={"stdout": "", "backgroundTaskId": "b1", "backgroundOutputPath": out})
+            put("assistant", [{"type": "text", "text": "it runs"}]); hook("Stop", background_tasks=[{"id": "b1", "type": "shell", "status": "running"}]); draw(PROMPT)
         else:
             put("assistant", [{"type": "text", "text": "got it"}]); hook("Stop"); draw(PROMPT)
