@@ -18,6 +18,109 @@ try {
   const only = process.env.PART?.split(",");
   const problems = [];
   const parts = (process.env.THEME ?? "dark,light").split(",").flatMap((colorScheme) => [
+    ["remote", async () => {
+      // The owner's side: Settings > Remote, and the line at the bottom of the sidebar.
+      const o = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 900 } });
+      o.on("pageerror", (x) => problems.push(String(x)));
+      const calls = (p) => p.evaluate(() => window.calls ?? []);
+      await o.goto(`${at}?knock`);
+      await o.evaluate(() => (document.documentElement.style.zoom = "0.9"));
+      assert.equal(await o.locator(".here").count(), 0, "nothing about sharing while it is off");
+      await o.keyboard.press("Control+,");
+      await o.getByRole("button", { name: "Remote", exact: true }).click();
+      const sharing = o.getByRole("switch", { name: "Share my sessions" });
+      await sharing.waitFor();
+      assert.equal(await sharing.getAttribute("aria-checked"), "false");
+      await o.screenshot({ path: `shots/remote-off-${colorScheme}.png` });
+      await sharing.click();
+      await o.getByText("nuji kinu pika hive").waitFor();
+      await o.screenshot({ path: `shots/remote-knock-${colorScheme}.png` });
+      const letIn = o.getByRole("button", { name: "Let them in" });
+      assert(await letIn.isDisabled(), "a guest has a name");
+      await o.getByLabel("Their name").fill("Sam");
+      await letIn.click();
+      await o.getByText("Here now, in footbridge").waitFor();
+      // A session that runs things without asking is shared only after a second yes.
+      await o.getByRole("button", { name: "footbridge: Not shared" }).click();
+      await o.screenshot({ path: `shots/remote-levels-${colorScheme}.png` });
+      await o.getByRole("menuitemradio", { name: /^Can write/ }).click();
+      const sure = o.getByRole("alertdialog");
+      await sure.waitFor();
+      assert(!(await calls(o)).some((c) => c.includes('"give"')), "nothing is given before the yes");
+      await o.screenshot({ path: `shots/remote-sure-${colorScheme}.png` });
+      await sure.getByRole("button", { name: "Cancel" }).click();
+      await o.getByRole("button", { name: "footbridge: Not shared" }).click();
+      await o.getByRole("menuitemradio", { name: /^Can work in it/ }).click();
+      await sure.getByRole("button", { name: "Share it anyway" }).click();
+      await o.getByRole("button", { name: "footbridge: Can work in it" }).waitFor();
+      await o.getByRole("button", { name: "research: Not shared" }).click();
+      await o.getByRole("menuitemradio", { name: /^Always private/ }).click();
+      await o.getByRole("button", { name: "research: Always private" }).waitFor();
+      await o.screenshot({ path: `shots/remote-on-${colorScheme}.png` });
+      await o.keyboard.press("Escape");
+      await o.locator(".here").getByText("Sam is in footbridge").waitFor();
+      await o.screenshot({ path: `shots/remote-here-${colorScheme}.png` });
+      await o.locator(".here").getByRole("button", { name: "Cut off" }).click();
+      await o.locator(".here").waitFor({ state: "detached" });
+      assert((await calls(o)).includes('remote {"do":"off"}'));
+      await o.close();
+
+      // The guest's side: from the invitation to the session.
+      const g = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 900 } });
+      g.on("pageerror", (x) => problems.push(String(x)));
+      const shot = (n) => g.screenshot({ path: `shots/guest-${n}-${colorScheme}.png` });
+      await g.goto(at);
+      await g.evaluate(() => (document.documentElement.style.zoom = "0.9"));
+      await g.keyboard.press("Control+,");
+      await g.getByRole("button", { name: "Remote", exact: true }).click();
+      await g.getByLabel("Invitation").fill("marigold-123");
+      assert(await g.getByRole("button", { name: "Connect" }).isDisabled());
+      const invite = `marigold-${"3f9a07c1".repeat(8)}`;
+      await g.getByLabel("Invitation").fill(invite);
+      await g.getByRole("button", { name: "Connect" }).click();
+      await g.getByRole("heading", { name: "Shared with you" }).waitFor();
+      assert((await calls(g)).includes(`join ${invite}`));
+      await g.locator('nav button.row', { hasText: "footbridge" }).click();
+      await g.getByText("Found it.").waitFor();
+      await g.getByText("From the owner").waitFor();
+      await shot("work");
+      // Only what a guest may do is there.
+      for (const name of ["Terminal", "New session", "Settings", "Overview"]) assert.equal(await g.getByRole("button", { name: new RegExp(`^${name}`) }).count(), 0, `no ${name} for a guest`);
+      const box = g.locator(".composer textarea");
+      await box.fill("Try the longer span");
+      await box.press("Enter");
+      await g.waitForFunction(() => window.calls.some((c) => c.includes('"say":{"text":"Try the longer span","pics":[]}')));
+      await g.locator(".queue li", { hasText: "Try the longer span" }).waitFor();
+      await g.locator("nav button.row", { hasText: "research" }).click();
+      await g.getByText("You can read this session.").waitFor();
+      assert.equal(await box.count(), 0, "nothing to write in where they may only read");
+      await shot("reads");
+      await g.locator("nav button.row", { hasText: "shopfront" }).click();
+      await g.getByText("shopfront asks something only the owner can answer.").waitFor();
+      await shot("asks");
+      // The line breaks and comes back: it says so, and takes the chat again.
+      await g.evaluate(() => window.line({ line: "off", refused: false }));
+      await g.getByText("The line broke.").waitFor();
+      await shot("broke");
+      const before = (await calls(g)).filter((c) => c.includes('"open"')).length;
+      await g.evaluate(() => window.line({ line: "on" }));
+      await g.getByText("The line broke.").waitFor({ state: "detached" });
+      assert.equal((await calls(g)).filter((c) => c.includes('"open"')).length, before + 1);
+      await g.getByText("Found it.").waitFor();
+      await g.getByRole("button", { name: "My own sessions" }).click();
+      await g.locator('nav button.row[aria-label^="footbridge ("]').waitFor();
+      for (const [q, text] of [["wait", "Read these to the owner"], ["closed", "The owner isn't sharing right now"], ["refused", "The owner didn't let you in"], ["empty", "Nothing is shared with you yet"]]) {
+        await g.goto(`${at}?remote&${q}`);
+        await g.evaluate(() => (document.documentElement.style.zoom = "0.9"));
+        await g.getByRole("heading", { name: text }).waitFor();
+        await shot(q);
+      }
+      await g.goto(`${at}?remote&approve`);
+      await g.locator("nav button.row", { hasText: "shopfront" }).click();
+      await g.locator(".ask .choices button").first().click();
+      await g.waitForFunction(() => window.calls.some((c) => c.includes('"answer":{"text"')));
+      await g.close();
+    }],
     ["edge", async () => {
       // The edges between the parts can be dragged, and a session's own line is read whole.
       const e = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 820 } });

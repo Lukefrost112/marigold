@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which } from "./types";
+import { isGuest, overTheLine, type Ctl, type Glance, type Remote, type Wire } from "./remote";
 
 /** Everything the page asks of the program behind it. */
 export interface Bridge {
@@ -117,6 +118,9 @@ export interface Bridge {
   menuChoose(name: string, question: Question, index: number, once: boolean): Promise<void>;
   menuKey(name: string, key: string, hint: string): Promise<OpenMenu | null>;
   menuClose(name: string): Promise<void>;
+  /** Remote mode, the owner's side: one change (or none), and how everything is now; and a quick look, for all the time. */
+  remote(what: Ctl): Promise<Remote>;
+  glance(): Promise<Glance>;
 }
 
 function on<T>(name: string, f: (v: T) => void): () => void {
@@ -206,7 +210,18 @@ const tauri: Bridge = {
   menuChoose: (name, question, index, once) => invoke("menu_choose", { name, question, index, once }),
   menuKey: (name, key, hint) => invoke("menu_key", { name, key, hint }),
   menuClose: (name) => invoke("menu_close", { name }),
+  remote: (what) => invoke("remote_ctl", { what }),
+  glance: () => invoke("remote_glance"),
+};
+const wire: Wire = {
+  join: (invite) => invoke("remote_join", { invite }),
+  ask: (ask) => invoke("remote_ask", { ask }),
+  leave: () => invoke("remote_leave"),
+  onLine: (f) => on("remote-line", f),
+  onTell: (f) => on("remote-tell", f),
 };
 
 /** In a plain browser (design work, screenshots, tests): fake sessions. */
-export const bridge: Bridge = "__TAURI_INTERNALS__" in window ? tauri : (await import("./fake")).fake;
+const own = "__TAURI_INTERNALS__" in window ? { bridge: tauri, wire } : await import("./fake").then((f) => ({ bridge: f.fake, wire: f.fakeWire }));
+export const line: Wire = own.wire;
+export const bridge: Bridge = isGuest() ? overTheLine(own.bridge, own.wire) : own.bridge;

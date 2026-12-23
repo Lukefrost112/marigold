@@ -1,8 +1,9 @@
-import { Cancel01Icon, Search01Icon, Settings02Icon, SparklesIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Search01Icon, Settings02Icon, SparklesIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons";
 import { Dialog, Switch } from "radix-ui";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
 import { setHooks, useSetup } from "./first";
+import { RemotePage } from "./share";
 import { t } from "./words";
 import type { SkillGroup, Skills } from "./types";
 import { useBack } from "./motion";
@@ -49,7 +50,9 @@ export const usePrefs = () => useSyncExternalStore((f) => (listeners.add(f), () 
 // The window: General and Skills. Ctrl+, opens it.
 // ---------------------------------------------------------------------------
 
-export function Settings({ open, page, onPage, onClose }: { open: boolean; page: "general" | "skills"; onPage: (p: "general" | "skills") => void; onClose: () => void }) {
+export type SettingsPage = "general" | "skills" | "remote";
+
+export function Settings({ open, page, onPage, onClose }: { open: boolean; page: SettingsPage; onPage: (p: SettingsPage) => void; onClose: () => void }) {
   const back = useBack(open);
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
@@ -60,10 +63,11 @@ export function Settings({ open, page, onPage, onClose }: { open: boolean; page:
             <Dialog.Title className="px-3 pb-3">{t.settings}</Dialog.Title>
             <button type="button" className="settings-tab" aria-current={page === "general" || undefined} onClick={() => onPage("general")}><Icon i={Settings02Icon} size={18} />{t.general}</button>
             <button type="button" className="settings-tab" aria-current={page === "skills" || undefined} onClick={() => onPage("skills")}><Icon i={SparklesIcon} size={18} />{t.skills}</button>
+            <button type="button" className="settings-tab" aria-current={page === "remote" || undefined} onClick={() => onPage("remote")}><Icon i={UserMultiple02Icon} size={18} />{t.remote}</button>
           </nav>
           <div className="settings-page">
             <Dialog.Close asChild><IconButton className="settings-close" label={t.close} i={Cancel01Icon} /></Dialog.Close>
-            {page === "general" ? <General /> : <SkillsPage />}
+            {page === "general" ? <General /> : page === "remote" ? <RemotePage /> : <SkillsPage />}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

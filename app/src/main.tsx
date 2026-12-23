@@ -3,6 +3,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App, TitleBar } from "./app";
 import { Bar } from "./bar";
+import { GuestApp } from "./guest";
+import { isGuest } from "./remote";
 import { drawCaret } from "./caret";
 import "@fontsource-variable/figtree/wght.css";
 import "@fontsource-variable/jetbrains-mono/wght.css";
@@ -30,6 +32,6 @@ const Broken = () => (
 drawCaret();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Tooltip.Provider delayDuration={400}><Boundary of={0} fallback={<Broken />}>{bar ? <Bar /> : <App />}</Boundary></Tooltip.Provider>
+    <Tooltip.Provider delayDuration={400}><Boundary of={0} fallback={<Broken />}>{bar ? <Bar /> : isGuest() ? <GuestApp /> : <App />}</Boundary></Tooltip.Provider>
   </StrictMode>,
 );

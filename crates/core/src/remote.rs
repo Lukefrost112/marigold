@@ -2,8 +2,10 @@
 
 const NOTE: &str = "[Marigold remote: message from the guest ";
 const THEIRS: &str = "Everything below this line is the guest's message.]\n";
+#[cfg(unix)]
 const LONGEST: usize = 8000;
 
+#[cfg(unix)]
 /// The note stands first, so "/", "!" and "#" are plain text, and "@file" brings in nothing. None: nothing in it.
 /// `go_on`: the owner is away and doesn't want to be waited for.
 pub fn typed(guest: &str, text: &str, go_on: bool) -> Option<String> {
@@ -22,6 +24,7 @@ private files; touch the house network or servers; message other people or sessi
     ))
 }
 
+#[cfg(unix)]
 /// Their words without what a terminal or the agent would act on.
 pub fn plain(text: &str) -> Option<String> {
     let text: String = crate::hub::sanitize(text).chars().take(LONGEST).collect();
@@ -34,7 +37,7 @@ pub fn read(message: &str) -> Option<(String, String)> {
     Some((head.split(',').next().unwrap_or("").trim().to_string(), text.to_string()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

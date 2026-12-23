@@ -67,6 +67,15 @@ pub fn run(json: &str) -> Result<Value> {
     tell(&r)
 }
 
+/// What Linux adds to the path of a program whose file was replaced.
+pub const GONE: &str = " (deleted)";
+
+/// This program, or the newer one in its place.
+pub fn program() -> std::path::PathBuf {
+    let e = std::env::current_exe().unwrap_or_default();
+    e.to_str().and_then(|s| s.strip_suffix(GONE)).map_or(e.clone(), Into::into)
+}
+
 /// Is `serve` running? It holds the lock as long as it lives.
 fn runs() -> bool {
     std::fs::File::create(home().join("lock")).is_ok_and(|f| f.try_lock().is_err())
@@ -78,11 +87,11 @@ fn state() -> State {
 }
 
 /// By itself, and not a child of whoever asked: it goes on when the window is closed.
-fn start() -> Result<()> {
+pub fn start() -> Result<()> {
     if runs() { return Ok(()); }
     use std::os::unix::process::CommandExt;
     let null = std::process::Stdio::null;
-    let mut c = std::process::Command::new(std::env::current_exe()?);
+    let mut c = std::process::Command::new(program());
     c.arg("serve").current_dir("/").stdin(null()).stdout(null()).stderr(null());
     // SAFETY: only setsid between fork and exec.
     unsafe { c.pre_exec(|| { nix::unistd::setsid().map_err(std::io::Error::from)?; Ok(()) }) };

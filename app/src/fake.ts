@@ -1,5 +1,6 @@
 import type { Bridge } from "./bridge";
 import { fileKind } from "./logic";
+import type { Line, Of, Remote, Wire } from "./remote";
 import type { Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work } from "./types";
 
 const now = Date.now();
@@ -516,4 +517,68 @@ export const fake: Bridge = {
   onSessions: (f) => ((onSessions = f), () => {}),
   onChat: (f) => ((onChat = (e) => (e.update && (lengths[e.session] = e.update.from + e.update.items.length), f(e))), () => {}),
   onQuestion: (f) => ((onQuestion = f), () => {}),
+  remote: async (what) => {
+    calls.push(`remote ${JSON.stringify(what)}`);
+    if (what.do === "on") (shares.on = true), (shares.until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null);
+    if (what.do === "off") (shares.on = false), (shares.full_until = null);
+    if (what.do === "away") shares.away = what.away;
+    if (what.do === "full") shares.full_until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null;
+    if (what.do === "private") shares.sessions = shares.sessions.map((s) => (s.name === what.name ? { ...s, private: what.on } : s));
+    if (what.do === "give" || what.do === "take") {
+      const same = (a: Of) => JSON.stringify(a) === JSON.stringify(what.of);
+      shares.shares = [...shares.shares.filter((s) => !same(s.of)), ...(what.do === "give" ? [{ of: what.of, can: what.can }] : [])];
+      shares.sessions = shares.sessions.map((s) => ({ ...s, can: (shares.shares.find((x) => "session" in x.of && x.of.session.name === s.name) ?? shares.shares.find((x) => "project" in x.of && x.of.project.name === s.project))?.can ?? [] }));
+    }
+    if (what.do === "allow") shares.guest = { name: what.name, key: what.key };
+    if (what.do === "forget") shares.guest = null;
+    if (what.do === "refuse") knocked = false;
+    shares.state = here();
+    return structuredClone(shares);
+  },
+  glance: async () => ({ on: shares.on, runs: shares.on, guest: shares.guest, state: here() }),
+};
+
+/** ?shares: on, somebody is here. ?knock: somebody wants in as soon as it is on. */
+let knocked = location.search.includes("knock");
+const shares: Remote = {
+  on: location.search.includes("shares"), until: null, away: "wait", full_until: null, shares: [], private: [], projects: ["Bridges"],
+  sessions: rows.filter((r) => r.status !== "exited").map((r) => ({ name: r.name, cwd: r.cwd, project: r.name === "footbridge" ? "Bridges" : null, free: r.name === "footbridge", can: [], private: false })),
+  guest: location.search.includes("shares") ? { name: "Sam", key: "k" } : null, state: { online: false, here: false, since: null, at: null, waiting: null }, invite: `marigold-${"3f9a07c1".repeat(8)}`,
+};
+const here = (): Remote["state"] => ({ online: shares.on, here: shares.on && !!shares.guest, since: null, at: shares.on && shares.guest ? "footbridge" : null, waiting: shares.on && !shares.guest && knocked ? ["k", "nuji kinu pika hive"] : null });
+
+/** The guest's side, ?remote. &wait: not let in yet. &closed: sharing is off. &refused. */
+let tellGuest: ((t: never) => void) | undefined, lineGuest: ((l: Line) => void) | undefined;
+const q = location.search;
+const guestRows = () => rows.filter((r) => r.name !== "old-run").map((r) => ({ ...r, can: r.name === "footbridge" ? ["see", "write", "answer", "run", "files"] : r.name === "shopfront" ? (q.includes("approve") ? ["see", "write", "answer", "approve"] : ["see", "write"]) : ["see"] }));
+export const fakeWire: Wire = {
+  join: async (i) => {
+    calls.push(`join ${i}`);
+    lineGuest?.({ line: "calling" });
+    setTimeout(() => {
+      if (q.includes("wait")) return lineGuest?.({ line: "wait", words: "nuji kinu pika hive" });
+      if (q.includes("closed") || q.includes("refused")) return lineGuest?.({ line: "off", refused: q.includes("refused") });
+      lineGuest?.({ line: "on" });
+      tellGuest?.({ list: { list: { rows: q.includes("empty") ? [] : guestRows(), projects: [], left: [], error: null, can_type: true } } } as never);
+    }, 60);
+    (window as unknown as { line: (l: Line) => void }).line = (l) => lineGuest?.(l);
+  },
+  ask: async (a) => {
+    calls.push(`ask ${JSON.stringify(a).slice(0, 200)}`);
+    const m = a as { open?: { name: string; n: number }; do?: { id: number; name: string; what: Record<string, { path?: string; text?: string }> } };
+    if (m.open) {
+      const { name, n } = m.open, items: Item[] = [{ kind: "you", text: "Can you two finish the support today?", cut: false, from: "owner" }, ...chat.slice(1, 8)];
+      setTimeout(() => {
+        tellGuest?.({ chat: { n, chat: { session: name, generation: n, first: true, stamp: [0, 0], missing: false, update: { from: 0, items, earlier: true, queue: [] } } } } as never);
+        tellGuest?.({ question: { n, question: name === "shopfront" && q.includes("approve") ? question : null } } as never);
+      }, 40);
+    }
+    if (m.do) {
+      const { id, what } = m.do;
+      setTimeout(() => tellGuest?.({ done: { id, ok: what.file ? { path: what.file.path, name: "solver.rs", kind: "text", text: "fn solve() {}", cut: false, served: null, data: null, stamp: "1" } : null, error: null } } as never), 30);
+    }
+  },
+  leave: async () => void calls.push("leave"),
+  onLine: (f) => ((lineGuest = f), () => {}),
+  onTell: (f) => ((tellGuest = f as never), () => {}),
 };

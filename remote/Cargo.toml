@@ -5,8 +5,6 @@ edition = "2024"
 license = "MIT"
 description = "Marigold's remote mode: a guest works in the sessions the owner shares"
 
-[workspace]
-
 [dependencies]
 anyhow = "1"
 iroh = "=1.7.0"
@@ -20,7 +18,9 @@ marigold-host = { path = "../app/src-tauri/host" }
 base64 = "0.22"
 nix = { version = "0.31", features = ["process"] }
 
+# Built by itself for Linux; the window takes it as a library.
+[workspace]
+
 [profile.release]
-opt-level = 1
-codegen-units = 16
+lto = "thin"
 strip = true

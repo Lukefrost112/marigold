@@ -5,7 +5,7 @@
 #
 # What it does, and nothing else:
 #   1. downloads the newest release from GitHub and checks it against its SHA-256 sums
-#   2. puts `marigold` and `marigold-keeper` into ~/.local/bin
+#   2. puts `marigold`, `marigold-keeper` and `marigold-remote` into ~/.local/bin
 #   3. puts the window into %LOCALAPPDATA%\Programs\Marigold, with an entry in the Start menu
 #   4. asks before it adds hooks to the settings of Claude Code and Antigravity (Gemini), whichever is here:
 #      that is how the window knows who needs you
@@ -74,7 +74,8 @@ install() {
 
   tar -xzf "$tmp/marigold-linux-x86_64.tar.gz" -C "$tmp"
   mkdir -p "$BIN"
-  for p in marigold-keeper marigold; do
+  for p in marigold-keeper marigold-remote marigold; do
+    [ -f "$tmp/$p" ] || continue   # before 0.1.26 there was no marigold-remote
     # In one step, so that one that runs goes on as it is.
     cp "$tmp/$p" "$BIN/.$p.new" && chmod 755 "$BIN/.$p.new" && mv -f "$BIN/.$p.new" "$BIN/$p"
   done
@@ -143,10 +144,11 @@ remove() {
       "$BIN/marigold" ls
       ask "These sessions end now (their conversations stay with Claude Code or Antigravity). Go on?" || stop "nothing was removed."
     fi
+    [ ! -x "$BIN/marigold-remote" ] || "$BIN/marigold-remote" off >/dev/null 2>&1 || true
     # The hooks first: the agents would go on calling a program that is gone.
     "$BIN/marigold" setup --remove || stop "the hooks are still in the agents' settings, so nothing was removed. Take them out of ~/.claude/settings.json and ~/.gemini/config/hooks.json (\"marigold-status\"), then run this again."
     "$BIN/marigold" keeper stop >/dev/null 2>&1 || true
-    rm -f "${BIN:?}/marigold" "${BIN:?}/marigold-keeper"
+    rm -f "${BIN:?}/marigold" "${BIN:?}/marigold-keeper" "${BIN:?}/marigold-remote"
   fi
   if [ $WSL = yes ] && [ -d "${APP:?}" ]; then
     powershell 'Get-Process marigold -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*\Programs\Marigold\*" } | Stop-Process; Start-Sleep -Milliseconds 500; Remove-Item -ErrorAction SilentlyContinue ([Environment]::GetFolderPath("Programs") + "\Marigold.lnk")' >/dev/null || true

@@ -1,5 +1,6 @@
 import { Settings02Icon } from "@hugeicons/core-free-icons";
 import { usePrefs } from "./settings";
+import { HereLine } from "./share";
 import { useEffect, useState } from "react";
 import { bridge } from "./bridge";
 import { t } from "./words";
@@ -7,12 +8,13 @@ import type { Limits } from "./types";
 import { IconButton } from "./ui";
 
 /** The bottom of the sidebar: how much of the week each agent here has used, and Settings. */
-export function Foot({ onSettings }: { onSettings: () => void }) {
+export function Foot({ onSettings }: { onSettings: (page?: "remote") => void }) {
   const p = usePrefs();
   return (
     <footer className="foot">
+      <HereLine onLook={() => onSettings("remote")} />
       {p.limits && <LimitsLines />}
-      <IconButton className="foot-settings" label={t.keyed(t.settings, "Ctrl+,")} i={Settings02Icon} size={18} onClick={onSettings} />
+      <IconButton className="foot-settings" label={t.keyed(t.settings, "Ctrl+,")} i={Settings02Icon} size={18} onClick={() => onSettings()} />
     </footer>
   );
 }

@@ -13,7 +13,7 @@ import { count, ICON, running, said, size } from "./work";
 import { Glide, useFinished, useUnseen } from "./motion";
 import { Icon, IconButton, State, Tip } from "./ui";
 
-interface Props { data: Sessions | null; selected: string | null; folded: boolean; now: number; onSelect: (name: string) => void; onFold: () => void; onSearch: () => void; onNew: () => void; onSettings: () => void; onAct: ComponentProps<typeof RowMenu>["run"]; onAgent: (session: Row, which: Which) => void; onNewIn: (p: Project) => void; onProject: (p: Project | "new") => void; /** The key to this one, for a moment. */ hint: { name: string; key: string } | null }
+interface Props { data: Sessions | null; selected: string | null; folded: boolean; now: number; onSelect: (name: string) => void; onFold: () => void; onSearch: () => void; onNew: () => void; onSettings: (page?: "remote") => void; onAct: ComponentProps<typeof RowMenu>["run"]; onAgent: (session: Row, which: Which) => void; onNewIn: (p: Project) => void; onProject: (p: Project | "new") => void; /** The key to this one, for a moment. */ hint: { name: string; key: string } | null }
 
 /** Which projects are folded: this window's own business, so kept here. */
 function useFolded(): [Set<string>, (name: string) => void] {

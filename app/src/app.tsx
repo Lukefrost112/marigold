@@ -1,4 +1,4 @@
-import { LinkSquare02Icon, Add01Icon, AiBrain01Icon, FolderAddIcon, Mic01Icon, PinIcon, PinOffIcon, Settings02Icon, SmileIcon, StopIcon, SparklesIcon, ComputerTerminal01Icon, DashboardSquare02Icon, Files01Icon, Search01Icon, SidebarLeftIcon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
+import { UserMultiple02Icon, LinkSquare02Icon, Add01Icon, AiBrain01Icon, FolderAddIcon, Mic01Icon, PinIcon, PinOffIcon, Settings02Icon, SmileIcon, StopIcon, SparklesIcon, ComputerTerminal01Icon, DashboardSquare02Icon, Files01Icon, Search01Icon, SidebarLeftIcon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { Command } from "cmdk";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -21,7 +21,7 @@ import { Edge, useListWidth } from "./edge";
 import { Sidebar } from "./sidebar";
 import { Start } from "./start";
 import { NoSessions, OldService, OpenAgain, SetUp, useSetup } from "./first";
-import { Settings } from "./settings";
+import { Settings, type SettingsPage } from "./settings";
 import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
 import { TerminalPanel, type TermTab } from "./terminal";
@@ -106,7 +106,7 @@ export function App() {
   const fold = useCallback(() => (narrow ? setPeek((p) => !p) : setWideFolded((f) => !f)), [narrow, setWideFolded]);
   const [palette, setPalette] = useState(false);
   const [starting, setStarting] = useState<"new" | "resume" | null>(null);
-  const [settings, setSettings] = useState<"general" | "skills" | null>(null);
+  const [settings, setSettings] = useState<SettingsPage | null>(null);
   // A subagent, workflow or command, open over the chat; `from`: the workflow it was opened from.
   const [agentView, setAgentView] = useState<{ session: string; which: Which; from?: Which } | null>(null);
   const [overview, setOverview] = useStored("overview", true);
@@ -448,7 +448,7 @@ export function App() {
     <div className="flex h-full flex-col">
       <TitleBar />
       <div className="room">
-        <Sidebar data={data} selected={selected} folded={folded} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={() => setSettings("general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
+        <Sidebar data={data} selected={selected} folded={folded} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={(p) => setSettings(p ?? "general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
         {!folded && <Edge onWidth={setListWidth} />}
         <Leaving of={agentView && rows.some((r) => r.name === agentView.session) ? agentView : null}>{(a, open) => {
           const of = rows.find((r) => r.name === a.session);
@@ -590,7 +590,7 @@ const Gone = ({ name, others }: { name: string; others: boolean }) => (
   </Empty>
 );
 
-interface PaletteProps { row: Row | null; run: (a: Act, r: Row) => void; arrange: (c: Change) => void; onStop?: () => void; onModel?: () => void; onTalk?: () => void; onFiles?: () => void; onOverview?: () => void; onProject: () => void; onSettings: (p: "general" | "skills") => void; onStart: (how: "new" | "resume") => void; open: boolean; setOpen: (o: boolean) => void; rows: Row[]; onSelect: (n: string) => void; onFold: () => void; onTerminal: () => void; made: Output[]; files: Output[]; onShow: (o: Output) => void }
+interface PaletteProps { row: Row | null; run: (a: Act, r: Row) => void; arrange: (c: Change) => void; onStop?: () => void; onModel?: () => void; onTalk?: () => void; onFiles?: () => void; onOverview?: () => void; onProject: () => void; onSettings: (p: SettingsPage) => void; onStart: (how: "new" | "resume") => void; open: boolean; setOpen: (o: boolean) => void; rows: Row[]; onSelect: (n: string) => void; onFold: () => void; onTerminal: () => void; made: Output[]; files: Output[]; onShow: (o: Output) => void }
 
 function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onOverview, onProject, onSettings, onStart, open, setOpen, rows, onSelect, onFold, onTerminal, made, files, onShow }: PaletteProps) {
   const [typed, setTyped] = useState("");
@@ -649,6 +649,7 @@ function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onO
           <Command.Item value="new project group" keywords={[t.newProject, ...t.also.project]} onSelect={run(onProject)}><Icon i={FolderAddIcon} /><span className="flex-1">{t.newProject}</span></Command.Item>
           <Command.Item value="settings" keywords={[t.settings, ...t.also.settings]} onSelect={run(() => onSettings("general"))}><Icon i={Settings02Icon} /><span className="flex-1">{t.settings}</span><small><kbd dir="ltr">Ctrl+,</kbd></small></Command.Item>
           <Command.Item value="skills turn on off" keywords={[t.skills, ...t.also.skills]} onSelect={run(() => onSettings("skills"))}><Icon i={SparklesIcon} /><span className="flex-1">{t.skills}</span></Command.Item>
+          <Command.Item value="remote share sessions guest invite" keywords={[t.remote, t.sharing, t.remoteOther]} onSelect={run(() => onSettings("remote"))}><Icon i={UserMultiple02Icon} /><span className="flex-1">{t.remote}</span></Command.Item>
           <Command.Item value="resume a conversation" keywords={[t.resume, ...t.also.resume]} onSelect={run(() => onStart("resume"))}><Icon i={WorkHistoryIcon} /><span className="flex-1">{t.resume}</span><small><kbd dir="ltr">Ctrl+Shift+R</kbd></small></Command.Item>
           <Command.Item value="show or hide the terminal" keywords={[t.toggleTerminal, ...t.also.terminal]} onSelect={run(onTerminal)}><Icon i={ComputerTerminal01Icon} /><span className="flex-1">{t.toggleTerminal}</span><small><kbd dir="ltr">Ctrl+`</kbd></small></Command.Item>
           <Command.Item value="fold or show the sidebar" keywords={[t.toggleSidebar, ...t.also.sidebar]} onSelect={run(onFold)}><Icon i={SidebarLeftIcon} /><span className="flex-1">{t.toggleSidebar}</span><small><kbd dir="ltr">Ctrl+B</kbd></small></Command.Item>

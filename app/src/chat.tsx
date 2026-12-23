@@ -194,7 +194,7 @@ function Said({ item }: { item: Extract<Item, { kind: "you" }> }) {
   const [all, setAll] = useState(false);
   return (
     <div className="flex flex-col items-end gap-1">
-      {item.from && <small>{t.from(item.from)}</small>}
+      {item.from && <small>{item.from.startsWith("guest:") ? t.fromGuest(item.from.slice(6)) : t.from(item.from === "owner" ? t.ownerSays : item.from)}</small>}
       {pics.length > 0 && <div className="shots">{pics.map((p) => <Shot key={p} path={p} />)}</div>}
       {text && <div className={cn("you", item.from && "from")} data-going={item.going || undefined} title={item.going ? t.onItsWay : undefined}>
         <div dir="auto" className={cn("each whitespace-pre-wrap select-text cursor-auto [overflow-wrap:anywhere]", long && !all && "folded")}>

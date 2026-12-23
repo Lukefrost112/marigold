@@ -28,7 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: ". \n app/src-tauri" }
+        with: { workspaces: ". \n app/src-tauri \n remote" }
       - run: cargo test --locked -p marigold-core
       - run: cargo test --locked -p marigold-host
         working-directory: app/src-tauri
+      - run: cargo test --locked --lib
+        working-directory: remote

@@ -15,6 +15,7 @@ tauri-build = "2"
 marigold-core = { path = "../../crates/core" }
 anyhow = "1"
 marigold-host = { path = "host" }
+marigold-remote = { path = "../../remote" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = "2"

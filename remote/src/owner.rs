@@ -302,25 +302,39 @@ pub async fn serve() -> Result<()> {
     tell_window(&State::default());
     let ep = Endpoint::builder(presets::N0).secret_key(wire::key(&home().join("owner.key"))?).alpns(vec![wire::ALPN.to_vec()]).bind().await?;
     log("on");
+    // The next one who comes; `only`: anybody else is sent away.
+    let next = async |only: Option<EndpointId>| loop {
+        let incoming = ep.accept().await?;
+        // What isn't a whole hello is nothing to tell of.
+        let Ok(Ok(c)) = tokio::time::timeout(Duration::from_secs(15), async { incoming.await }).await else { continue };
+        if only.is_none_or(|o| o == c.remote_id()) { return Some(c); }
+        c.close(0u32.into(), b"busy");
+    };
     let serve = async {
         ep.online().await;
         tell_window(&State { online: true, ..Default::default() });
-        while let Some(incoming) = ep.accept().await {
-            // What isn't a whole hello is nothing to tell of.
-            let Ok(Ok(c)) = tokio::time::timeout(Duration::from_secs(15), async { incoming.await }).await else { continue };
-            let end = hello(&ep, &c).await;
+        let mut again = None;
+        while let Some(c) = match again.take() { Some(c) => Some(c), None => next(None).await } {
+            // The same guest anew: their old line is dead, whether or not it has been noticed yet.
+            let end = tokio::select! { end = hello(&ep, &c) => end, new = next(Some(c.remote_id())) => { again = new; Err(anyhow::anyhow!("came again")) } };
             log(&format!("guest gone: {}", end.err().map(|e| e.to_string()).unwrap_or_default()));
             c.close(0u32.into(), b"over");
             tell_window(&State { online: true, ..Default::default() });
         }
     };
-    let off = async { let mut n = 0u32; while on() { n += 1; if n % 12 == 0 { alive() } tokio::time::sleep(Duration::from_millis(400)).await } };
+    let off = async { let mut n = 0u32; while on() && !updated() { n += 1; if n % 12 == 0 { alive() } tokio::time::sleep(Duration::from_millis(400)).await } };
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! { _ = serve => {}, _ = off => {}, _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
     log("off");
     let _ = std::fs::remove_file(home().join("state.json"));
     let _ = tokio::time::timeout(Duration::from_secs(2), ep.close()).await;
+    // An update put another program in this one's place: that one goes on.
+    if updated() && on() { drop(lock); crate::ctl::start()?; }
     Ok(())
+}
+
+fn updated() -> bool {
+    std::env::current_exe().is_ok_and(|e| e.to_string_lossy().ends_with(crate::ctl::GONE) && crate::ctl::program().is_file())
 }
 
 /// Who is it? The one guest goes on; when there is none yet, the owner is asked.

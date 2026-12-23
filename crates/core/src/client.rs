@@ -225,12 +225,34 @@ pub fn linux_helper() -> String {
     wsl::helper()
 }
 
+/// Another program of Marigold's, which lies beside `marigold` in Linux.
+pub fn run_beside(program: &str, args: &[&str]) -> Result<String> {
+    #[cfg(unix)]
+    {
+        let out = std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).output()?;
+        if !out.status.success() {
+            bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+    #[cfg(not(unix))]
+    {
+        let helper = wsl::helper();
+        run_in_wsl(&format!("{}/{program}", helper.rsplit_once('/').map_or("", |p| p.0)), args)
+    }
+}
+
 /// Run the helper inside Linux for one answer (`where`, `setup`): what it printed.
 #[cfg(not(unix))]
 pub fn run_helper(args: &[&str]) -> Result<String> {
+    run_in_wsl(&wsl::helper(), args)
+}
+
+#[cfg(not(unix))]
+fn run_in_wsl(program: &str, args: &[&str]) -> Result<String> {
     use std::os::windows::process::CommandExt;
     let out = std::process::Command::new("wsl.exe")
-        .args(["-d", &crate::paths::wsl_distro(), "--exec", &wsl::helper()])
+        .args(["-d", &crate::paths::wsl_distro(), "--exec", program])
         .args(args)
         .stdin(std::process::Stdio::null())
         .creation_flags(0x0800_0000)
