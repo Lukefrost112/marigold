@@ -10,7 +10,7 @@ pub fn item(i: &ChatItem, can: &BTreeSet<Can>) -> Option<Value> {
     let files = can.contains(&Can::Files);
     let short = |t: &Text| Text { text: t.text.chars().take(12_000).collect(), cut: t.cut || t.text.chars().nth(12_000).is_some() };
     let i = match i {
-        ChatItem::You { from: Some(f), text, cut, .. } if f.starts_with(GUEST) => ChatItem::You { text: text.clone(), cut: *cut, from: None, pics: vec![] },
+        ChatItem::You { from: Some(f), text, cut, pics } if f.starts_with(GUEST) => ChatItem::You { text: format!("{text}{}", "\n(with a picture)".repeat(pics.len())), cut: *cut, from: None, pics: vec![] },
         ChatItem::You { from: Some(_), .. } => return None,
         ChatItem::You { text, cut, .. } => ChatItem::You { text: short(&Text { text: text.clone(), cut: *cut }).text, cut: *cut, from: Some("owner".into()), pics: vec![] },
         ChatItem::Reply(t) => ChatItem::Reply(short(t)),
@@ -97,7 +97,7 @@ mod tests {
         let items = [you("hi", None), you("SECRET", Some("Other")), you("mine", Some("guest:Sam")), ChatItem::Command { input: "! SECRET".into(), output: Some("SECRET".into()), cut: false }, tool("Read"), tool("Bash"), tool("mcp__hub__send_message")];
         let s = all(&[Can::See, Can::Write], &items);
         assert!(!s.contains("SECRET") && !s.contains("send_message") && !s.contains("p.png"), "{s}");
-        assert!(s.contains(r#""text":"hi","cut":false,"from":"owner""#) && s.contains("a.rs") && s.contains(r#""text":"mine","cut":false,"from":null"#), "{s}");
+        assert!(s.contains(r#""text":"hi","cut":false,"from":"owner""#) && s.contains("a.rs") && s.contains(r#""text":"mine\n(with a picture)","cut":false,"from":null"#), "{s}");
         let s = all(&[Can::See, Can::Files], &items);
         assert!(s.contains("SECRET-dir") && !s.contains("! SECRET") && !s.contains("send_message"), "{s}");
     }

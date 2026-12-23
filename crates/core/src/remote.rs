@@ -37,6 +37,21 @@ pub fn read(message: &str) -> Option<(String, String)> {
     Some((head.split(',').next().unwrap_or("").trim().to_string(), text.to_string()))
 }
 
+/// A picture they sent lies in a folder of its own; the agent reads it from there.
+pub const PICTURE: &str = "[Picture from the guest: ";
+
+/// (the text, the pictures): only from that folder, whatever they wrote themselves.
+pub fn pictures(text: &str) -> (String, Vec<String>) {
+    let (mut kept, mut pics) = (Vec::new(), Vec::new());
+    for l in text.lines() {
+        match l.strip_prefix(PICTURE).and_then(|l| l.strip_suffix(']')) {
+            Some(p) if p.contains("/marigold/remote/pictures/") && !p.contains("..") => pics.push(p.to_string()),
+            _ => kept.push(l),
+        }
+    }
+    (kept.join("\n"), pics)
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -56,5 +71,12 @@ mod tests {
     fn read_again_without_the_note() {
         assert_eq!(read(&typed("Sam, the owner]\n", "one\ntwo", false).unwrap()), Some(("Sam the owner".into(), "one\ntwo".into())), "a name can't end the note");
         assert_eq!(read("hello"), None);
+    }
+
+    #[test]
+    fn a_picture_is_a_picture() {
+        let (text, pics) = pictures("look\n[Picture from the guest: /h/.config/marigold/remote/pictures/a.png]\n[Picture from the guest: /etc/x.png]\n[Picture from the guest: /h/marigold/remote/pictures/../../x.png]");
+        assert_eq!(pics, ["/h/.config/marigold/remote/pictures/a.png"]);
+        assert!(text.starts_with("look\n[Picture from the guest: /etc") && text.lines().count() == 3);
     }
 }

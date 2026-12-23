@@ -466,7 +466,7 @@ export function App() {
         <main ref={main} className="relative min-w-0 flex-1">
           {!row ? (
             <div className="pane h-full">
-              {data && (setup && setup.state !== "ready" && (data.error || setup.state === "no-agent" || setup.state === "no-sign-in") ? <SetUp setup={setup} /> : data.error ? <Empty alert title={t.unreachable} text={t.unreachableText} detail={data.error} /> : !rows.length && data.left?.length ? <OpenAgain left={data.left} /> : gone ? <Gone name={selected} others={rows.length > 0} /> : rows.length === 0 && <NoSessions setup={setup} onStart={startWith} />)}
+              {data && (setup && setup.state !== "ready" && (data.error || setup.state === "no-agent" || setup.state === "no-sign-in") ? <SetUp setup={setup} onJoin={() => setSettings("remote")} /> : data.error ? <Empty alert title={t.unreachable} text={t.unreachableText} detail={data.error} /> : !rows.length && data.left?.length ? <OpenAgain left={data.left} /> : gone ? <Gone name={selected} others={rows.length > 0} /> : rows.length === 0 && <NoSessions setup={setup} onJoin={() => setSettings("remote")} onStart={startWith} />)}
             </div>
           ) : (
             <Open.Provider value={open}>

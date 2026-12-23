@@ -155,7 +155,8 @@ fn user_item(t: &Text) -> Option<ChatItem> {
         return Some(ChatItem::You { text: body.trim().to_string(), cut: t.cut, from: Some(who), pics: Vec::new() });
     }
     if let Some((who, text)) = crate::remote::read(s) {
-        return Some(ChatItem::You { text, cut: t.cut, from: Some(format!("{}{who}", GUEST)), pics: Vec::new() });
+        let (text, pics) = crate::remote::pictures(&text);
+        return Some(ChatItem::You { text, cut: t.cut, from: Some(format!("{}{who}", GUEST)), pics });
     }
     Some(ChatItem::You { text: s.to_string(), cut: t.cut, from: None, pics: Vec::new() })
 }

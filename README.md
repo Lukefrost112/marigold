@@ -56,6 +56,7 @@ marigold attach footbridge  # the same session, in any terminal
 <tr><td nowrap><kbd>Shift</kbd> <kbd>Tab</kbd></td><td>sets how free it is: manual, accept edits, plan, auto</td></tr>
 <tr><td nowrap><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd></td><td>brings back old conversations, also those from before Marigold</td></tr>
 <tr><td nowrap>Hold <kbd>Space</kbd></td><td>and speak. The words are written on your own computer, with whisper.cpp, after a <a href="https://lukefrost112.github.io/marigold/guide.html#talk">one-time setup</a></td></tr>
+<tr><td nowrap>Remote</td><td>lets one person you trust <a href="https://lukefrost112.github.io/marigold/guide.html#remote">work in the sessions you choose</a>, from their own Marigold. Off until you switch it on</td></tr>
 <tr><td nowrap>Drag</td><td>sessions into projects. Give them colours, icons and pins. One doesn't move because it finished</td></tr>
 </table>
 
@@ -76,7 +77,7 @@ Then open **Marigold** from the Start menu. The same line updates it. No WSL yet
 
 **It needs** Windows 11, or 10 from version 2004 (64-bit Intel or AMD), with WSL 2, and in that Linux [Claude Code](https://code.claude.com/docs/en/setup), Google's [Antigravity CLI](https://antigravity.google/docs/cli/install) (`agy`, Gemini), or both.
 
-**It needs not** your money, an account or an administrator. Marigold itself never connects to the internet and reports nothing.
+**It needs not** your money, an account or an administrator. Marigold itself reports nothing, and connects to the internet only when you switch on Remote.
 
 > [!NOTE]
 > The window isn't signed, so Windows may call the publisher unknown, and a PC with Smart App Control on won't start it.
@@ -87,11 +88,11 @@ Then open **Marigold** from the Start menu. The same line updates it. No WSL yet
 
 | | |
 |---|---|
-| Linux | `marigold` and `marigold-keeper` in `~/.local/bin` |
+| Linux | `marigold`, `marigold-keeper` and `marigold-remote` in `~/.local/bin` |
 | Windows | the window in `%LOCALAPPDATA%\Programs\Marigold`, and a line in the Start menu. No administrator |
 | Claude Code | hooks in `~/.claude/settings.json`, after it asked you. The file from before Marigold is kept beside it |
 | Antigravity (Gemini) | one entry, `marigold-status`, in `~/.gemini/config/hooks.json`, after it asked you. The file from before Marigold is kept beside it |
-| Internet | the installer downloads the release and compares it with its checksums. Marigold itself never connects, has no account and reports nothing. Claude Code and Antigravity connect as they always do, and Marigold runs `agy usage` every ten minutes to show how much is left; a web page Claude made for you may load fonts or scripts from a few known addresses when you open it |
+| Internet | the installer downloads the release and compares it with its checksums. Marigold itself has no account, reports nothing, and connects only when you switch on Remote. Claude Code and Antigravity connect as they always do, and Marigold runs `agy usage` every ten minutes to show how much is left; a web page Claude made for you may load fonts or scripts from a few known addresses when you open it |
 
 To remove it:
 
@@ -109,6 +110,7 @@ curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh -s -- --remov
 |---|---|
 | [`crates/core`](crates/core) | The Linux half, in Rust. `marigold-keeper` holds the sessions, each in a terminal of its own, and answers on a socket in your user's folder. `marigold` is the command, the hooks and the MCP server |
 | [`app`](app) | The window: React, in a Tauri frame ([`src-tauri`](app/src-tauri)). It talks to the keeper through `wsl.exe` |
+| [`remote`](remote) | Remote: the sessions you share, and the line to somebody else's. [How](remote/DESIGN.md) |
 | [`site`](site) | The website |
 
 Claude Code runs unchanged: Marigold starts the `claude` you have, reads the conversation from the files it writes, and types into its terminal as you would.

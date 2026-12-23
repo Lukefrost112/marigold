@@ -42,7 +42,7 @@ export const Command = ({ children }: { children: string }) => (
 );
 
 /** What is still to do before the first session, one thing at a time. It looks again by itself. */
-export function SetUp({ setup }: { setup: Setup }) {
+export function SetUp({ setup, onJoin }: { setup: Setup; onJoin: () => void }) {
   const at = PARTS.indexOf(setup.state as (typeof PARTS)[number]);
   useEffect(() => {
     const again = setInterval(() => document.visibilityState === "visible" && void ask(), 4000);
@@ -79,13 +79,14 @@ export function SetUp({ setup }: { setup: Setup }) {
           })}
         </ol>
         <Button className="mt-6 -ms-4" onClick={() => void bridge.openLink(t.guideUrl)}>{t.guide}<Icon i={ArrowUpRight01Icon} size={16} /></Button>
+        <Button className="mt-6" onClick={onJoin}>{t.joinAsk}</Button>
       </div>
     </div>
   );
 }
 
 /** Everything is there, and nothing runs. */
-export function NoSessions({ setup, onStart }: { setup: Setup | null; onStart: (how: "new" | "resume") => void }) {
+export function NoSessions({ setup, onStart, onJoin }: { setup: Setup | null; onJoin: () => void; onStart: (how: "new" | "resume") => void }) {
   return (
     <div className="scroller grid min-h-0 flex-1 place-items-center overflow-y-auto p-8">
       <div className="first">
@@ -95,6 +96,7 @@ export function NoSessions({ setup, onStart }: { setup: Setup | null; onStart: (
           <Button className="main" onClick={() => onStart("new")}><Icon i={Add01Icon} />{t.newSession}</Button>
           <Button className="soft" onClick={() => onStart("resume")}><Icon i={WorkHistoryIcon} />{t.resume}</Button>
         </div>
+        <Button className="mt-2 -ms-4" onClick={onJoin}>{t.joinAsk}</Button>
         {setup && !setup.hooks && <HooksAsk />}
       </div>
     </div>

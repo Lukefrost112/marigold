@@ -2,7 +2,7 @@ import { ArrowDown01Icon, Tick02Icon, UserMultiple02Icon } from "@hugeicons/core
 import { DropdownMenu, Switch } from "radix-ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
-import { Command } from "./first";
+import { Command, useSetup } from "./first";
 import { goGuest, invite, keepInvite, type Can, type Ctl, type Glance, type Of, type Remote } from "./remote";
 import { t } from "./words";
 import { Button, cn, Dots, Icon } from "./ui";
@@ -51,8 +51,13 @@ export function HereLine({ onLook }: { onLook: () => void }) {
   );
 }
 
-/** Settings > Remote. */
+/** Settings > Remote. Without a Linux there is nothing to share, but one can still be a guest. */
 export function RemotePage() {
+  const setup = useSetup();
+  return setup && ["no-wsl", "no-linux", "no-helper"].includes(setup.state) ? <Join first /> : <><Mine /><Join /></>;
+}
+
+function Mine() {
   const [r, setR] = useState<Remote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -146,7 +151,6 @@ export function RemotePage() {
           )}
         </>
       )}
-      <Join />
     </div>
   );
 }
@@ -188,14 +192,14 @@ function LetIn({ words, busy, onYes, onNo }: { words: string; busy: boolean; onY
 }
 
 /** The other way round: somebody shares with you. */
-function Join() {
+function Join({ first }: { first?: boolean }) {
   const [had, setHad] = useState(invite);
   const [text, setText] = useState("");
   const good = /(^|[^0-9a-z])[0-9a-f]{64}($|[^0-9a-z])/i.test(text);
   const go = () => (keepInvite(text.trim()), goGuest(true));
   return (
-    <>
-      <h3 className="label mt-6 px-1">{t.remoteOther}</h3>
+    <div className="flex flex-col gap-2">
+      <h3 className={cn("label px-1", !first && "mt-6")}>{t.remoteOther}</h3>
       {had ? (
         <div className="setting"><Button className="soft" onClick={() => goGuest(true)}><Icon i={UserMultiple02Icon} size={18} />{t.joinOpen}</Button><Button onClick={() => (keepInvite(null), setHad(null))}>{t.joinForget}</Button></div>
       ) : (
@@ -205,6 +209,6 @@ function Join() {
           {text.trim() && !good && <small role="alert" className="text-danger">{t.joinBad}</small>}
         </form>
       )}
-    </>
+    </div>
   );
 }

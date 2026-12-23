@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "marigold"
-version = "0.1.25"
+version = "0.1.26"
 dependencies = [
  "anyhow",
  "marigold-core",
@@ -2825,7 +2825,7 @@ dependencies = [
 
 [[package]]
 name = "marigold-core"
-version = "0.1.25"
+version = "0.1.26"
 dependencies = [
  "anyhow",
  "libc",

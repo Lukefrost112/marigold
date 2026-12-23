@@ -187,7 +187,7 @@ fn act(guest: &str, name: &str, what: Act) -> Result<Value> {
                 // Only what `Picture` made, by its bare name.
                 let f = pictures().join(p);
                 if p.contains(['/', '\\']) || p.starts_with('.') || !f.is_file() { bail!("no such picture") }
-                text += &format!("\n[Picture from the guest: {}]", f.display());
+                text += &format!("\n{}{}]", marigold_core::remote::PICTURE, f.display());
             }
             let _one = keyboard(name);
             to_session(name)?;
@@ -456,7 +456,7 @@ fn look(mut o: Open, n: &Now) -> (Open, Vec<Tell>) {
             if o.tail.as_ref().is_none_or(|t| t.path() != f) { o.tail = Some(Tail::recent(f)); o.items.clear(); o.start = usize::MAX; }
             if let Some(u) = o.tail.as_mut().and_then(|t| t.poll()) { o.items.truncate(u.from); o.items.extend(u.items); o.queue = u.queue; }
             // Of what waits in the queue only the guest's own.
-            queue = o.queue.iter().filter_map(|q| remote::read(q).map(|r| r.1)).collect();
+            queue = o.queue.iter().filter_map(|q| remote::read(q).map(|r| remote::pictures(&r.1).0)).collect();
         }
     }
     if o.start > o.items.len() {

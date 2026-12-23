@@ -608,6 +608,7 @@ export const t = {
   look: "Look",
   fromGuest: (name: string) => `${its(name)}, your guest`,
   // The guest's side (guest.tsx)
+  joinAsk: "Somebody shares with you?",
   joinAbout: "Paste the invitation that the owner sent you. It works without WSL and without an agent on this computer.",
   invitation: "Invitation",
   joinGo: "Connect",

@@ -26,6 +26,7 @@ try {
       await o.goto(`${at}?knock`);
       await o.evaluate(() => (document.documentElement.style.zoom = "0.9"));
       assert.equal(await o.locator(".here").count(), 0, "nothing about sharing while it is off");
+      await o.locator("nav button.row").first().waitFor();
       await o.keyboard.press("Control+,");
       await o.getByRole("button", { name: "Remote", exact: true }).click();
       const sharing = o.getByRole("switch", { name: "Share my sessions" });
@@ -71,6 +72,7 @@ try {
       const shot = (n) => g.screenshot({ path: `shots/guest-${n}-${colorScheme}.png` });
       await g.goto(at);
       await g.evaluate(() => (document.documentElement.style.zoom = "0.9"));
+      await g.locator("nav button.row").first().waitFor();
       await g.keyboard.press("Control+,");
       await g.getByRole("button", { name: "Remote", exact: true }).click();
       await g.getByLabel("Invitation").fill("marigold-123");
@@ -115,6 +117,12 @@ try {
         await g.getByRole("heading", { name: text }).waitFor();
         await shot(q);
       }
+      // Somebody without WSL can still be a guest, and is told so where the setting up is.
+      await g.goto(`${at}?setup=no-wsl`);
+      await g.getByRole("button", { name: "Somebody shares with you?" }).click();
+      await g.getByRole("button", { name: "Open their sessions" }).waitFor();
+      assert.equal(await g.getByRole("switch", { name: "Share my sessions" }).count(), 0);
+      await shot("no-wsl");
       await g.goto(`${at}?remote&approve`);
       await g.locator("nav button.row", { hasText: "shopfront" }).click();
       await g.locator(".ask .choices button").first().click();
