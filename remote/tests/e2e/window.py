@@ -39,6 +39,8 @@ try:
 finally:
     if node: node.kill()
     for who in ["owner", "guest"]: subprocess.run(["taskkill.exe", "/IM", f"marigold-test-{who}.exe", "/T", "/F"], cwd="/mnt/c", capture_output=True)
+    # The test's own Edge, known by its profile folder.
+    subprocess.run(["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | ? { $_.CommandLine -like '*marigold-remote-windows*' } | % { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"], cwd="/mnt/c", capture_output=True)
     for a in apps: a.wait()
     sh("marigold-remote", "off", ok=False)
     for n in NAMES: sh("marigold", "kill", n, ok=False)

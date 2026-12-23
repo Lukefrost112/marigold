@@ -12,11 +12,13 @@ import { Open } from "./markdown";
 import { Leaving, Opens, useCalm } from "./motion";
 import { Face } from "./projects";
 import { extra, goGuest, invite, lineNow, onLine, onLost, type Can, type GuestRow, type Page } from "./remote";
+import { ModePick } from "./mode";
+import { LimitsLines } from "./foot";
 import { Side, type View } from "./side";
 import { TitleBar, useSessions } from "./app";
 import { Strip } from "./work";
 import { t } from "./words";
-import type { ChatEvent, Item, Question, Which } from "./types";
+import type { ChatEvent, Item, Mode, Question, Which } from "./types";
 import { Boundary, Button, Dots, Icon, IconButton, State } from "./ui";
 
 interface Chat { session: string; items: Item[]; earlier: boolean; queue: string[] }
@@ -59,6 +61,10 @@ export function GuestApp() {
   const [side, setSide] = useState<View | null>(null);
   const [which, setWhich] = useState<Which | null>(null);
   const [starting, setStarting] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [mode, setMode] = useState<{ session: string; mode: Mode | null } | null>(null);
+  const [turning, setTurning] = useState(false);
+  useEffect(() => ((extra.saved = setSaved), bridge.onMode(setMode)), []);
   const [again, setAgain] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
@@ -68,7 +74,7 @@ export function GuestApp() {
   const rows = useMemo(() => ordered(data?.rows ?? [], data?.projects) as GuestRow[], [data]);
   const row = rows.find((r) => r.name === selected) ?? null;
   useEffect(() => void (selected === null && rows[0] && setSelected(rows[0].name)), [rows, selected]);
-  const pick = (name: string) => (setSelected(name), setStarting(false), setAgain(null), setSide(null), setWhich(null), setError(null), settle());
+  const pick = (name: string) => (setSelected(name), setStarting(false), setAgain(null), setSaved(null), setSide(null), setWhich(null), setError(null), settle());
   const rooms = (data?.projects ?? []).filter((p) => (p as { new?: boolean }).new).map((p) => p.name);
   const may = (c: Can) => !!row?.can.includes(c);
   const { chat, question } = useChat(row?.name);
@@ -107,7 +113,7 @@ export function GuestApp() {
               </button>
             )) : null}
           </div>
-          <footer className="foot"><Button className="justify-start" onClick={() => goGuest(false)}><Icon i={ArrowLeft01Icon} size={18} />{t.toMine}</Button></footer>
+          <footer className="foot"><LimitsLines /><Button className="justify-start" onClick={() => goGuest(false)}><Icon i={ArrowLeft01Icon} size={18} />{t.toMine}</Button></footer>
         </nav>
         <main className="relative min-w-0 flex-1">
           {!had || !data ? <div className="pane h-full"><Before line={line} error={error} onAgain={join} /></div> : !row ? (
@@ -119,6 +125,7 @@ export function GuestApp() {
                   <header className="head">
                     <Face row={row} />
                     <div><h1 className="cut" dir="auto">{row.name}</h1><small className="cut">{t.agentIn(t.agents[row.agent], baseName(row.cwd))}</small></div>
+                    {row.agent === "claude" && may("write") && may("run") && mode?.session === row.name && mode.mode && <ModePick row={row} mode={mode.mode} only={["plan", "manual", "edits"]} busy={turning} disabled={!connected || turning || row.status !== "idle"} onPick={(to) => (setTurning(true), setError(null), void bridge.setMode(row.name, to).catch((e) => setError(String(e))).finally(() => setTurning(false)))} onClosed={() => {}} />}
                     {row.pages && may("write") && may("run") && <IconButton label={t.again} i={RefreshIcon} disabled={!connected} onClick={() => setAgain(row.name)} />}
                     {canFiles && (files.length > 0 || side) && <IconButton label={t.files} i={Files01Icon} aria-pressed={!!side} onClick={() => setSide(side ? null : (made[0] ?? files[0]!))} />}
                   </header>
@@ -137,6 +144,7 @@ export function GuestApp() {
                     <Opens>{waiting && chat && !question && !row.pages?.some((p) => p.plan) && <p className="strip bg-(--tint)">{t.asksOwner(row.name)}</p>}</Opens>
                     {may("run") && <Strip key={`runs ${row.name}`} show row={row} now={now} onOpen={setWhich} />}
                     <Opens>{queued.length > 0 && <Queue title={t.queue(t.agents[row.agent])} messages={queued} />}</Opens>
+                    <Opens>{saved && <p role="status" className="strip justify-between gap-3"><span className="min-w-0 [overflow-wrap:anywhere]">{t.savedTo(saved)}</span><Button className="flex-none" onClick={() => setSaved(null)}>{t.ok}</Button></p>}</Opens>
                     {may("write") ? <Composer key={`box ${row.name}`} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} /> : <p className="strip">{t.readsOnly}</p>}
                   </div>
                 </div>

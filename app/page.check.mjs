@@ -74,6 +74,57 @@ try {
       assert((await calls(o)).includes('remote {"do":"off"}'));
       await o.close();
 
+      // What waits for the owner, later sessions of a project, limits, and full control with its hours.
+      const w = await browser.newPage({ colorScheme, viewport: { width: 1200, height: 1500 } });
+      w.on("pageerror", (x) => problems.push(String(x)));
+      await w.goto(`${at}?shares&kept`);
+      await w.evaluate(() => (document.documentElement.style.zoom = "0.9"));
+      await w.locator(".here").waitFor();
+      await w.keyboard.press("Control+,");
+      await w.getByRole("button", { name: "Remote", exact: true }).click();
+      await w.getByText("npm publish").waitFor();
+      await w.getByRole("button", { name: "Bridges: Not shared" }).click();
+      await w.getByRole("menuitemradio", { name: /^Can read/ }).click();
+      const later = w.getByRole("switch", { name: "Bridges: New sessions are shared too" });
+      assert.equal(await later.getAttribute("aria-checked"), "false", "one that comes later is not shared by itself");
+      await w.screenshot({ path: `shots/remote-kept-${colorScheme}.png` });
+      await later.click();
+      await w.getByRole("switch", { name: "They see your limits" }).click();
+      await w.getByRole("button", { name: "Done", exact: true }).click();
+      await w.getByText("npm publish").waitFor({ state: "detached" });
+      await w.getByRole("radio", { name: "Go on, keep the question" }).click();
+      await w.getByText("Nothing is allowed by itself.").waitFor();
+      await w.getByRole("button", { name: "Give full control" }).click();
+      const all = w.getByRole("alertdialog");
+      await all.scrollIntoViewIfNeeded();
+      await w.screenshot({ path: `shots/remote-full-${colorScheme}.png` });
+      assert(!(await calls(w)).some((c) => c.includes('"full"')), "not before the hours are chosen");
+      await all.getByRole("button", { name: "6 hours" }).click();
+      const said = await calls(w);
+      for (const c of ['{"do":"later","project":"Bridges","on":true}', '{"do":"limits","on":true}', '{"do":"kept","at":1798060000}', '{"do":"full","hours":6}']) assert(said.includes(`remote ${c}`), c);
+      await w.keyboard.press("Escape");
+      await w.locator(".here[data-full]").getByText("Sam has full control, 6 h 0 min left").waitFor();
+      await w.screenshot({ path: `shots/remote-full-here-${colorScheme}.png` });
+      await w.close();
+
+      // A guest changes the mode, not to a freer one than there is to choose, sees the limits, and saves a file.
+      const m = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 900 } });
+      m.on("pageerror", (x) => problems.push(String(x)));
+      await m.goto(`${at}?remote&limits`);
+      await m.locator("nav button.row", { hasText: "footbridge" }).click();
+      await m.getByText("41%").waitFor();
+      await m.getByRole("button", { name: /^Mode: Manual|Manual/ }).first().click();
+      assert.equal(await m.getByRole("menuitemradio").count(), 3, "no auto for a guest");
+      await m.waitForTimeout(300);
+      await m.screenshot({ path: `shots/guest-mode-${colorScheme}.png` });
+      await m.getByRole("menuitemradio", { name: /^Plan/ }).click();
+      await m.waitForFunction(() => window.calls.some((c) => c.includes('"mode":{"to":"plan"}')));
+      await m.getByRole("button", { name: "Files" }).click();
+      await m.getByRole("button", { name: "Save to your downloads" }).click();
+      await m.getByText("Saved: C:").waitFor();
+      await m.screenshot({ path: `shots/guest-saved-${colorScheme}.png` });
+      await m.close();
+
       // The guest's side: from the invitation to the session.
       const g = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 900 } });
       g.on("pageerror", (x) => problems.push(String(x)));

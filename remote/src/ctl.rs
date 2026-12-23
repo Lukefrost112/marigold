@@ -28,6 +28,11 @@ pub enum Ctl {
     Away { away: Away },
     /// May they start sessions in this project?
     New { project: String, on: bool },
+    /// Are sessions shared that come later in this project?
+    Later { project: String, on: bool },
+    Limits { on: bool },
+    /// The owner has dealt with one that was kept for them.
+    Kept { at: u64 },
     /// 0: over.
     Full { hours: u32 },
     /// Let in the one who waits; the key is said again, so nobody else can have come in between.
@@ -50,11 +55,15 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::State => {}
         Ctl::On { hours } => { r.on = true; r.until = hours.map(|h| now() + u64::from(h.clamp(1, 24 * 14)) * 3600); }
         Ctl::Off => { r.on = false; r.until = None; r.full_until = None; }
-        Ctl::Give { of, can } => r.give(of, can),
+        Ctl::Give { of, can } => { let its = match &of { Of::Project { name } => in_project(name), _ => BTreeSet::new() }; r.give(of, can, its) }
         Ctl::Take { of } => r.shares.retain(|s| s.of != of),
-        Ctl::Private { name, on } => { if on { r.private.insert(name); } else { r.private.remove(&name); } }
+        Ctl::Private { name, on } => { if on { r.private.insert(name); } else { r.private.remove(&name); r.ids.remove(&name); } }
         Ctl::Away { away } => r.away = away,
         Ctl::New { project, on } => { if on { r.new_in.insert(project); } else { r.new_in.remove(&project); } }
+        Ctl::Later { project, on: true } => r.know(&project, None),
+        Ctl::Later { project, on: false } => { let its = in_project(&project); for s in &mut r.shares { if s.of == (Of::Project { name: project.clone() }) { s.knew = Some(its.clone()); } } }
+        Ctl::Limits { on } => r.limits = on,
+        Ctl::Kept { at } => crate::keep::done(at)?,
         Ctl::Full { hours } => r.full_until = (hours > 0).then(|| now() + u64::from(hours.min(24)) * 3600),
         Ctl::Allow { key, name } => {
             if state().waiting.is_none_or(|(k, _)| k != key) { bail!("they aren't waiting any more") }
@@ -65,9 +74,33 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::Refuse => private(&home().join("no"), b"")?,
         Ctl::Forget => { let _ = std::fs::remove_file(home().join("guest.json")); r.full_until = None; }
     }
+    if let Ok(l) = client::request_existing(&Request::List) { r.follow(&l.sessions); }
     if r != was { r.save(&path)?; }
     if r.is_on(now()) { start()?; }
     tell(&r)
+}
+
+fn in_project(project: &str) -> BTreeSet<String> {
+    let prefs = desk::prefs();
+    client::request_existing(&Request::List).map(|r| r.sessions).unwrap_or_default().into_iter().filter(|s| prefs.project_of(&s.name, &s.cwd) == Some(project)).map(|s| s.name).collect()
+}
+
+/// Private ones that have another name, or another program, since.
+pub fn follow(all: &[marigold_core::proto::SessionInfo]) -> Result<()> {
+    let edit = std::fs::File::create(home().join("edit.lock"))?;
+    edit.lock()?;
+    let mut r = Rights::read(&home().join("shares.json"))?;
+    if r.follow(all) { r.save(&home().join("shares.json"))?; }
+    Ok(())
+}
+
+/// The guest started this one themselves, in a project where they may.
+pub fn started(project: &str, name: &str) -> Result<()> {
+    let edit = std::fs::File::create(home().join("edit.lock"))?;
+    edit.lock()?;
+    let mut r = Rights::read(&home().join("shares.json"))?;
+    r.know(project, Some(name));
+    r.save(&home().join("shares.json"))
 }
 
 /// What Linux adds to the path of a program whose file was replaced.
@@ -115,8 +148,8 @@ fn tell(r: &Rights) -> Result<Value> {
     }).collect();
     let me = wire::key(&home().join("owner.key"))?.public();
     Ok(json!({
-        "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "shares": r.shares, "private": r.private, "new_in": r.new_in,
-        "sessions": sessions, "projects": prefs.projects.iter().map(|p| &p.name).collect::<Vec<_>>(), "folders": prefs.projects.iter().filter(|p| p.folder.is_some()).map(|p| &p.name).collect::<Vec<_>>(), "guest": Guest::read(), "state": state(), "invite": wire::invite(&me),
+        "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "shares": r.shares, "private": r.private, "new_in": r.new_in, "limits": r.limits, "kept": crate::keep::all(),
+        "sessions": sessions, "projects": prefs.projects.iter().map(|p| &p.name).collect::<Vec<_>>(), "folders": prefs.projects.iter().filter(|p| p.folder.is_some()).map(|p| &p.name).collect::<Vec<_>>(), "guest": Guest::read(), "state": if r.is_on(now()) { state() } else { State::default() }, "invite": wire::invite(&me),
     }))
 }
 

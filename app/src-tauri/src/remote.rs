@@ -28,7 +28,7 @@ pub fn remote_glance() -> serde_json::Value {
     let rights = read("shares.json").unwrap_or_default();
     let on = rights["on"] == true && rights["until"].as_u64().is_none_or(|t| now < t);
     let state = read("state.json").filter(|s| on && s["seen"].as_u64().is_some_and(|t| now < t + 20));
-    serde_json::json!({ "on": on, "runs": state.is_some(), "guest": read("guest.json"), "state": state })
+    serde_json::json!({ "on": on, "full_until": rights["full_until"].as_u64().filter(|t| on && now < *t), "runs": state.is_some(), "guest": read("guest.json"), "state": state })
 }
 
 #[derive(Default)]
@@ -73,7 +73,51 @@ pub fn remote_page(app: AppHandle, joined: State<'_, Joined>, name: String, port
     Ok(url)
 }
 
+/// A file they were given, into this computer's downloads. It is never opened from here, and nothing that is there is written over.
+#[tauri::command(async)]
+pub fn remote_save(app: AppHandle, name: String, data: String) -> Result<String, String> {
+    let bytes = wire::bytes(&data).map_err(|e| e.to_string())?;
+    let dir = match std::env::var_os("MARIGOLD_DOWNLOADS") {
+        Some(d) => d.into(),
+        None => app.path().download_dir().map_err(|e| e.to_string())?,
+    };
+    save(&dir, &name, &bytes).map(|p| p.display().to_string()).map_err(|e| e.to_string())
+}
+
+fn save(dir: &std::path::Path, name: &str, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
+    // The name is the other side's: one plain name, whatever it says.
+    let name: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(120).collect();
+    let name = name.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let device = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.chars().count() == 4);
+    let name = if name.is_empty() || device { format!("file {name}") } else { name.to_string() };
+    let (a, b) = name.rsplit_once('.').map_or((name.as_str(), String::new()), |(a, b)| (a, format!(".{b}")));
+    for i in 1..1000 {
+        let p = dir.join(if i == 1 { name.clone() } else { format!("{a} ({i}){b}") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+            Ok(mut f) => return std::io::Write::write_all(&mut f, bytes).map(|()| p),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("there are too many files with that name"))
+}
+
 #[tauri::command]
 pub fn remote_leave(joined: State<'_, Joined>) {
     *joined.0.lock().unwrap() = None;
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_name_from_the_other_side_stays_in_the_folder() {
+        let d = std::env::temp_dir().join(format!("marigold-save-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, is) in [("a.txt", "a.txt"), ("a.txt", "a (2).txt"), ("../../b.txt", "_.._b.txt"), ("c:\\x\\y.txt", "c__x_y.txt"), ("..", "file "), ("nul.txt", "file nul.txt")] {
+            let p = super::save(&d, n, b"x").unwrap();
+            assert_eq!((p.parent().unwrap(), p.file_name().unwrap().to_str().unwrap()), (d.as_path(), is), "{n}");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }

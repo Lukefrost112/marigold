@@ -1,5 +1,5 @@
 import type { Bridge } from "./bridge";
-import type { ChatEvent, QuestionEvent, Row, Sessions, Shown } from "./types";
+import type { ChatEvent, Limits, Mode, QuestionEvent, Row, Sessions, Shown } from "./types";
 
 /** What a guest may do in a session (remote/src/rights.rs). The owner's side says no by itself; this only keeps a button from lying. */
 export type Can = "see" | "write" | "answer" | "approve" | "run" | "files" | "pages";
@@ -8,10 +8,10 @@ export type GuestRow = Row & { can: Can[]; pages?: Page[] };
 export type Line = { line: "calling" } | { line: "wait"; words: string } | { line: "on" } | { line: "off"; refused: boolean };
 type Tell =
   | { list: { list: Sessions } } | { chat: { n: number; chat: ChatEvent } } | { question: { n: number; question: QuestionEvent["question"] } }
-  | { done: { id: number; ok: unknown; error: string | null } } | { wait: object } | { over: object } | { here: object };
+  | { mode: { n: number; mode: Mode | null } } | { done: { id: number; ok: unknown; error: string | null } } | { wait: object } | { over: object } | { here: object };
 
 /** Asked by the guest's own page, beside what the bridge has. Set by the bridge. */
-export const extra: { begin: (project: string, name: string) => Promise<string>; again: (name: string) => Promise<null> } = { begin: () => Promise.reject(""), again: () => Promise.reject("") };
+export const extra: { begin: (project: string, name: string) => Promise<string>; again: (name: string) => Promise<null>; saved: (where: string) => void } = { begin: () => Promise.reject(""), again: () => Promise.reject(""), saved: () => {} };
 
 /** The line to the owner, as the program (or the fake) has it. */
 export interface Wire {
@@ -20,6 +20,8 @@ export interface Wire {
   leave(): Promise<void>;
   /** In this computer's browser. */
   page(name: string, port: number): Promise<string>;
+  /** Into this computer's downloads; where it is then. */
+  save(name: string, data: string): Promise<string>;
   onLine(f: (l: Line) => void): () => void;
   onTell(f: (t: Tell) => void): () => void;
 }
@@ -45,7 +47,8 @@ export const onLine = (f: () => void) => (listeners.add(f), () => void listeners
 export function overTheLine(own: Bridge, wire: Wire): Bridge {
   let id = 0, n = 0, sessions: Sessions | null = null, open: string | null = null;
   const waiting = new Map<number, { ok: (v: never) => void; no: (e: string) => void }>();
-  const lists = new Set<(s: Sessions) => void>(), chats = new Set<(c: ChatEvent) => void>(), questions = new Set<(q: QuestionEvent) => void>();
+  const lists = new Set<(s: Sessions) => void>(), chats = new Set<(c: ChatEvent) => void>(), questions = new Set<(q: QuestionEvent) => void>(), modes = new Set<(m: { session: string; mode: Mode | null }) => void>(), limits = new Set<(l: Limits) => void>();
+  const used = () => (sessions as (Sessions & { limits?: Limits | null }) | null)?.limits ?? { claude: null, gemini: null };
   const shown = new Map<string, string>();
   const put = <T>(ask: (id: number) => object) =>
     new Promise<T>((ok, no) => {
@@ -64,9 +67,10 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
     listeners.forEach((f) => f());
   });
   wire.onTell((m) => {
-    if ("list" in m) (sessions = m.list.list), lists.forEach((f) => f(sessions!));
+    if ("list" in m) (sessions = m.list.list), lists.forEach((f) => f(sessions!)), limits.forEach((f) => f(used()));
     else if ("chat" in m) m.chat.n === n && chats.forEach((f) => f(m.chat.chat));
     else if ("question" in m) m.question.n === n && questions.forEach((f) => f({ session: open!, question: m.question.question }));
+    else if ("mode" in m) m.mode.n === n && modes.forEach((f) => f({ session: open!, mode: m.mode.mode }));
     else if ("done" in m) {
       const w = waiting.get(m.done.id);
       waiting.delete(m.done.id);
@@ -84,8 +88,8 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
       const lines = text.split("\n"), pics = lines.filter((l) => l.startsWith(PIC));
       return act(name, { say: { text: lines.filter((l) => !l.startsWith(PIC)).join("\n").trim() || "Look at this picture.", pics: pics.map((p) => p.slice(PIC.length)) } });
     },
-    sendNow: no, arrange: no, setMode: no, menuChoose: no, menuKey: no, menuClose: no, startSession: no, renameSession: no, stopSession: no, restartSession: no,
-    removeSession: no, restoreSessions: no, letGo: no, askSend: no, openOutside: no, openTerminal: no, termOpen: no, screen: no, setHooks: no, setSkill: no, setPlugin: no, makeFolder: no,
+    sendNow: no, arrange: no, menuChoose: no, menuKey: no, menuClose: no, startSession: no, renameSession: no, stopSession: no, restartSession: no,
+    removeSession: no, restoreSessions: no, letGo: no, askSend: no, openTerminal: no, termOpen: no, termInput: no, termResize: no, termDrawn: no, termClose: no, expandFolder: no, folders: no, browse: no, suggestName: no, skills: no, screen: no, setHooks: no, setSkill: no, setPlugin: no, makeFolder: no,
     askPlan: () => Promise.resolve(null), made: () => Promise.resolve([]), past: () => Promise.resolve([]),
     interrupt: (name) => act(name, { interrupt: {} }),
     answer: (name, q, i) => act(name, { answer: { text: q.text, key: q.choices[i]!.key, label: q.choices[i]!.label } }),
@@ -108,8 +112,16 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
     onSessions: (f) => (lists.add(f), () => void lists.delete(f)),
     onChat: (f) => (chats.add(f), () => void chats.delete(f)),
     onQuestion: (f) => (questions.add(f), () => void questions.delete(f)),
-    onMenu: none, onMode: none, onDraft: none, onLimits: none,
-    limits: () => Promise.resolve({ claude: null, gemini: null }),
+    setMode: (name, to) => act(name, { mode: { to } }).then(() => ({ mode: to!, found: true })),
+    onMode: (f) => (modes.add(f), () => void modes.delete(f)),
+    // There is nothing of theirs to open here: it is saved, and where is said.
+    openOutside: async (path) => {
+      const f = await act<{ name: string; data: string }>(open!, { get: { path } });
+      extra.saved(await wire.save(f.name, f.data));
+    },
+    onMenu: none, onDraft: none,
+    onLimits: (f) => (limits.add(f), () => void limits.delete(f)),
+    limits: () => Promise.resolve(used()),
   };
 }
 const PIC = "guest-picture:";
@@ -138,12 +150,13 @@ async function small(bytes: Uint8Array): Promise<string> {
 export type Of = { session: { name: string; cwd: string } } | { project: { name: string } };
 export interface Remote {
   on: boolean; until: number | null; away: "wait" | "go"; full_until: number | null;
-  shares: { of: Of; can: Can[] }[]; private: string[]; new_in?: string[]; folders?: string[];
+  /** `knew`: of a project, the sessions that were there. Missing: later ones are shared too. */
+  shares: { of: Of; can: Can[]; knew?: string[] }[]; private: string[]; new_in?: string[]; folders?: string[]; limits?: boolean; kept?: { at: number; name: string; what: string }[];
   sessions: { name: string; cwd: string; project: string | null; free: boolean; can: Can[]; private: boolean }[];
   projects: string[]; guest: { name: string; key: string } | null; state: Here; invite: string;
 }
 export interface Here { online: boolean; here: boolean; since: number | null; at: string | null; waiting: [key: string, words: string] | null }
-export interface Glance { on: boolean; runs: boolean; guest: { name: string } | null; state: Here | null }
+export interface Glance { on: boolean; full_until?: number | null; runs: boolean; guest: { name: string } | null; state: Here | null }
 export type Ctl =
   | { do: "state" | "off" | "refuse" | "forget" } | { do: "on"; hours?: number } | { do: "give"; of: Of; can: Can[] } | { do: "take"; of: Of }
-  | { do: "new"; project: string; on: boolean } | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "allow"; key: string; name: string };
+  | { do: "new" | "later"; project: string; on: boolean } | { do: "limits"; on: boolean } | { do: "kept"; at: number } | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "allow"; key: string; name: string };

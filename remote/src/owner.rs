@@ -4,7 +4,7 @@
 //! reads them again before every answer; a crash here takes no session with it.
 use crate::rights::{Away, Can, Rights};
 use crate::{pages, show};
-use crate::wire::{self, Act, Ask, Lines, Tell};
+use crate::wire::{self, Act, Ask, Calm, Lines, Tell};
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use iroh::endpoint::presets;
@@ -13,7 +13,7 @@ use marigold_core::agent::Agent;
 use marigold_core::chat::{self, ChatItem, Question, Tail};
 use marigold_core::prefs::SessionPrefs;
 use marigold_core::proto::{Request, SessionInfo, Status};
-use marigold_core::{client, live, paths, remote, transcript};
+use marigold_core::{client, live, mode, paths, remote, transcript};
 use marigold_host::{desk, files, work};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -80,7 +80,8 @@ pub fn now() -> u64 {
     live::now_ms() / 1000
 }
 
-pub fn log(what: &str) {
+/// False: it isn't written down. Then nothing is done for a guest either.
+pub fn log(what: &str) -> bool {
     let line = format!("{} {}\n", now(), what.replace('\n', " "));
     let p = paths::log_path().with_file_name("remote.log");
     if p.metadata().is_ok_and(|m| m.len() > 4_000_000) {
@@ -88,33 +89,35 @@ pub fn log(what: &str) {
     }
     let mut o = std::fs::OpenOptions::new();
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    let _ = o.create(true).append(true).open(p).and_then(|mut f| f.write_all(line.as_bytes()));
+    o.create(true).append(true).open(p).and_then(|mut f| f.write_all(line.as_bytes())).is_ok()
 }
 
 /// Everything a decision needs, read fresh. What can't be read allows nothing.
-struct Now {
-    all: Vec<SessionInfo>,
+pub(crate) struct Now {
+    pub all: Vec<SessionInfo>,
     records: HashMap<String, live::HookRecord>,
     prefs: SessionPrefs,
-    rights: Rights,
+    pub rights: Rights,
 }
 
 impl Now {
-    fn read() -> Result<Self> {
+    pub fn read() -> Result<Self> {
         let mut all = client::request_existing(&Request::List)?.sessions;
         let records = live::apply_from_disk(&mut all);
-        Ok(Now { all, records, prefs: desk::prefs(), rights: Rights::read(&home().join("shares.json")).unwrap_or_default() })
+        let mut rights = Rights::read(&home().join("shares.json")).unwrap_or_default();
+        if rights.follow(&all) { crate::ctl::follow(&all)?; }
+        Ok(Now { all, records, prefs: desk::prefs(), rights })
     }
 
     fn may(&self, name: &str, what: Can) -> Result<&SessionInfo> {
         self.rights.may(&self.all, &self.prefs, name, what, now()).map_err(anyhow::Error::msg)
     }
 
-    fn can(&self, s: &SessionInfo) -> BTreeSet<Can> {
+    pub fn can(&self, s: &SessionInfo) -> BTreeSet<Can> {
         self.rights.of(s, &self.prefs, now())
     }
 
-    fn tool(&self, s: &SessionInfo) -> Option<String> {
+    pub fn tool(&self, s: &SessionInfo) -> Option<String> {
         live::record_for(&self.records, s).and_then(|r| r.tool.clone())
     }
 
@@ -137,8 +140,8 @@ impl Now {
                 "color": self.prefs.color(&s.name), "icon": self.prefs.icons.get(&s.name), "pinned": self.prefs.pinned.contains(&s.name), "project": project, "pages": pages::of(s, &can), "can": can,
             }))
         }).collect();
-        for p in &self.rights.new_in { if !projects.contains(&p.as_str()) && self.rights.new_folder(&self.prefs, p, now()).is_some() { projects.push(p) } }
-        json!({ "rows": rows, "projects": projects.iter().map(|p| json!({ "name": p, "folder": null, "new": self.rights.new_folder(&self.prefs, p, now()).is_some() })).collect::<Vec<_>>(), "left": [], "error": null, "can_type": true })
+        for p in self.prefs.projects.iter().map(|p| &p.name) { if !projects.contains(&p.as_str()) && self.rights.new_folder(&self.prefs, p, now()).is_some() { projects.push(p) } }
+        json!({ "rows": rows, "projects": projects.iter().map(|p| json!({ "name": p, "folder": null, "new": self.rights.new_folder(&self.prefs, p, now()).is_some() })).collect::<Vec<_>>(), "left": [], "error": null, "can_type": true, "limits": self.rights.limits.then(desk::limits) })
     }
 }
 
@@ -153,17 +156,17 @@ fn chat_file(s: &SessionInfo, records: &HashMap<String, live::HookRecord>) -> Op
 }
 
 /// One at a time in a session's terminal.
-fn keyboard(session: &str) -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn keyboard(session: &str) -> std::sync::MutexGuard<'static, ()> {
     static ALL: Mutex<Option<HashMap<String, &'static Mutex<()>>>> = Mutex::new(None);
     let m: &'static Mutex<()> = ALL.lock().unwrap().get_or_insert_default().entry(session.into()).or_insert_with(|| Box::leak(Box::default()));
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn typed(name: &str, keys: &str, under: Option<&str>) -> Result<()> {
+pub(crate) fn typed(name: &str, keys: &str, under: Option<&str>) -> Result<()> {
     client::request_existing(&Request::Input { name: name.into(), text: keys.into(), enter: false, expect: under.map(Into::into) }).map(drop)
 }
 
-fn to_session(name: &str) -> Result<()> {
+pub(crate) fn to_session(name: &str) -> Result<()> {
     marigold_core::helpers::to_session(&mut marigold_core::helpers::Live(name))
 }
 
@@ -191,6 +194,7 @@ fn act(guest: &str, name: &str, what: Act) -> Result<Value> {
                 if !text.contains(remote::PICTURES) { text += &format!("\n\n{}", remote::PICTURES); }
                 text += &format!("\n{}", f.display());
             }
+            guest_turn(&n, name)?;
             let _one = keyboard(name);
             to_session(name)?;
             if let Some(why) = chat::in_the_way(name, &chat::live_screen(name)?) { bail!("{why}") }
@@ -220,6 +224,7 @@ fn act(guest: &str, name: &str, what: Act) -> Result<Value> {
             let (_, q) = open_question(&n, name).filter(|(s, _)| s.text == text).context("it isn't asking that any more")?;
             if show::asks(n.may(name, Can::Answer).ok().and_then(|s| n.tool(s)).as_deref(), &q) != show::Asks::Question { bail!("only the owner answers this one") }
             let answer = remote::plain(&answer).context("there is nothing in it")?;
+            guest_turn(&n, name)?;
             let _one = keyboard(name);
             done(chat::write_answer(&q, Some(&format!("(from the guest, not the owner) {}", answer.replace('\n', " "))), || chat::live_screen(name), |k, a| typed(name, k, Some(a))))
         }
@@ -239,6 +244,7 @@ fn act(guest: &str, name: &str, what: Act) -> Result<Value> {
             n.may(name, Can::Write)?;
             let s = n.may(name, Can::Run)?;
             let text = remote::typed(guest, &text, true).context("there is nothing in it")?;
+            guest_turn(&n, name)?;
             let _one = keyboard(name);
             done(work::say(s, &of, &text.replace('\n', " ")))
         }
@@ -258,7 +264,38 @@ fn act(guest: &str, name: &str, what: Act) -> Result<Value> {
             done(desk::restart_in(name, Some("default")))
         }
         Act::File { path } => file(&n.may(name, Can::Files)?.cwd, &path),
+        Act::Get { path } => {
+            let real = shared(&n.may(name, Can::Files)?.cwd, &path)?;
+            let long = real.metadata()?.len();
+            if long > 6_000_000 { bail!("it is too big to send ({} MB)", long / 1_000_000) }
+            Ok(json!({ "name": real.file_name().unwrap_or_default().to_string_lossy(), "data": base64::prelude::BASE64_STANDARD.encode(std::fs::read(&real)?) }))
+        }
+        Act::Mode { to } => {
+            n.may(name, Can::Write)?;
+            let s = n.may(name, Can::Run)?;
+            // On its way there it passes the freer ones: nothing may run meanwhile.
+            if s.status != Status::Idle { bail!("change the mode when it has finished") }
+            let _one = keyboard(name);
+            to_session(name)?;
+            let is = mode::read(&chat::live_screen(name)?).context("it doesn't say which mode it is in")?;
+            let mut set = SET.lock().unwrap_or_else(|e| e.into_inner());
+            let owners = set.get(name).filter(|(pid, _, last)| *pid == s.pid && *last == is).map_or(is, |(_, o, _)| *o);
+            let to = match to { Calm::Plan => "plan", Calm::Manual => "manual", Calm::Edits if matches!(owners, "edits" | "auto" | "bypass") => "edits", Calm::Edits => bail!("the owner has it ask before it edits") };
+            let got = mode::turn(Some(to), || chat::live_screen(name), |k, under| typed(name, k, Some(under)))?;
+            set.insert(name.into(), (s.pid, owners, got.mode));
+            if !got.found { bail!("it doesn't have that mode") }
+            Ok(Value::Null)
+        }
     }
+}
+
+/// session -> (its program, the mode the owner had it in, the one a guest put it in)
+static SET: Mutex<std::collections::BTreeMap<String, (Option<u32>, &'static str, &'static str)>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// From here on the session's hook stops the known commands ([`marigold_core::guard`]).
+pub(crate) fn guest_turn(n: &Now, name: &str) -> Result<()> {
+    let pid = n.all.iter().find(|s| s.name == name).and_then(|s| s.pid).context("it doesn't run")?;
+    marigold_core::guard::mark(pid).context("the owner's computer can't look after this turn")
 }
 
 /// A new session for the guest. Its name begins with theirs: so nothing is said about names that are taken by others.
@@ -275,6 +312,7 @@ fn begin(guest: &str, project: &str, name: &str) -> Result<Value> {
     while lately.front().is_some_and(|t| t.elapsed() > Duration::from_secs(3600)) { lately.pop_front(); }
     if lately.len() >= 6 { bail!("that is enough new sessions for this hour") }
     lately.push_back(Instant::now());
+    crate::ctl::started(project, &name)?;
     Ok(desk::start_asking(&name, &folder)?.into())
 }
 
@@ -283,7 +321,7 @@ fn pictures() -> PathBuf {
 }
 
 /// A file of the session's folder: not through a link out of it, and nothing that usually holds a secret.
-pub fn file(cwd: &str, path: &str) -> Result<Value> {
+fn shared(cwd: &str, path: &str) -> Result<PathBuf> {
     const NO: &str = "that file isn't shared";
     let root = std::fs::canonicalize(cwd).context(NO)?;
     let real = std::fs::canonicalize(files::absolute(path, cwd)).map_err(|_| anyhow::anyhow!(NO))?;
@@ -295,8 +333,13 @@ pub fn file(cwd: &str, path: &str) -> Result<Value> {
         l.starts_with('.') || ["secret", "credential", "password", "token", "id_rsa", "id_ed25519"].iter().any(|w| l.contains(w)) || [".pem", ".key", ".p12", ".pfx", ".kdbx", ".keystore", ".jks", ".sqlite", ".db"].iter().any(|e| l.ends_with(e))
     };
     if inside.components().any(|c| secret(&c.as_os_str().to_string_lossy())) { bail!(NO) }
+    if !real.is_file() { bail!("that isn't a file") }
+    Ok(real)
+}
+
+pub fn file(cwd: &str, path: &str) -> Result<Value> {
+    let real = shared(cwd, path)?;
     let m = real.metadata()?;
-    if !m.is_file() { bail!("that isn't a file") }
     let linux = real.to_string_lossy().into_owned();
     let kind = files::kind(&linux);
     let (mut text, mut data, mut cut) = (None, None, false);
@@ -347,9 +390,10 @@ pub async fn serve() -> Result<()> {
             tell_window(&State { online: true, ..Default::default() });
         }
     };
+    let keeps = async { loop { tokio::time::sleep(Duration::from_secs(3)).await; let _ = tokio::task::spawn_blocking(crate::keep::look).await; } };
     let off = async { let mut n = 0u32; while on() && !updated() { n += 1; if n % 12 == 0 { alive() } tokio::time::sleep(Duration::from_millis(400)).await } };
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! { _ = serve => {}, _ = off => {}, _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+    tokio::select! { _ = serve => {}, _ = keeps => {}, _ = off => {}, _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
     log("off");
     let _ = std::fs::remove_file(home().join("state.json"));
     let _ = tokio::time::timeout(Duration::from_secs(2), ep.close()).await;
@@ -401,8 +445,10 @@ struct Open {
     queue: Vec<String>,
     first: bool,
     question: Option<Value>,
+    mode: Option<Option<&'static str>>,
 }
 
+const NO_LOG: &str = "the owner's log can't be written, so nothing is done";
 const ITEMS: usize = 60;
 const BYTES: usize = 150_000;
 
@@ -425,14 +471,15 @@ async fn talk(guest: &Guest, who: EndpointId, c: &iroh::endpoint::Connection, mu
                 Ask::Open { name, n } => {
                     state.at = Now::read().ok().and_then(|x| x.may(&name, Can::See).ok().map(|_| name.clone()));
                     tell_window(&state);
-                    open = Some(Open { name, n, tail: None, items: vec![], start: 0, shown: vec![], queue: vec![], first: true, question: None });
+                    open = Some(Open { name, n, tail: None, items: vec![], start: 0, shown: vec![], queue: vec![], first: true, question: None, mode: None });
+                    log(&format!("opens {:?}", state.at.as_deref().unwrap_or("one that isn't shared")));
                     tick.reset_immediately();
                 }
                 Ask::New { id, project, name } => {
                     let (g, done) = (guest.name.clone(), done.clone());
                     if done.capacity() < 4 { continue }
                     tokio::task::spawn_blocking(move || {
-                        let r = begin(&g, &project, &name);
+                        let r = if log(&format!("{g} wants a session in {project:?}")) { begin(&g, &project, &name) } else { Err(anyhow::anyhow!(NO_LOG)) };
                         log(&format!("{g} starts {name:?} in {project:?}: {}", r.as_ref().map_or_else(|e| format!("{e:#}"), |v| v.to_string())));
                         let _ = done.blocking_send(match r { Ok(v) => Tell::Done { id, ok: Some(v), error: None }, Err(e) => Tell::Done { id, ok: None, error: Some(format!("{e:#}")) } });
                     });
@@ -447,7 +494,7 @@ async fn talk(guest: &Guest, who: EndpointId, c: &iroh::endpoint::Connection, mu
                     let (g, done) = (guest.name.clone(), done.clone());
                     let said = match &what { Act::Picture { .. } => "a picture".to_string(), w => serde_json::to_string(w).unwrap_or_default() };
                     tokio::task::spawn_blocking(move || {
-                        let r = act(&g, &name, what);
+                        let r = if log(&format!("asked in {name:?}: {said}")) { act(&g, &name, what) } else { Err(anyhow::anyhow!(NO_LOG)) };
                         log(&format!("{} in {name:?}: {said}{}", if r.is_ok() { "done" } else { "refused" }, r.as_ref().err().map(|e| format!(" ({e:#})")).unwrap_or_default()));
                         let _ = done.blocking_send(match r { Ok(v) => Tell::Done { id, ok: Some(v), error: None }, Err(e) => Tell::Done { id, ok: None, error: Some(format!("{e:#}")) } });
                     });
@@ -526,6 +573,8 @@ fn look(mut o: Open, n: &Now) -> (Open, Vec<Tell>) {
     let q = json!(open_question(n, &o.name).map(|(q, _)| q));
     if o.question.as_ref().is_none_or(|was| was["q"] != q) { news.push(Tell::Question { n: o.n, question: q.clone() }); }
     o.question = Some(json!({ "q": q, "queue": key }));
+    let mode = if can.contains(&Can::Run) { chat::live_screen(&o.name).ok().and_then(|t| mode::read(&t)) } else { None };
+    if o.mode != Some(mode) { news.push(Tell::Mode { n: o.n, mode: mode.map(Into::into) }); o.mode = Some(mode); }
     o.first = false;
     (o, news)
 }

@@ -30,7 +30,7 @@ function useLimits(): Limits | null {
 }
 
 /** One bar for each agent that says its numbers: Claude, Gemini, or both. */
-function LimitsLines() {
+export function LimitsLines() {
   const l = useLimits();
   if (!l || (!l.claude && !l.gemini)) return null;
   const c = l.claude, g = l.gemini, main = g && (g.week ?? g.five_hour);

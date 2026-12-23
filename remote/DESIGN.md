@@ -30,3 +30,9 @@ so another web site can't answer a plan. What never changes (`immutable`) is kep
 (full control doesn't include it), six an hour, and with the guest's name in front, so a taken name says nothing.
 
 Not there: a terminal, the mode, and limits.
+- **A guest's turn** (`crates/core/src/guard.rs`): what a guest writes marks the session's program (`turn/<pid>`), and its `PreToolUse` hook then denies the known
+  commands, in every mode, until the owner writes there. A prompt that starts with `[` or `<` (another session, a notification) doesn't end it.
+- **Kept for the owner** (`keep.rs`): with "go on", after a minute the "No" is pressed for a question the guest can't answer, it is put in `kept.json` first, and the
+  session is told that it isn't decided. Never a yes. One without a "No" waits.
+- **Projects** share the sessions they had when it was said (`Share::knew`); later ones only with the switch. Private ones are followed through a rename (`Rights::follow`).
+- **Every command has a rule**: `app/src/remote.test.ts` fails when the window learns one that a guest's side says nothing about.

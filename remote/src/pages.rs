@@ -218,7 +218,12 @@ pub async fn serve(guest: String, mut tx: SendStream, mut rx: RecvStream, may: i
         let n = rx.read(&mut b).await?.context("ended")?;
         body.extend(&b[..n]);
     }
-    if head.method != "GET" || bare == "/" { crate::owner::log(&format!("{guest} in {:?}: page {} {bare}", ask.name, head.method)); }
+    if (head.method != "GET" || bare == "/") && !crate::owner::log(&format!("{guest} in {:?}: page {} {bare}", ask.name, head.method)) { return say(&mut tx, &mut z, "503 Service Unavailable", "").await }
+    // What the session does with it is the guest's turn.
+    if head.method == "POST" && matches!(bare.as_str(), "/api/approve" | "/api/deny" | "/api/feedback") {
+        let name = ask.name.clone();
+        if tokio::task::spawn_blocking(move || crate::owner::guest_turn(&crate::owner::Now::read()?, &name)).await?.is_err() { return say(&mut tx, &mut z, "503 Service Unavailable", "").await }
+    }
     if page.plan && head.method == "POST" {
         match plan_body(&guest, &head.path, &body) { Ok(b) => body = b, Err(_) => return say(&mut tx, &mut z, "400 Bad Request", "").await }
     }

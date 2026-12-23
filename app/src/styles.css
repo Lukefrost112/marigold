@@ -598,6 +598,8 @@
   .chip small { margin-inline-start: 2px; }
   .here { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; padding: 2px 2px 2px 10px; border-radius: 14px; background: var(--lift); color: var(--dim); }
   .here[data-here] { color: var(--text); } .here[data-wants] { background: var(--tint); color: var(--text); }
+  .here[data-full] { background: var(--danger); color: var(--panel); } .here[data-full] .btn { color: inherit; }
+  .here[data-full] .cut { white-space: normal; padding-block: 6px; }
   .here-who { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; min-height: 36px; text-align: start; font-size: 14px; }
   .here-who svg { flex: none; }
   .four { margin-block: 14px; font: 600 22px/1.4 var(--font-mono); letter-spacing: 0; user-select: text; }

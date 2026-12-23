@@ -40,6 +40,9 @@ while True:
             h = json.dumps({"session_id": i, "hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode", "permission_mode": "plan", "cwd": os.getcwd(), "tool_input": {"plan": "# The bridge\n\n1. Build the span"}})
             r = subprocess.run(["plannotator"], input=h, capture_output=True, text=True, env={**os.environ, "BROWSER": "/bin/true", "PLANNOTATOR_BROWSER": "/bin/true"})
             put("assistant", [{"type": "text", "text": "plannotator said " + r.stdout}]); hook("Stop"); draw(PROMPT)
+        elif "\ntry " in t or t.startswith("try "):
+            r = subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": "PreToolUse", "session_id": i, "cwd": os.getcwd(), "tool_name": "Bash", "tool_input": {"command": t.rsplit("try ", 1)[1]}}), capture_output=True, text=True)
+            put("assistant", [{"type": "text", "text": "hook said " + (r.stdout or "nothing")}]); hook("Stop"); draw(PROMPT)
         elif t.endswith("serve"):
             out = os.environ["HOME"] + "/job.output"
             subprocess.Popen([sys.executable, "-u", "-m", "http.server", "--bind", "127.0.0.1", "0"], stdin=subprocess.DEVNULL, stdout=open(out, "w"), stderr=subprocess.STDOUT)

@@ -4,6 +4,8 @@ pub mod ctl;
 pub mod door;
 pub mod guest;
 #[cfg(unix)]
+pub mod keep;
+#[cfg(unix)]
 pub mod owner;
 #[cfg(unix)]
 pub mod pages;

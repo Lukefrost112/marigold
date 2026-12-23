@@ -347,6 +347,9 @@ pub fn run_hook(agy: bool) {
     let _ = write_atomic(&dir, &name, &rec);
     drop(_lock);
     if !agy {
+        if let Some(no) = crate::guard::hook(&v, &rec.pids) {
+            return println!("{no}");
+        }
         if let Some(yes) = crate::doing::allow(&v) {
             return println!("{yes}");
         }

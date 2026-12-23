@@ -19,6 +19,7 @@ pub mod client;
 pub mod gemini_usage;
 pub mod helpers;
 pub mod history;
+pub mod guard;
 #[cfg(unix)]
 pub mod hub;
 pub mod doing;

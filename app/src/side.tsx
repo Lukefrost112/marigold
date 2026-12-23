@@ -1,9 +1,10 @@
-import { ArrowDown01Icon, BrowserIcon, Cancel01Icon, File01Icon, FileEditIcon, Image01Icon, LinkSquare02Icon, Pdf01Icon, SourceCodeIcon, ViewIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, BrowserIcon, Cancel01Icon, Download01Icon, File01Icon, FileEditIcon, Image01Icon, LinkSquare02Icon, Pdf01Icon, SourceCodeIcon, ViewIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import hljs from "highlight.js/lib/common";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { bridge } from "./bridge";
+import { isGuest } from "./remote";
 import { t } from "./words";
 import { Markdown } from "./markdown";
 import { baseName, fileKind, parts, shortPath, type Change, type Line } from "./logic";
@@ -244,7 +245,7 @@ function FileView({ now, cwd, menu, close, onKey, onError }: { now: Output; cwd:
             {([[false, t.preview, ViewIcon], [true, t.code, SourceCodeIcon]] as const).map(([s, label, i]) => <IconButton key={label} label={label} i={i} aria-pressed={source === s} onClick={() => setSource(s)} />)}
           </div>
         )}
-        <IconButton label={now.url ? t.openClaude : t.openProgram} i={LinkSquare02Icon} onClick={outside} />
+        <IconButton label={now.url ? t.openClaude : isGuest() ? t.saveFile : t.openProgram} i={isGuest() ? Download01Icon : LinkSquare02Icon} onClick={outside} />
         {close}
       </header>
       <div className="min-h-0 flex-1">

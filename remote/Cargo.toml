@@ -6,6 +6,7 @@ license = "MIT"
 description = "Marigold's remote mode: a guest works in the sessions the owner shares"
 
 [dependencies]
+base64 = "0.22"
 anyhow = "1"
 flate2 = "1"
 iroh = "=1.7.0"
@@ -16,7 +17,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-ut
 [target.'cfg(unix)'.dependencies]
 marigold-core = { path = "../crates/core" }
 marigold-host = { path = "../app/src-tauri/host" }
-base64 = "0.22"
 nix = { version = "0.31", features = ["process"] }
 
 # Built by itself for Linux; the window takes it as a library.

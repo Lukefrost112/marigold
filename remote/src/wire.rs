@@ -39,9 +39,17 @@ pub enum Act {
     HelperChat { of: String, fresh: bool },
     Output { of: String },
     File { path: String },
+    /// The whole file, to keep.
+    Get { path: String },
+    Mode { to: Calm },
     /// Again from its own conversation, in Manual.
     Restart {},
 }
+
+/// The modes a guest can put a session in, and never a freer one than the owner did.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Calm { Plan, Manual, Edits }
 
 /// The first line of a stream of its own: which page. After it comes what the browser asked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,10 +69,15 @@ pub enum Tell {
     /// A `ChatEvent` of the page.
     Chat { n: u64, chat: Value },
     Question { n: u64, question: Value },
+    Mode { n: u64, mode: Option<String> },
     Done { id: u64, ok: Option<Value>, error: Option<String> },
     /// Sharing was switched off, or this guest was sent away.
     Over {},
     Here {},
+}
+
+pub fn bytes(base64: &str) -> Result<Vec<u8>> {
+    Ok(base64::Engine::decode(&base64::prelude::BASE64_STANDARD, base64)?)
 }
 
 pub async fn write<T: Serialize>(tx: &mut SendStream, v: &T) -> Result<()> {
@@ -175,6 +188,7 @@ mod tests {
             r#"{"do":{"id":1,"name":"a","what":{"mode":{"to":"bypass"}}}}"#,
             r#"{"new":{"id":1,"project":"P","name":"a","folder":"/etc"}}"#,
             r#"{"do":{"id":1,"name":"a","what":{"restart":{"mode":"auto"}}}}"#,
+            r#"{"do":{"id":1,"name":"a","what":{"mode":{"to":"auto"}}}}"#,
             r#""list""#,
         ] {
             assert!(serde_json::from_str::<Ask>(l).is_err(), "{l}");

@@ -218,6 +218,7 @@ const wire: Wire = {
   ask: (ask) => invoke("remote_ask", { ask }),
   leave: () => invoke("remote_leave"),
   page: (name, port) => invoke("remote_page", { name, port }),
+  save: (name, data) => invoke("remote_save", { name, data }),
   onLine: (f) => on("remote-line", f),
   onTell: (f) => on("remote-tell", f),
 };

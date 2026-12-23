@@ -3,7 +3,7 @@ use anyhow::Result;
 use marigold_core::prefs::SessionPrefs;
 use marigold_core::proto::{SessionInfo, Status};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
 
@@ -34,7 +34,7 @@ pub const ALL: [Can; 7] = [See, Write, Answer, Approve, Run, Files, Pages];
 pub enum Of {
     /// Only while it runs in this folder: another session that takes the name later isn't it.
     Session { name: String, cwd: String },
-    /// All of a project, also the ones that come later.
+    /// The sessions of a project ([`Share::knew`]).
     Project { name: String },
 }
 
@@ -42,6 +42,9 @@ pub enum Of {
 pub struct Share {
     pub of: Of,
     pub can: BTreeSet<Can>,
+    /// Of a project: the sessions it was said about. One that comes later isn't shared until the owner says so. None: all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knew: Option<BTreeSet<String>>,
 }
 
 /// When a session needs the owner and they are away.
@@ -66,6 +69,10 @@ pub struct Rights {
     pub full_until: Option<u64>,
     /// Projects in whose folder they may start sessions. Said apart from everything else, full control too.
     pub new_in: BTreeSet<String>,
+    /// They see how much of the owner's week is used.
+    pub limits: bool,
+    /// Who the private ones are (program, when it was made): one that gets another name stays private.
+    pub ids: BTreeMap<String, (u32, u64)>,
 }
 
 impl Rights {
@@ -107,10 +114,21 @@ impl Rights {
         }
         // What is said about the session itself counts, not what its project says: less there is less.
         let own = self.shares.iter().find(|x| matches!(&x.of, Of::Session { name, cwd } if *name == s.name && *cwd == s.cwd));
-        let project = || prefs.project_of(&s.name, &s.cwd).and_then(|p| self.shares.iter().find(|x| matches!(&x.of, Of::Project { name } if name == p)));
+        let project = || prefs.project_of(&s.name, &s.cwd).and_then(|p| self.shares.iter().find(|x| matches!(&x.of, Of::Project { name } if name == p) && x.knew.as_ref().is_none_or(|k| k.contains(&s.name))));
         let can = own.or_else(project).map(|x| x.can.clone()).unwrap_or_default();
         // Nothing else means anything without it.
         if can.contains(&See) { can } else { BTreeSet::new() }
+    }
+
+    /// The private ones under the names they have now. True: something is new, and to be kept.
+    pub fn follow(&mut self, all: &[SessionInfo]) -> bool {
+        let mut new = false;
+        for s in all {
+            let Some(id) = s.pid.map(|p| (p, s.created)) else { continue };
+            if !self.private.contains(&s.name) && self.ids.values().any(|i| *i == id) { self.private.insert(s.name.clone()); }
+            if self.private.contains(&s.name) && self.ids.get(&s.name) != Some(&id) { self.ids.insert(s.name.clone(), id); new = true; }
+        }
+        new
     }
 
     /// The one place that says yes.
@@ -129,17 +147,28 @@ impl Rights {
     /// The folder a new session of theirs would be in. What is shared of it is what the project gives.
     pub fn new_folder<'a>(&self, prefs: &'a SessionPrefs, project: &str, now: u64) -> Option<&'a str> {
         let shared = self.shares.iter().any(|s| matches!(&s.of, Of::Project { name } if name == project) && s.can.contains(&See) && s.can.contains(&Write));
-        if !self.is_on(now) || !shared || !self.new_in.contains(project) { return None }
+        if !self.is_on(now) || !(self.full(now) || shared && self.new_in.contains(project)) { return None }
         prefs.projects.iter().find(|p| p.name == project)?.folder.as_deref()
     }
 
-    pub fn give(&mut self, of: Of, can: BTreeSet<Can>) {
+    /// `now`: the sessions a project has.
+    pub fn give(&mut self, of: Of, can: BTreeSet<Can>, now: BTreeSet<String>) {
+        // Another choice for the same project says nothing about what came since.
+        let had = self.shares.iter().find(|s| s.of == of && s.can.contains(&See)).map(|s| s.knew.clone());
+        let knew = if matches!(of, Of::Project { .. }) { had.unwrap_or(Some(now)) } else { None };
         self.shares.retain(|s| match (&s.of, &of) {
             (Of::Session { name: a, .. }, Of::Session { name: b, .. }) | (Of::Project { name: a }, Of::Project { name: b }) => a != b,
             _ => true,
         });
         // Kept when it is empty: a session taken out of a shared project.
-        self.shares.push(Share { of, can });
+        self.shares.push(Share { of, can, knew });
+    }
+
+    /// One more of a project's: the guest started it themselves, or (None) all that come.
+    pub fn know(&mut self, project: &str, name: Option<&str>) {
+        for s in self.shares.iter_mut().filter(|s| matches!(&s.of, Of::Project { name } if name == project)) {
+            match (name, &mut s.knew) { (Some(n), Some(k)) => { k.insert(n.into()); } (None, k) => *k = None, _ => {} }
+        }
     }
 }
 
@@ -161,7 +190,7 @@ mod tests {
     fn nothing_until_it_is_on_and_given() {
         let (all, p) = ([s("a", "/a")], prefs());
         let mut r = Rights::default();
-        r.give(one("a"), [See, Write].into());
+        r.give(one("a"), [See, Write].into(), BTreeSet::new());
         assert_eq!(r.may(&all, &p, "a", See, 10), Err(NOT_SHARED));
         r.on = true;
         assert!(r.may(&all, &p, "a", Write, 10).is_ok());
@@ -174,7 +203,7 @@ mod tests {
     fn not_shared_and_not_there_are_one_answer() {
         let (all, p) = ([s("a", "/a"), s("secret", "/s")], prefs());
         let mut r = Rights { on: true, ..Default::default() };
-        r.give(one("a"), [See].into());
+        r.give(one("a"), [See].into(), BTreeSet::new());
         for n in ["secret", "nothing", "A", "a ", "", "a\0", "../a"] {
             for c in ALL { assert_eq!(r.may(&all, &p, n, c, 0), Err(NOT_SHARED), "{n:?}"); }
         }
@@ -186,23 +215,44 @@ mod tests {
     fn private_beats_everything() {
         let (all, p) = ([s("a", "/a"), s("b", "/p/b")], prefs());
         let mut r = Rights { on: true, full_until: Some(100), private: ["a".to_string()].into(), ..Default::default() };
-        r.give(one("a"), ALL.into());
+        r.give(one("a"), ALL.into(), BTreeSet::new());
         assert_eq!(r.may(&all, &p, "a", See, 0), Err(NOT_SHARED));
         assert!(r.may(&all, &p, "b", Approve, 0).is_ok(), "full control: all the others");
         assert_eq!(r.may(&all, &p, "b", See, 100), Err(NOT_SHARED), "and it ends by itself");
     }
 
     #[test]
+    fn one_that_comes_later_or_gets_another_name() {
+        let (mut all, p) = ([s("x", "/p/x"), s("y", "/p/y")], prefs());
+        let mut r = Rights { on: true, ..Default::default() };
+        let of = || Of::Project { name: "P".into() };
+        r.give(of(), [See].into(), ["x".into()].into());
+        assert_eq!(r.may(&all, &p, "y", See, 0), Err(NOT_SHARED), "it came later");
+        r.give(of(), [See, Write].into(), ["x".into(), "y".into()].into());
+        assert_eq!(r.may(&all, &p, "y", See, 0), Err(NOT_SHARED), "another choice doesn't take it in");
+        r.know("P", Some("y"));
+        assert!(r.may(&all, &p, "y", Write, 0).is_ok());
+        r.know("P", None);
+        r.private.insert("x".into());
+        (all[0].pid, all[1].pid) = (Some(7), Some(8));
+        assert!(r.follow(&all) && !r.follow(&all));
+        all[0].name = "z".into();
+        assert!(r.follow(&all));
+        assert_eq!(r.may(&all, &p, "z", See, 0), Err(NOT_SHARED), "still private");
+        assert!(r.may(&all, &p, "y", See, 0).is_ok());
+    }
+
+    #[test]
     fn a_project_and_one_of_its_sessions() {
         let (all, p) = ([s("x", "/p/x"), s("y", "/p/y")], prefs());
         let mut r = Rights { on: true, ..Default::default() };
-        r.give(Of::Project { name: "P".into() }, [See, Write].into());
+        r.give(Of::Project { name: "P".into() }, [See, Write].into(), ["x".into(), "y".into()].into());
         assert!(r.may(&all, &p, "x", Write, 0).is_ok());
-        r.give(Of::Session { name: "x".into(), cwd: "/p/x".into() }, [See].into());
+        r.give(Of::Session { name: "x".into(), cwd: "/p/x".into() }, [See].into(), BTreeSet::new());
         assert!(r.may(&all, &p, "x", Write, 0).is_err() && r.may(&all, &p, "x", See, 0).is_ok(), "less for one is less");
-        r.give(Of::Session { name: "x".into(), cwd: "/p/x".into() }, [].into());
+        r.give(Of::Session { name: "x".into(), cwd: "/p/x".into() }, [].into(), BTreeSet::new());
         assert_eq!(r.may(&all, &p, "x", See, 0), Err(NOT_SHARED), "taken out of it");
-        r.give(Of::Session { name: "y".into(), cwd: "/p/y".into() }, [Write].into());
+        r.give(Of::Session { name: "y".into(), cwd: "/p/y".into() }, [Write].into(), BTreeSet::new());
         assert_eq!(r.may(&all, &p, "y", Write, 0), Err(NOT_SHARED), "no writing without seeing");
     }
 
@@ -210,10 +260,11 @@ mod tests {
     fn new_sessions_only_where_it_was_said() {
         let p = prefs();
         let mut r = Rights { on: true, full_until: Some(100), ..Default::default() };
-        assert_eq!(r.new_folder(&p, "P", 0), None, "not by full control");
+        assert_eq!(r.new_folder(&p, "P", 0), Some("/p"), "full control: everywhere there is a folder");
+        r.full_until = None;
         r.new_in.insert("P".into());
         assert_eq!(r.new_folder(&p, "P", 0), None, "nor where they could not write");
-        r.give(Of::Project { name: "P".into() }, [See, Write].into());
+        r.give(Of::Project { name: "P".into() }, [See, Write].into(), ["x".into(), "y".into()].into());
         assert_eq!(r.new_folder(&p, "P", 0), Some("/p"));
         assert_eq!(r.new_folder(&p, "Q", 0), None);
         r.on = false;
@@ -228,7 +279,7 @@ mod tests {
         let f = d.join("shares.json");
         assert_eq!(Rights::read(&f).unwrap(), Rights::default());
         let mut r = Rights { on: true, ..Default::default() };
-        r.give(one("a"), [See].into());
+        r.give(one("a"), [See].into(), BTreeSet::new());
         r.save(&f).unwrap();
         assert_eq!(Rights::read(&f).unwrap(), r);
         assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);

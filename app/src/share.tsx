@@ -41,10 +41,10 @@ export function HereLine({ onLook }: { onLook: () => void }) {
   const g = useGlance();
   const [failed, setFailed] = useState(false);
   if (!g?.on) return null;
-  const { guest, state } = g, wants = !!state?.waiting;
+  const { guest, state } = g, wants = !!state?.waiting, full = g.full_until && guest ? g.full_until : null;
   return (
-    <div className="here" data-here={state?.here || undefined} data-wants={wants || undefined} role="status">
-      <button type="button" className="here-who" onClick={onLook}><Icon i={UserMultiple02Icon} size={18} /><span className="cut flex-1">{wants ? t.wantsIn : guest && state?.here ? (state.at ? t.isIn(guest.name, state.at) : t.isHere(guest.name)) : t.isOn}</span></button>
+    <div className="here" data-here={state?.here || undefined} data-wants={wants || undefined} data-full={(!wants && !!full) || undefined} role="status">
+      <button type="button" className="here-who" onClick={onLook}><Icon i={UserMultiple02Icon} size={18} /><span className="cut flex-1">{wants ? t.wantsIn : full ? t.fullLeft(guest!.name, full - Date.now() / 1000) : guest && state?.here ? (state.at ? t.isIn(guest.name, state.at) : t.isHere(guest.name)) : t.isOn}</span></button>
       {wants ? <Button onClick={onLook}>{t.look}</Button> : <Button onClick={() => void bridge.remote({ do: "off" }).then(() => (setFailed(false), peek()), () => setFailed(true))}>{failed ? t.tryAgain : t.cutOff}</Button>}
     </div>
   );
@@ -60,7 +60,7 @@ function Mine() {
   const [r, setR] = useState<Remote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sure, setSure] = useState<{ title: string; text: string; yes: string; go: () => void } | null>(null);
+  const [sure, setSure] = useState<{ title: string; text: string; yes: string; go: () => void; more?: [string, () => void][] } | null>(null);
   const run = async (c: Ctl) => {
     setBusy(true);
     try {
@@ -119,12 +119,24 @@ function Mine() {
             </div>
           )}
 
+          {!!r.kept?.length && (
+            <div className="sure" role="group" aria-label={t.kept}>
+              <b>{t.kept}</b>
+              {r.kept.map((k) => (
+                <div key={k.at} className="flex items-start gap-3">
+                  <span className="min-w-0 flex-1"><span className="cut block">{k.name}, {clock(k.at)}</span><small className="line-clamp-4 whitespace-pre-line [overflow-wrap:anywhere]" dir="auto">{k.what}</small></span>
+                  <Button className="flex-none" onClick={() => void run({ do: "kept", at: k.at })}>{t.keptDone}</Button>
+                </div>
+              ))}
+              <small>{t.keptText}</small>
+            </div>
+          )}
           <h3 className="label mt-4 px-1">{t.whatTheyCan}</h3>
           {sure && (
             <div className="sure" role="alertdialog" aria-label={sure.title}>
               <b>{sure.title}</b>
               <p>{sure.text}</p>
-              <div className="flex justify-end gap-2"><Button autoFocus onClick={() => setSure(null)}>{t.cancel}</Button><Button className="danger" onClick={() => (sure.go(), setSure(null))}>{sure.yes}</Button></div>
+              <div className="flex justify-end gap-2"><Button autoFocus onClick={() => setSure(null)}>{t.cancel}</Button><Button className="danger" onClick={() => (sure.go(), setSure(null))}>{sure.yes}</Button>{sure.more?.map(([w, f]) => <Button key={w} className="danger" onClick={() => (f(), setSure(null))}>{w}</Button>)}</div>
             </div>
           )}
           {r.projects.filter((p) => r.sessions.some((s) => s.project === p)).map((p) => {
@@ -133,6 +145,12 @@ function Mine() {
             return (
               <div key={`p ${p}`}>
                 <Row name={p} under={t.inProject(its.length)} level={levelOf(own?.can ?? [])} onPick={(l) => give({ project: { name: p } }, p, its.some((s) => s.free), l)} />
+                {own?.can.includes("see") && (
+                  <label className="setting ms-4">
+                    <span className="flex flex-col"><span>{t.later}</span><small>{own.knew && its.some((s) => !own.knew!.includes(s.name)) ? t.laterSome(its.filter((s) => !own.knew!.includes(s.name)).map((s) => s.name)) : t.laterText}</small></span>
+                    <Switch.Root className="switch" aria-label={`${p}: ${t.later}`} checked={!own.knew} disabled={busy} onCheckedChange={(on) => void run({ do: "later", project: p, on })}><Switch.Thumb className="switch-thumb" /></Switch.Root>
+                  </label>
+                )}
                 {own?.can.includes("write") && r.folders?.includes(p) && (
                   <label className="setting ms-4">
                     <span className="flex flex-col"><span>{t.mayStart}</span><small>{t.mayStartText}</small></span>
@@ -152,11 +170,16 @@ function Mine() {
             <div role="radiogroup" aria-labelledby="away" className="-ms-4 flex gap-1">
               {(["wait", "go"] as const).map((a) => <Button key={a} role="radio" aria-checked={r.away === a} onClick={() => void run({ do: "away", away: a })}>{a === "wait" ? t.awayWait : t.awayGo}</Button>)}
             </div>
+            <small>{r.away === "go" ? t.awayGoText : t.awayWaitText}</small>
           </div>
+          <label className="setting">
+            <span className="flex flex-col"><span>{t.shareLimits}</span><small>{t.shareLimitsText}</small></span>
+            <Switch.Root className="switch" aria-label={t.shareLimits} checked={!!r.limits} disabled={busy} onCheckedChange={(on) => void run({ do: "limits", on })}><Switch.Thumb className="switch-thumb" /></Switch.Root>
+          </label>
           {r.guest && (
             <div className="setting">
               <span className="flex flex-col"><span>{t.full}</span><small>{r.full_until ? t.fullOn(clock(r.full_until)) : t.fullText}</small></span>
-              <Button className={cn("flex-none", r.full_until && "soft")} disabled={!r.on} onClick={() => (r.full_until ? void run({ do: "full", hours: 0 }) : setSure({ title: t.fullSure, text: t.fullSureText(who), yes: t.fullGo, go: () => void run({ do: "full", hours: 1 }) }))}>{r.full_until ? t.fullEnd : t.fullGo}</Button>
+              <Button className={cn("flex-none", r.full_until && "soft")} disabled={!r.on} onClick={() => (r.full_until ? void run({ do: "full", hours: 0 }) : setSure({ title: t.fullSure, text: t.fullSureText(who), yes: t.hours(2), go: () => void run({ do: "full", hours: 2 }), more: [6, 12].map((h) => [t.hours(h), () => void run({ do: "full", hours: h })]) }))}>{r.full_until ? t.fullEnd : t.fullGo}</Button>
             </div>
           )}
         </>
