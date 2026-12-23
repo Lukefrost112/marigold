@@ -28,7 +28,7 @@ pub fn remote_glance() -> serde_json::Value {
     let rights = read("shares.json").unwrap_or_default();
     let on = rights["on"] == true && rights["until"].as_u64().is_none_or(|t| now < t);
     let state = read("state.json").filter(|s| on && s["seen"].as_u64().is_some_and(|t| now < t + 20));
-    serde_json::json!({ "on": on, "full_until": rights["full_until"].as_u64().filter(|t| on && now < *t), "runs": state.is_some(), "guest": read("guest.json"), "state": state })
+    serde_json::json!({ "on": on, "full_until": rights["full_until"].as_u64().filter(|t| on && now < *t), "runs": state.is_some(), "guest": read("guest.json"), "wishes": read("wishes.json").and_then(|w| w.as_array().map(|l| l.iter().filter(|w| w["no"] != true).count())).unwrap_or(0), "state": state })
 }
 
 #[derive(Default)]
@@ -45,8 +45,9 @@ pub fn remote_join(app: AppHandle, joined: State<'_, Joined>, invite: String) ->
     let mut slot = joined.0.lock().unwrap();
     *slot = None; // the old line ends first
     let to = app.clone();
+    let secret = secret(&key).map_err(|e| format!("{e:#}"))?;
     *slot = Some(
-        guest::start(owner, key, move |n| {
+        guest::start(owner, secret, key.with_file_name("pages"), move |n| {
             let _ = match n {
                 News::Line(l) => to.emit("remote-line", l),
                 News::Tell(t) => to.emit("remote-tell", t),
@@ -55,6 +56,56 @@ pub fn remote_join(app: AppHandle, joined: State<'_, Joined>, invite: String) ->
         .map_err(|e| format!("{e:#}"))?,
     );
     Ok(())
+}
+
+/// Who this computer is to the owner. On Windows it stands with the passwords, not in a file.
+#[cfg(windows)]
+fn secret(file: &std::path::Path) -> anyhow::Result<wire::SecretKey> {
+    let name = std::env::var("MARIGOLD_GUEST_VAULT").unwrap_or("Marigold remote guest".into());
+    if let Some(k) = vault::get(&name).and_then(|b| wire::key_of(&b)) { return Ok(k) }
+    // One of before 0.1.29 moves over: the owner knows that one.
+    let k = if file.is_file() { wire::key(file)? } else { wire::new_key() };
+    if vault::put(&name, &k.to_bytes()) && vault::get(&name).as_deref() == Some(&k.to_bytes()[..]) {
+        let _ = std::fs::remove_file(file);
+        return Ok(k);
+    }
+    // It takes nothing (a company can forbid that): the file then, as before.
+    wire::key(file)
+}
+
+#[cfg(not(windows))]
+fn secret(file: &std::path::Path) -> anyhow::Result<wire::SecretKey> {
+    wire::key(file)
+}
+
+/// Windows' own store for passwords (Credential Manager), which it keeps encrypted for this user.
+#[cfg(windows)]
+mod vault {
+    use windows_sys::Win32::Security::Credentials::{CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredFree, CredReadW, CredWriteW};
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    pub fn get(name: &str) -> Option<Vec<u8>> {
+        let mut c: *mut CREDENTIALW = std::ptr::null_mut();
+        // SAFETY: the name ends with a zero; what comes back is copied before it is freed.
+        unsafe {
+            if CredReadW(wide(name).as_ptr(), CRED_TYPE_GENERIC, 0, &mut c) == 0 || c.is_null() { return None }
+            let b = (!(*c).CredentialBlob.is_null()).then(|| std::slice::from_raw_parts((*c).CredentialBlob, (*c).CredentialBlobSize as usize).to_vec());
+            CredFree(c.cast());
+            b
+        }
+    }
+
+    pub fn put(name: &str, secret: &[u8]) -> bool {
+        let (mut name, mut user, mut b) = (wide(name), wide("guest"), secret.to_vec());
+        // SAFETY: all of it is only read, and lives until the call is over.
+        unsafe {
+            let c = CREDENTIALW { Type: CRED_TYPE_GENERIC, TargetName: name.as_mut_ptr(), CredentialBlobSize: b.len() as u32, CredentialBlob: b.as_mut_ptr(), Persist: CRED_PERSIST_LOCAL_MACHINE, UserName: user.as_mut_ptr(), ..std::mem::zeroed() };
+            CredWriteW(&c, 0) != 0
+        }
+    }
 }
 
 #[tauri::command]

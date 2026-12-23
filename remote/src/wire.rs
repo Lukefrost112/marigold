@@ -1,7 +1,8 @@
 //! What the two sides say to each other: one JSON line each. What a guest can ask for is all here, and nothing else exists.
 use anyhow::{Result, bail};
 use iroh::endpoint::{RecvStream, SendStream};
-use iroh::{EndpointId, SecretKey};
+use iroh::EndpointId;
+pub use iroh::SecretKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -19,6 +20,8 @@ pub enum Ask {
     Do { id: u64, name: String, what: Act },
     /// A session of their own in one of the projects; gives back its name.
     New { id: u64, project: String, name: String },
+    /// They would like to be allowed this in a session they see.
+    Wish { id: u64, name: String, what: crate::can::Can },
     Here {},
 }
 
@@ -154,6 +157,14 @@ pub fn invite(id: &EndpointId) -> String {
 
 pub fn invited(pasted: &str) -> Option<EndpointId> {
     pasted.split(|c: char| !c.is_ascii_alphanumeric()).find(|w| w.len() == 64)?.to_ascii_lowercase().parse().ok()
+}
+
+pub fn new_key() -> SecretKey {
+    SecretKey::generate()
+}
+
+pub fn key_of(b: &[u8]) -> Option<SecretKey> {
+    Some(SecretKey::from_bytes(b.try_into().ok()?))
 }
 
 /// This computer's key: made once, readable only by its user.

@@ -523,6 +523,7 @@ export const fake: Bridge = {
     if (what.do === "off") (shares.on = false), (shares.full_until = null);
     if (what.do === "away") shares.away = what.away;
     if (what.do === "full") shares.full_until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null;
+    if (what.do === "wish_no") shares.wishes = [];
     if (what.do === "limits") shares.limits = what.on;
     if (what.do === "later") shares.shares = shares.shares.map((s) => ("project" in s.of && s.of.project.name === what.project ? { ...s, knew: what.on ? undefined : ["footbridge"] } : s));
     if (what.do === "kept") shares.kept = shares.kept!.filter((k) => k.at !== what.at);
@@ -532,6 +533,7 @@ export const fake: Bridge = {
     if (what.do === "give" || what.do === "take") {
       const same = (a: Of) => JSON.stringify(a) === JSON.stringify(what.of);
       shares.shares = [...shares.shares.filter((s) => !same(s.of)), ...(what.do === "give" ? [{ of: what.of, can: what.can, ...("project" in what.of ? { knew: ["footbridge"] } : {}) }] : [])];
+      shares.wishes = shares.wishes!.filter((w) => !("session" in what.of) || w.name !== what.of.session.name);
       shares.sessions = shares.sessions.map((s) => ({ ...s, can: (shares.shares.find((x) => "session" in x.of && x.of.session.name === s.name) ?? shares.shares.find((x) => "project" in x.of && x.of.project.name === s.project))?.can ?? [] }));
     }
     if (what.do === "allow") shares.guest = { name: what.name, key: what.key };
@@ -540,13 +542,13 @@ export const fake: Bridge = {
     shares.state = here();
     return structuredClone(shares);
   },
-  glance: async () => ({ on: shares.on, full_until: shares.full_until, runs: shares.on, guest: shares.guest, state: here() }),
+  glance: async () => ({ on: shares.on, full_until: shares.full_until, wishes: shares.wishes!.length, runs: shares.on, guest: shares.guest, state: here() }),
 };
 
 /** ?shares: on, somebody is here. ?knock: somebody wants in as soon as it is on. */
 let knocked = location.search.includes("knock");
 const shares: Remote = {
-  on: location.search.includes("shares"), until: null, away: "wait", full_until: null, shares: [], private: [], new_in: [], limits: false, kept: location.search.includes("kept") ? [{ at: 1798060000, name: "footbridge", what: "Bash command\n\nnpm publish\nPublish the package\n\nDo you want to proceed?" }] : [], folders: ["Bridges"], projects: ["Bridges"],
+  on: location.search.includes("shares"), until: null, away: "wait", full_until: null, shares: [], private: [], new_in: [], wishes: location.search.includes("kept") ? [{ name: "research", what: "write" }] : [], limits: false, kept: location.search.includes("kept") ? [{ at: 1798060000, name: "footbridge", what: "Bash command\n\nnpm publish\nPublish the package\n\nDo you want to proceed?" }] : [], folders: ["Bridges"], projects: ["Bridges"],
   sessions: rows.filter((r) => r.status !== "exited").map((r) => ({ name: r.name, cwd: r.cwd, project: r.name === "footbridge" ? "Bridges" : null, free: r.name === "footbridge", can: [], private: false })),
   guest: location.search.includes("shares") ? { name: "Sam", key: "k" } : null, state: { online: false, here: false, since: null, at: null, waiting: null }, invite: `marigold-${"3f9a07c1".repeat(8)}`,
 };
@@ -579,6 +581,8 @@ export const fakeWire: Wire = {
         tellGuest?.({ question: { n, question: name === "shopfront" && q.includes("approve") ? question : null } } as never);
       }, 40);
     }
+    const wish = (a as { wish?: { id: number } }).wish;
+    if (wish) setTimeout(() => tellGuest?.({ done: { id: wish.id, ok: null, error: null } } as never), 30);
     const start = (a as { new?: { id: number; name: string } }).new;
     if (start) setTimeout(() => tellGuest?.({ done: { id: start.id, ok: "footbridge", error: null } } as never), 30);
     if (m.do) {

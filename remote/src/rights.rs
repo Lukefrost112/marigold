@@ -10,21 +10,7 @@ use std::path::Path;
 /// The same answer for one that isn't shared and one that doesn't exist.
 pub const NOT_SHARED: &str = "that session isn't shared with you";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Can {
-    See,
-    Write,
-    /// Questions and plans.
-    Answer,
-    /// "Yes" on a permission prompt.
-    Approve,
-    /// What runs under it, and stopping it.
-    Run,
-    /// What tools did, changed files, pictures.
-    Files,
-    Pages,
-}
+pub use crate::can::Can;
 use Can::*;
 /// What full control gives. Not in it, on purpose: a terminal, a new shell, another mode, the owner's settings.
 pub const ALL: [Can; 7] = [See, Write, Answer, Approve, Run, Files, Pages];

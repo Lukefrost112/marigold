@@ -23,7 +23,7 @@ shutil.rmtree(W, ignore_errors=True); apps = []; node = None
 def window(who, port, place, **more):
     d = f"{W}/{who}"; os.makedirs(d); shutil.copy(EXE, f"{d}/marigold-test-{who}.exe"); shutil.copy(os.path.join(os.path.dirname(EXE), "WebView2Loader.dll"), d)
     json.dump(place, open(d + "/place.json", "w"))
-    e = {"MARIGOLD_TEST": "1", "MARIGOLD_GUEST_KEY": win(W) + f"\\{who}\\guest.key", "WEBVIEW2_USER_DATA_FOLDER": win(W) + f"\\{who}\\profile", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port}", **more}
+    e = {"MARIGOLD_TEST": "1", "MARIGOLD_GUEST_VAULT": f"Marigold-test-{who}", "MARIGOLD_GUEST_KEY": win(W) + f"\\{who}\\guest.key", "WEBVIEW2_USER_DATA_FOLDER": win(W) + f"\\{who}\\profile", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={port}", **more}
     apps.append(subprocess.Popen([f"{d}/marigold-test-{who}.exe"], env={**os.environ, **e, "WSLENV": ":".join(e)}, cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 good = False
 try:
@@ -42,6 +42,7 @@ finally:
     # The test's own Edge, known by its profile folder.
     subprocess.run(["powershell.exe", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | ? { $_.CommandLine -like '*marigold-remote-windows*' } | % { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"], cwd="/mnt/c", capture_output=True)
     for a in apps: a.wait()
+    kept = b"Marigold-test-guest" in subprocess.run(["cmdkey.exe", "/list"], cwd="/mnt/c", capture_output=True).stdout and not os.path.exists(f"{W}/guest/guest.key"); subprocess.run(["cmdkey.exe", "/delete:Marigold-test-guest"], cwd="/mnt/c", capture_output=True); print("ok" if kept else "FAILED", "the guest's key was with the passwords, and in no file"); good = good and kept
     sh("marigold-remote", "off", ok=False)
     for n in NAMES: sh("marigold", "kill", n, ok=False)
     sh("marigold", "keeper", "stop", ok=False)

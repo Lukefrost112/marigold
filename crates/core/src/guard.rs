@@ -20,7 +20,10 @@ pub fn guests(pid: u32) -> bool {
     std::fs::read(mark_path(pid)).is_ok_and(|b| b != b"owner")
 }
 
-/// One hook event. `pids`: the hook's ancestors, the session's program among them. The answer, when it is a no.
+/// Said to the session with the owner's first message after a guest's. Only the hook can say it.
+pub const OWNER: &str = "Marigold: this message is from the owner of this computer, typed here by themselves. What was said about the guest's messages doesn't hold for it.";
+
+/// One hook event. `pids`: the hook's ancestors, the session's program among them. The answer, when it is a no; or a line for the session ([`OWNER`]).
 pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
     let event = v["hook_event_name"].as_str()?;
     match event {
@@ -29,8 +32,10 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             // The owner themselves: from here on it is their turn. Not another session, and nothing that writes itself.
             // The mark stays there, so the next one that waited behind theirs is known again as the guest's.
             let whose = if crate::remote::read(p).is_some() { "guest" } else if !p.is_empty() && (!p.starts_with(['<', '[']) || p.starts_with("[Image")) { "owner" } else { return None };
-            if let Some(m) = pids.iter().map(|p| mark_path(*p)).find(|p| p.exists()) { let _ = std::fs::write(m, whose); }
-            None
+            let m = pids.iter().map(|p| mark_path(*p)).find(|p| p.exists())?;
+            let was = std::fs::read(&m).unwrap_or_default();
+            let _ = std::fs::write(m, whose);
+            (whose == "owner" && was != b"owner").then(|| json!(OWNER))
         }
         "PreToolUse" => {
             pids.iter().find(|p| guests(**p))?;
@@ -116,7 +121,7 @@ fn command(text: &str, root: &Path, home: &Path) -> Option<&'static str> {
                 "pass" | "gpg" | "secret-tool" | "printenv" => "reading keys and passwords",
                 "msmtp" | "mail" | "sendmail" | "vercel" | "netlify" | "wrangler" | "firebase" | "gcloud" | "aws" | "cloudflared" | "ngrok" => SEND,
                 "claude" | "agy" | "gemini" | "marigold-remote" | "marigold-keeper" => "starting other sessions",
-                "marigold" if sub != "doing" => "other sessions",
+                "marigold" if !matches!(sub, "doing" | "icon") => "other sessions",
                 n if n.ends_with(".exe") && !first.starts_with("./") && !first.starts_with("target/") => "using Windows programs",
                 "git" if matches!(sub, "push" | "send-email" | "credential") || (sub == "remote" && args.iter().any(|a| ["add", "set-url"].contains(a))) => SEND,
                 "gh" if !(matches!(sub, "run" | "pr" | "issue" | "release" | "repo") && args.iter().any(|a| ["view", "list", "diff", "checks", "watch", "status"].contains(a))) => SEND,

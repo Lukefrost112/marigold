@@ -13,4 +13,5 @@ pub mod pages;
 pub mod rights;
 #[cfg(unix)]
 pub mod show;
+pub mod can;
 pub mod wire;

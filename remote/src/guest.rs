@@ -46,11 +46,11 @@ impl Guest {
 }
 
 /// Starts a thread that lives as long as the returned handle.
-pub fn start(owner: EndpointId, key: PathBuf, news: impl Fn(News) + Send + 'static) -> Result<Guest> {
-    let secret = wire::key(&key)?;
+/// `pages`: a folder for what the owner's pages are made of.
+pub fn start(owner: EndpointId, secret: iroh::SecretKey, pages: PathBuf, news: impl Fn(News) + Send + 'static) -> Result<Guest> {
     let (ask, mut asks) = mpsc::channel(32);
     let on = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let doors = std::sync::Arc::new(Doors::new(key.with_file_name("pages")));
+    let doors = std::sync::Arc::new(Doors::new(pages));
     let (page, mut wanted) = mpsc::channel::<(String, u16, std::sync::mpsc::Sender<Result<String, String>>)>(8);
     let g = Guest { ask, page, doors: doors.clone(), on: on.clone() };
     std::thread::Builder::new().name("remote".into()).spawn(move || {

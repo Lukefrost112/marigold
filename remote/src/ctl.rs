@@ -31,6 +31,8 @@ pub enum Ctl {
     /// Are sessions shared that come later in this project?
     Later { project: String, on: bool },
     Limits { on: bool },
+    /// No to what they asked to be allowed. A yes is `Give`.
+    WishNo { name: String, what: Can },
     /// The owner has dealt with one that was kept for them.
     Kept { at: u64 },
     /// 0: over.
@@ -55,6 +57,7 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::State => {}
         Ctl::On { hours } => { r.on = true; r.until = hours.map(|h| now() + u64::from(h.clamp(1, 24 * 14)) * 3600); }
         Ctl::Off => { r.on = false; r.until = None; r.full_until = None; }
+        Ctl::WishNo { name, what } => change_wishes(|l| for w in l.iter_mut().filter(|w| w.name == name && w.what == what) { w.no = true })?,
         Ctl::Give { of, can } => { let its = match &of { Of::Project { name } => in_project(name), _ => BTreeSet::new() }; r.give(of, can, its) }
         Ctl::Take { of } => r.shares.retain(|s| s.of != of),
         Ctl::Private { name, on } => { if on { r.private.insert(name); } else { r.private.remove(&name); r.ids.remove(&name); } }
@@ -72,7 +75,7 @@ pub fn run(json: &str) -> Result<Value> {
             private(&home().join("guest.json"), &serde_json::to_vec(&Guest { name, key })?)?;
         }
         Ctl::Refuse => private(&home().join("no"), b"")?,
-        Ctl::Forget => { let _ = std::fs::remove_file(home().join("guest.json")); r.full_until = None; }
+        Ctl::Forget => { let _ = std::fs::remove_file(home().join("wishes.json")); let _ = std::fs::remove_file(home().join("guest.json")); r.full_until = None; }
     }
     if let Ok(l) = client::request_existing(&Request::List) { r.follow(&l.sessions); }
     if r != was { r.save(&path)?; }
@@ -83,6 +86,34 @@ pub fn run(json: &str) -> Result<Value> {
 fn in_project(project: &str) -> BTreeSet<String> {
     let prefs = desk::prefs();
     client::request_existing(&Request::List).map(|r| r.sessions).unwrap_or_default().into_iter().filter(|s| prefs.project_of(&s.name, &s.cwd) == Some(project)).map(|s| s.name).collect()
+}
+
+/// What a guest asked to be allowed. `no`: the owner said no, and isn't asked again.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct Wish { pub name: String, pub what: Can, #[serde(default)] pub no: bool }
+
+fn wishes() -> Vec<Wish> {
+    std::fs::read(home().join("wishes.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn change_wishes(f: impl FnOnce(&mut Vec<Wish>)) -> Result<()> {
+    let mut l = wishes();
+    let was = l.clone();
+    f(&mut l);
+    if l != was { private(&home().join("wishes.json"), &serde_json::to_vec(&l)?)?; }
+    Ok(())
+}
+
+/// The same one again is still one: the owner isn't called twice.
+pub fn wish(name: &str, what: Can) -> Result<()> {
+    // Before the lock: this takes it too when a private one has another name.
+    let n = crate::owner::Now::read()?;
+    let edit = std::fs::File::create(home().join("edit.lock"))?;
+    edit.lock()?;
+    let s = n.may(name, Can::See)?;
+    if n.can(s).contains(&what) { bail!("that is allowed already") }
+    if !crate::owner::log(&format!("they ask to be allowed {what:?} in {name:?}")) { bail!("the owner's log can't be written") }
+    change_wishes(|l| if l.len() < 30 && !l.iter().any(|w| w.name == name && w.what == what) { l.push(Wish { name: name.into(), what, no: false }) })
 }
 
 /// Private ones that have another name, or another program, since.
@@ -146,9 +177,11 @@ fn tell(r: &Rights) -> Result<Value> {
         let free = chat::live_screen(&s.name).ok().map(|t| mode::read(&t)).is_none_or(|m| !matches!(m, Some("manual" | "plan")));
         json!({ "name": s.name, "cwd": s.cwd, "project": prefs.project_of(&s.name, &s.cwd), "free": free, "can": r.of(s, &prefs, now()), "private": r.private.contains(&s.name) })
     }).collect();
+    // Allowed since, or the session is gone: nothing to answer any more.
+    change_wishes(|l| l.retain(|w| all.iter().any(|s| s.name == w.name && !r.of(s, &prefs, now()).contains(&w.what))))?;
     let me = wire::key(&home().join("owner.key"))?.public();
     Ok(json!({
-        "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "shares": r.shares, "private": r.private, "new_in": r.new_in, "limits": r.limits, "kept": crate::keep::all(),
+        "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "shares": r.shares, "private": r.private, "new_in": r.new_in, "limits": r.limits, "kept": crate::keep::all(), "wishes": wishes().into_iter().filter(|w| !w.no).collect::<Vec<_>>(),
         "sessions": sessions, "projects": prefs.projects.iter().map(|p| &p.name).collect::<Vec<_>>(), "folders": prefs.projects.iter().filter(|p| p.folder.is_some()).map(|p| &p.name).collect::<Vec<_>>(), "guest": Guest::read(), "state": if r.is_on(now()) { state() } else { State::default() }, "invite": wire::invite(&me),
     }))
 }

@@ -109,7 +109,7 @@ impl Now {
         Ok(Now { all, records, prefs: desk::prefs(), rights })
     }
 
-    fn may(&self, name: &str, what: Can) -> Result<&SessionInfo> {
+    pub fn may(&self, name: &str, what: Can) -> Result<&SessionInfo> {
         self.rights.may(&self.all, &self.prefs, name, what, now()).map_err(anyhow::Error::msg)
     }
 
@@ -483,6 +483,10 @@ async fn talk(guest: &Guest, who: EndpointId, c: &iroh::endpoint::Connection, mu
                         log(&format!("{g} starts {name:?} in {project:?}: {}", r.as_ref().map_or_else(|e| format!("{e:#}"), |v| v.to_string())));
                         let _ = done.blocking_send(match r { Ok(v) => Tell::Done { id, ok: Some(v), error: None }, Err(e) => Tell::Done { id, ok: None, error: Some(format!("{e:#}")) } });
                     });
+                }
+                Ask::Wish { id, name, what } => {
+                    let r = tokio::task::spawn_blocking(move || crate::ctl::wish(&name, what)).await?;
+                    wire::write(&mut tx, &Tell::Done { id, ok: r.is_ok().then_some(Value::Null), error: r.err().map(|e| format!("{e:#}")) }).await?;
                 }
                 Ask::Do { id, name, what } => {
                     while asked.front().is_some_and(|t| t.elapsed() > Duration::from_secs(60)) { asked.pop_front(); }

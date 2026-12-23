@@ -41,11 +41,11 @@ export function HereLine({ onLook }: { onLook: () => void }) {
   const g = useGlance();
   const [failed, setFailed] = useState(false);
   if (!g?.on) return null;
-  const { guest, state } = g, wants = !!state?.waiting, full = g.full_until && guest ? g.full_until : null;
+  const { guest, state } = g, knocks = !!state?.waiting, wants = knocks || !!g.wishes, full = g.full_until && guest ? g.full_until : null;
   return (
     <div className="here" data-here={state?.here || undefined} data-wants={wants || undefined} data-full={(!wants && !!full) || undefined} role="status">
-      <button type="button" className="here-who" onClick={onLook}><Icon i={UserMultiple02Icon} size={18} /><span className="cut flex-1">{wants ? t.wantsIn : full ? t.fullLeft(guest!.name, full - Date.now() / 1000) : guest && state?.here ? (state.at ? t.isIn(guest.name, state.at) : t.isHere(guest.name)) : t.isOn}</span></button>
-      {wants ? <Button onClick={onLook}>{t.look}</Button> : <Button onClick={() => void bridge.remote({ do: "off" }).then(() => (setFailed(false), peek()), () => setFailed(true))}>{failed ? t.tryAgain : t.cutOff}</Button>}
+      <button type="button" className="here-who" onClick={onLook}><Icon i={UserMultiple02Icon} size={18} /><span className="cut flex-1">{knocks ? t.wantsIn : wants ? t.wishes(guest?.name ?? t.guest) : full ? t.fullLeft(guest!.name, full - Date.now() / 1000) : guest && state?.here ? (state.at ? t.isIn(guest.name, state.at) : t.isHere(guest.name)) : t.isOn}</span></button>
+      {knocks ? <Button onClick={onLook}>{t.look}</Button> : <Button onClick={() => void bridge.remote({ do: "off" }).then(() => (setFailed(false), peek()), () => setFailed(true))}>{failed ? t.tryAgain : t.cutOff}</Button>}
     </div>
   );
 }
@@ -80,6 +80,8 @@ function Mine() {
   const g = useGlance(), state = g?.state ?? r?.state;
   const known = g?.guest?.name;
   useEffect(() => void (r && known !== r.guest?.name && run({ do: "state" })), [known]);
+  const asked = g?.wishes ?? 0;
+  useEffect(() => void (r && asked !== (r.wishes?.length ?? 0) && run({ do: "state" })), [asked]);
   const who = r?.guest?.name ?? t.guest.toLowerCase();
   const give = (of: Of, name: string, free: boolean, level: Level) => {
     const one = "session" in of ? of.session.name : null;
@@ -119,6 +121,16 @@ function Mine() {
             </div>
           )}
 
+          {r.wishes?.map((w) => {
+            const s = r.sessions.find((x) => x.name === w.name), l: Level = w.what === "write" ? "write" : w.what === "approve" || w.what === "pages" ? "all" : "work";
+            return s && (
+              <div key={`${w.name} ${w.what}`} className="sure" role="group" aria-label={t.wishOf(who, w.name)}>
+                <b>{t.wishOf(who, w.name)}</b>
+                <p>{t.levels[l]}. {t.levelText[l]}</p>
+                <div className="flex justify-end gap-2"><Button disabled={busy} onClick={() => void run({ do: "wish_no", name: w.name, what: w.what })}>{t.wishNo}</Button><Button className="main" disabled={busy} onClick={() => give({ session: { name: s.name, cwd: s.cwd } }, s.name, s.free, l)}>{t.wishYes}</Button></div>
+              </div>
+            );
+          })}
           {!!r.kept?.length && (
             <div className="sure" role="group" aria-label={t.kept}>
               <b>{t.kept}</b>

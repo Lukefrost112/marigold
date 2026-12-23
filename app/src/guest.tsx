@@ -61,6 +61,7 @@ export function GuestApp() {
   const [side, setSide] = useState<View | null>(null);
   const [which, setWhich] = useState<Which | null>(null);
   const [starting, setStarting] = useState(false);
+  const [wish, setWish] = useState<{ what: Can; asked: boolean } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [mode, setMode] = useState<{ session: string; mode: Mode | null } | null>(null);
   const [turning, setTurning] = useState(false);
@@ -74,7 +75,7 @@ export function GuestApp() {
   const rows = useMemo(() => ordered(data?.rows ?? [], data?.projects) as GuestRow[], [data]);
   const row = rows.find((r) => r.name === selected) ?? null;
   useEffect(() => void (selected === null && rows[0] && setSelected(rows[0].name)), [rows, selected]);
-  const pick = (name: string) => (setSelected(name), setStarting(false), setAgain(null), setSaved(null), setSide(null), setWhich(null), setError(null), settle());
+  const pick = (name: string) => (setSelected(name), setStarting(false), setAgain(null), setSaved(null), setWish(null), setSide(null), setWhich(null), setError(null), settle());
   const rooms = (data?.projects ?? []).filter((p) => (p as { new?: boolean }).new).map((p) => p.name);
   const may = (c: Can) => !!row?.can.includes(c);
   const { chat, question } = useChat(row?.name);
@@ -127,6 +128,8 @@ export function GuestApp() {
                     <div><h1 className="cut" dir="auto">{row.name}</h1><small className="cut">{t.agentIn(t.agents[row.agent], baseName(row.cwd))}</small></div>
                     {row.agent === "claude" && may("write") && may("run") && mode?.session === row.name && mode.mode && <ModePick row={row} mode={mode.mode} only={["plan", "manual", "edits"]} busy={turning} disabled={!connected || turning || row.status !== "idle"} onPick={(to) => (setTurning(true), setError(null), void bridge.setMode(row.name, to).catch((e) => setError(String(e))).finally(() => setTurning(false)))} onClosed={() => {}} />}
                     {row.pages && may("write") && may("run") && <IconButton label={t.again} i={RefreshIcon} disabled={!connected} onClick={() => setAgain(row.name)} />}
+                    {row.agent === "claude" && may("write") && !may("run") && <IconButton label={t.notAllowed(t.again)} className="opacity-45" i={RefreshIcon} disabled={!connected} onClick={() => setWish({ what: "run", asked: false })} />}
+                    {!canFiles && <IconButton label={t.notAllowed(t.files)} className="opacity-45" i={Files01Icon} disabled={!connected} onClick={() => setWish({ what: "files", asked: false })} />}
                     {canFiles && (files.length > 0 || side) && <IconButton label={t.files} i={Files01Icon} aria-pressed={!!side} onClick={() => setSide(side ? null : (made[0] ?? files[0]!))} />}
                   </header>
                   {items?.length === 0 ? <Middle title={t.nothingSaid} /> : <Boundary of={items} fallback={<Middle title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} sent={onWay.find((w) => !w.queued)?.at} jump={null} running={undefined} /></Boundary>}
@@ -144,8 +147,14 @@ export function GuestApp() {
                     <Opens>{waiting && chat && !question && !row.pages?.some((p) => p.plan) && <p className="strip bg-(--tint)">{t.asksOwner(row.name)}</p>}</Opens>
                     {may("run") && <Strip key={`runs ${row.name}`} show row={row} now={now} onOpen={setWhich} />}
                     <Opens>{queued.length > 0 && <Queue title={t.queue(t.agents[row.agent])} messages={queued} />}</Opens>
+                    {wish && !may(wish.what) && (
+                      <div className="strip justify-between gap-3" role="status">
+                        <span className="min-w-0">{wish.asked ? t.wished : t.wishText[wish.what as "write"]}</span>
+                        <span className="flex flex-none gap-1"><Button onClick={() => setWish(null)}>{wish.asked ? t.ok : t.cancel}</Button>{!wish.asked && <Button className="soft" onClick={() => void extra.wish(row.name, wish.what).then(() => setWish({ ...wish, asked: true }), (e) => (setWish(null), setError(String(e))))}>{t.wishAsk}</Button>}</span>
+                      </div>
+                    )}
                     <Opens>{saved && <p role="status" className="strip justify-between gap-3"><span className="min-w-0 [overflow-wrap:anywhere]">{t.savedTo(saved)}</span><Button className="flex-none" onClick={() => setSaved(null)}>{t.ok}</Button></p>}</Opens>
-                    {may("write") ? <Composer key={`box ${row.name}`} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} /> : <p className="strip">{t.readsOnly}</p>}
+                    {may("write") ? <Composer key={`box ${row.name}`} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} /> : <div className="strip justify-between gap-3"><span>{t.readsOnly}</span>{!wish && <Button className="flex-none" disabled={!connected} onClick={() => setWish({ what: "write", asked: false })}>{t.askWrite}</Button>}</div>}
                   </div>
                 </div>
                 {side && <div ref={calm} className="aside h-full w-1/2"><Side now={side} cwd={row.cwd} made={made} files={files} changes={[]} onPick={setSide} onClose={() => setSide(null)} onKey={() => false} onError={setError} /></div>}

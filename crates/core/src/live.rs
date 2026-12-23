@@ -347,9 +347,11 @@ pub fn run_hook(agy: bool) {
     let _ = write_atomic(&dir, &name, &rec);
     drop(_lock);
     if !agy {
-        if let Some(no) = crate::guard::hook(&v, &rec.pids) {
-            return println!("{no}");
-        }
+        let more = match crate::guard::hook(&v, &rec.pids) {
+            Some(Value::String(line)) => Some([Some(line), more].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")),
+            Some(no) => return println!("{no}"),
+            None => more,
+        };
         if let Some(yes) = crate::doing::allow(&v) {
             return println!("{yes}");
         }

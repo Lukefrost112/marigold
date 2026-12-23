@@ -11,7 +11,7 @@ type Tell =
   | { mode: { n: number; mode: Mode | null } } | { done: { id: number; ok: unknown; error: string | null } } | { wait: object } | { over: object } | { here: object };
 
 /** Asked by the guest's own page, beside what the bridge has. Set by the bridge. */
-export const extra: { begin: (project: string, name: string) => Promise<string>; again: (name: string) => Promise<null>; saved: (where: string) => void } = { begin: () => Promise.reject(""), again: () => Promise.reject(""), saved: () => {} };
+export const extra: { begin: (project: string, name: string) => Promise<string>; again: (name: string) => Promise<null>; saved: (where: string) => void; wish: (name: string, what: Can) => Promise<null> } = { begin: () => Promise.reject(""), again: () => Promise.reject(""), saved: () => {}, wish: () => Promise.reject("") };
 
 /** The line to the owner, as the program (or the fake) has it. */
 export interface Wire {
@@ -59,6 +59,7 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
   const act = <T>(name: string, what: object) => put<T>((id) => ({ do: { id, name, what } }));
   extra.begin = (project, name) => put((id) => ({ new: { id, project, name } }));
   extra.again = (name) => act(name, { restart: {} });
+  extra.wish = (name, what) => put((id) => ({ wish: { id, name, what } }));
   const pick = (name: string) => (open = name, wire.ask({ open: { name, n } }).catch(() => {}));
   wire.onLine((l) => {
     line = l;
@@ -151,12 +152,12 @@ export type Of = { session: { name: string; cwd: string } } | { project: { name:
 export interface Remote {
   on: boolean; until: number | null; away: "wait" | "go"; full_until: number | null;
   /** `knew`: of a project, the sessions that were there. Missing: later ones are shared too. */
-  shares: { of: Of; can: Can[]; knew?: string[] }[]; private: string[]; new_in?: string[]; folders?: string[]; limits?: boolean; kept?: { at: number; name: string; what: string }[];
+  shares: { of: Of; can: Can[]; knew?: string[] }[]; private: string[]; new_in?: string[]; folders?: string[]; limits?: boolean; wishes?: { name: string; what: Can }[]; kept?: { at: number; name: string; what: string }[];
   sessions: { name: string; cwd: string; project: string | null; free: boolean; can: Can[]; private: boolean }[];
   projects: string[]; guest: { name: string; key: string } | null; state: Here; invite: string;
 }
 export interface Here { online: boolean; here: boolean; since: number | null; at: string | null; waiting: [key: string, words: string] | null }
-export interface Glance { on: boolean; full_until?: number | null; runs: boolean; guest: { name: string } | null; state: Here | null }
+export interface Glance { on: boolean; full_until?: number | null; wishes?: number; runs: boolean; guest: { name: string } | null; state: Here | null }
 export type Ctl =
   | { do: "state" | "off" | "refuse" | "forget" } | { do: "on"; hours?: number } | { do: "give"; of: Of; can: Can[] } | { do: "take"; of: Of }
-  | { do: "new" | "later"; project: string; on: boolean } | { do: "limits"; on: boolean } | { do: "kept"; at: number } | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "allow"; key: string; name: string };
+  | { do: "wish_no"; name: string; what: Can } | { do: "new" | "later"; project: string; on: boolean } | { do: "limits"; on: boolean } | { do: "kept"; at: number } | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "allow"; key: string; name: string };

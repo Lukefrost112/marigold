@@ -29,7 +29,7 @@ fn run(args: &[String]) -> Result<()> {
         Some("guest") => {
             let owner = wire::invited(args.get(1).context("guest <invite>")?).context("that is no invitation")?;
             let key = std::path::PathBuf::from(args.get(2).context("guest <invite> <key file>")?);
-            let g = guest::start(owner, key, |n| match n {
+            let g = guest::start(owner, wire::key(&key)?, key.with_file_name("pages"), |n| match n {
                 guest::News::Line(l) => println!("{}", serde_json::to_string(&l).unwrap_or_default()),
                 guest::News::Tell(t) => println!("{}", serde_json::to_string(&t).unwrap_or_default()),
             })?;
