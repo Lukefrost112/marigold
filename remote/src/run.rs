@@ -88,7 +88,7 @@ pub fn client(args: &[String]) -> Result<i32> {
         }
     }
     if a.command.is_empty() {
-        println!("marigold-remote run [--get PATH]... [--big] -- COMMAND...\n\nRuns one heavy command (a build, a test) on the computer of the guest who is connected, with this project's files, and shows its\noutput here. It runs in the project's top folder. --get: a file or folder to send back, 20 MB at most. --big: send also when it is much.\nExit code: the command's own; 75 when it didn't run or didn't finish. Then ask the person: wait, or run it here?");
+        println!("marigold-remote run [--get PATH]... [--big] -- COMMAND...\n\nRuns one heavy command (a build, a test) on the computer of the guest who is connected, with this project's files, and shows its\noutput here. It runs in the project's top folder. --get: a file or folder to send back, 20 MB at most. --big: send also when it is much.\nA build that takes minutes is best started in the background.\nExit code: the command's own; 75 when it didn't run or didn't finish. Then ask the person: wait, or run it here?");
         return Ok(0);
     }
     let ask = |why: &str| { eprintln!("Not run: {why}.\nAsk the person: wait and try again later, or run it here? Don't decide that yourself."); Ok(NOT) };

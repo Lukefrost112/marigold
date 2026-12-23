@@ -598,7 +598,7 @@ export const t = {
   lendNone: "No session works in a folder that is under git.",
   none: "Nothing",
   runOn: (who: string) => `Run on ${who}'s computer`,
-  runThere: (who: string) => `Run this on ${who}'s computer with \`marigold-remote run -- COMMAND\` and tell me how it went: `,
+  runThere: (who: string) => `Run this on ${who}'s computer with \`marigold-remote run -- COMMAND\`, in the background if it takes long, and tell me how it went: `,
   runMine: "Run on this computer",
   theGuest: "the guest",
   lendTitle: "Help with heavy work",

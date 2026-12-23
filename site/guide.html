@@ -187,6 +187,14 @@ curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co
 <p><b>Full control</b> gives them every session that isn’t private, for 2, 6 or 12 hours, and ends by itself. Everything they ask for and do is written down in <code>~/.local/state/marigold/remote.log</code>; if that can’t be written, nothing is done for them.</p>
 <p><b>Share only with somebody you’d let sit at your keyboard.</b> Who writes to an agent makes things happen on your computer. In a session that runs things without asking, that happens before you see it, and Marigold warns you when you share one.</p>
 <p>Your computer has to be on and awake. Nothing is opened in your router: the two computers find each other over <a href="https://www.iroh.computer">iroh</a>, encrypted from end to end. To end it without the window: <code>marigold-remote off</code>.</p>
+<h3>Their computer can help</h3>
+<p>A heavy build or test of yours can run on their computer, with its output in your chat. It’s off until they switch it on.</p>
+<ol>
+  <li><b>They:</b> <b>This computer doesn’t help</b>, bottom left. <b>Test it</b>, then <b>8 hours</b> or <b>Until I switch it off</b>. It needs WSL with Marigold and bubblewrap in it: <code>sudo apt install bubblewrap</code>.</li>
+  <li><b>You:</b> Settings, <b>Remote</b>, <b>Their computer</b>: switch on the project. You see every file that would be copied there before you say yes, and that copy can’t be taken back.</li>
+  <li>In the chat, the button with the screen writes the request. Or the session runs it itself: <code>marigold-remote run -- npm test</code>.</li>
+</ol>
+<p>They say yes once for each project, see what runs and who asked, and have one <b>Stop</b>. A job gets a space of its own: it doesn’t see their files, Windows or their network, only the usual places for packages. The test tries to break out of it, on their own computer. That’s strong and no promise, so it’s still something for two people who trust each other. If their computer is off or busy, the session asks you whether to wait. The line is slow, about 50 KB a second, so the first copy of a big project takes long. <a href="https://github.com/Lukefrost112/marigold/blob/main/remote/HELPER.md">How it works</a></p>
 <h3>They have no WSL</h3>
 <p>Then the installer isn’t for them. They download <code>marigold-windows-x86_64.tar.gz</code> from the <a href="https://github.com/Lukefrost112/marigold/releases/latest">newest release</a>, unpack it (right click, <b>Extract all</b>, on Windows 11) and open <code>marigold.exe</code>.</p>
 </section>

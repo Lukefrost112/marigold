@@ -44,7 +44,7 @@ fn place(l: &Limits, project: &str) -> Result<PathBuf> {
 
 fn bwrap() -> Result<()> {
     const HOW: &str = "a separated space needs bubblewrap 0.8 or newer (in Debian or Ubuntu: sudo apt install bubblewrap)";
-    let out = Command::new("bwrap").arg("--version").output().context(HOW)?;
+    let out = Command::new("bwrap").arg("--version").output().map_err(|_| anyhow::anyhow!(HOW))?;
     let v = String::from_utf8_lossy(&out.stdout).into_owned();
     let mut n = v.split_whitespace().last().unwrap_or("").split('.').map(|x| x.parse::<u32>().unwrap_or(0));
     if (n.next().unwrap_or(0), n.next().unwrap_or(0)) < BWRAP { bail!("{HOW}; here it is {}", v.trim()) }

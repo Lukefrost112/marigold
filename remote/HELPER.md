@@ -1,22 +1,35 @@
-# The guest's computer as a helper (design, before it is built)
+# The guest's computer as a helper
 
 A session of the owner runs one heavy command (a build, a test) on the guest's computer. Off until the guest switches it on.
 
-## Who does what
-- **Asked by** `marigold-remote run [--get PATH]… [--wait] -- COMMAND…`, in a session's own Bash. So the output is live in the same chat, and it can be stopped as any
-  command. It talks to `serve` over a socket in `~/.config/marigold/remote/` (0600). Codes: 0–255 of the command itself; 75: the helper isn't there, busy or off, and
-  nothing ran. The text then says to ask the owner: wait, or run it here. It never runs it here by itself.
-- **Owner's yes per project**, in Settings > Remote, with the list of files that would go. Without it: refused.
-- **What goes**: `git ls-files -co --exclude-standard`, minus names that usually hold secrets (the list `owner::shared` has), minus links out of the folder. No git: refused.
-  First a list of (path, size, blake3); the helper answers which it lacks; only those go, compressed. Size and time (50 KB/s) are said first; above 20 MB `--big` is needed.
-- **Over the line**: the owner opens a stream on the same connection. The guest's window takes it only while its switch is on, and hands it to `marigold-remote help` in the
-  guest's own Linux (wsl.exe, stdin/stdout).
-- **Run there**: in `bwrap`: only /usr, /etc (some), the job's folder and a cache are there; no home, no /mnt, no Windows programs (no /run/WSL, no /init); own pids, own
-  network with nothing in it but a proxy that lets package hosts through (crates.io, npm, PyPI, GitHub's downloads) and no private address. `--die-with-parent`.
-  "Simple" (no bwrap): his own Linux as it is, with a warning, said yes to separately. 
-- **Limits**: cores, memory, disk, minutes; only while charging; not while a game is full screen. One job at a time.
-- **He sees** who started what, the command, the output, and one Stop. Both sides log.
-- **Back**: only the paths of `--get`, at most 20 MB, regular files, into `~/marigold-from-guest/<project>/<time>/`, without the right to run.
+## How a job goes
+1. A session runs `marigold-remote run [--get PATH]… [--big] -- COMMAND…` in its own Bash (`run.rs`). So its output is live in the same chat, and it is stopped as any command is.
+2. `serve` looks if there is a guest, if they help, and if the owner allowed this project (Settings > Remote; the files are shown before that yes).
+3. It opens a stream on the line that is there already. The guest's program (`lend.rs`) decides by its own switches: on, this project, charging, nothing full screen, no other job.
+   Nothing the owner's side says can change those; it can only ask.
+4. The guest's program starts `marigold-remote help` in the guest's Linux (`help.rs`), which makes the space and runs the command in it.
+5. The files are listed with their size and hash; only what the helper lacks goes over, packed. What was built stays there, so the next run is quicker.
+6. The command's code comes back. **75** means it didn't run or didn't finish; the text says to ask the person: wait, or run it here? It is never run here instead by itself.
 
-## Not promised
-Separation is said to hold only after `help --test` (the break-out test) has passed on that computer.
+## What goes, what comes back
+- Files under git, or new and not ignored, that are inside the folder. Not: names that usually hold secrets (`.env`, keys, logins), links out of the folder, anything ignored.
+  At most 20,000 files and 400 MB; above 20 MB it wants `--big`, as the line does about 50 KB a second.
+- Back only what `--get` names: files, 20 MB at most, into `~/marigold-from-guest/<project>/<time>/`, without the right to run. They're somebody else's: look before you use them.
+- A yes for a project is a **copy of it on the guest's computer**. It can't be taken back.
+
+## The space of its own
+Made with bubblewrap (0.8 or newer) from nothing: `/usr` and a few files of `/etc`, the tools in `~/.cargo/bin`, `~/.rustup`, nvm, bun and go to read, and one folder for each project. Not there: the home
+folder, Windows' drives and programs, other programs, the network. Packages come through a small proxy that knows seven addresses (crates.io, npm, yarn, PyPI, Go) and refuses private ones. System
+calls that a build doesn't need are off.
+
+`marigold-remote help --test` tries twelve ways out, on the computer itself. Without that test passed the switch stays off, and it's asked for again when the program changes. It finds what it looks for: a fault in
+Linux could still let a job out. If it can't be separated, nothing runs. Without a space of its own is a second choice, behind a warning, and never taken by itself.
+
+The tools have to be there: a project in Rust needs Rust in the guest's Linux.
+
+## How it ends
+Processors, memory, disk and minutes have a limit. The guest's **Stop**, the charger pulled out, something full screen, the session's own stop, sharing switched off, either window or program killed, a broken line (after
+about half a minute): each ends all that the job started, also what it put in the background. Both sides write down who asked for what: `~/.local/state/marigold/remote.log`, and `helper.log` with the guest's key.
+
+## Tests
+`tests/e2e/helper.py` (one computer, two homes, jobs that misbehave), `helper-line.py` (the line falls silent), `helper-window.py` (two real windows, through `wsl.exe`).

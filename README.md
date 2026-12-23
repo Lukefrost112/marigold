@@ -56,7 +56,7 @@ marigold attach footbridge  # the same session, in any terminal
 <tr><td nowrap><kbd>Shift</kbd> <kbd>Tab</kbd></td><td>sets how free it is: manual, accept edits, plan, auto</td></tr>
 <tr><td nowrap><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd></td><td>brings back old conversations, also those from before Marigold</td></tr>
 <tr><td nowrap>Hold <kbd>Space</kbd></td><td>and speak. The words are written on your own computer, with whisper.cpp, after a <a href="https://lukefrost112.github.io/marigold/guide.html#talk">one-time setup</a></td></tr>
-<tr><td nowrap>Remote</td><td>lets one person you trust <a href="https://lukefrost112.github.io/marigold/guide.html#remote">work in the sessions you choose</a>, from their own Marigold. Off until you switch it on</td></tr>
+<tr><td nowrap>Remote</td><td>lets one person you trust <a href="https://lukefrost112.github.io/marigold/guide.html#remote">work in the sessions you choose</a>, from their own Marigold, and lets their computer <a href="remote/HELPER.md">run a heavy build</a> for you if they switch that on. Off until you switch it on</td></tr>
 <tr><td nowrap>Drag</td><td>sessions into projects. Give them colours, icons and pins. One doesn't move because it finished</td></tr>
 </table>
 

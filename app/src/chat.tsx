@@ -432,8 +432,8 @@ export function Ask({ name, agent, question, items, locked, onError }: { name: s
     const key = (e: KeyboardEvent) => {
       const at = e.target as Element;
       // On its way out: it has been answered.
-      if (card.current?.closest("[inert]")) return;
-      if (e.repeat || (at === read.current && performance.now() - readAt.current < 400) || e.ctrlKey || e.altKey || e.metaKey || at === card.current || !(card.current!.contains(at) || at.closest("[role=log]"))) return;
+      if (!card.current || card.current.closest("[inert]")) return;
+      if (e.repeat || (at === read.current && performance.now() - readAt.current < 400) || e.ctrlKey || e.altKey || e.metaKey || at === card.current || !(card.current.contains(at) || at.closest("[role=log]"))) return;
       const typed = pressed(e);
       const i = question.choices.findIndex((c) => /^\d$/.test(c.key) && c.key === typed);
       if (i >= 0) now.current(i);

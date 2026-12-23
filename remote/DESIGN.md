@@ -37,6 +37,9 @@ Not there: a terminal, the mode, and limits.
 - **Projects** share the sessions they had when it was said (`Share::knew`); later ones only with the switch. Private ones are followed through a rename (`Rights::follow`).
 - **Every command has a rule**: `app/src/remote.test.ts` fails when the window learns one that a guest's side says nothing about.
 
+## The guest's computer runs a job
+A part of its own: [HELPER.md](HELPER.md). A guest's turn may ask for it (`marigold-remote run`), as it only reaches the guest's own computer with files the owner let go there.
+
 ## Since 0.1.29
 - **Asking for more.** What a guest isn't allowed is shown faint, and leads to "Ask". One question per session and right in `wishes.json`; a no is kept, so the same thing isn't asked twice.
 - **The guest's key** is in Windows' Credential Manager ("Marigold remote guest"). An older `guest.key` moves there once. Where Windows takes none, the file stays.
