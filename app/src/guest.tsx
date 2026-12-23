@@ -117,7 +117,7 @@ export function GuestApp() {
                     <div><h1 className="cut" dir="auto">{row.name}</h1><small className="cut">{t.agentIn(t.agents[row.agent], baseName(row.cwd))}</small></div>
                     {canFiles && (files.length > 0 || side) && <IconButton label={t.files} i={Files01Icon} aria-pressed={!!side} onClick={() => setSide(side ? null : (made[0] ?? files[0]!))} />}
                   </header>
-                  <Boundary of={items} fallback={<Middle title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} sent={onWay.find((w) => !w.queued)?.at} jump={null} running={undefined} /></Boundary>
+                  {items?.length === 0 ? <Middle title={t.nothingSaid} /> : <Boundary of={items} fallback={<Middle title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} sent={onWay.find((w) => !w.queued)?.at} jump={null} running={undefined} /></Boundary>}
                   <div className="dock">
                     <Opens>{!connected && <p role="status" className="strip"><Dots />{t.brokeOff}</p>}</Opens>
                     <Opens>{error && <Problem onClose={() => setError(null)}>{error}</Problem>}</Opens>

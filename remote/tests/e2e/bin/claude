@@ -9,7 +9,7 @@ def put(k, c):
     f.write(json.dumps({"type": k, "uuid": str(n), "timestamp": "2026-12-23T20:00:00Z", "sessionId": i, "message": {"role": k, "content": c, **({"id": f"m{n}", "model": "x"} if k == "assistant" else {})}}, separators=(",", ":")) + "\n"); f.flush()
 def hook(e, **k): subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": e, "session_id": i, "cwd": os.getcwd(), "transcript_path": f.name, **k}).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 def draw(s): sys.stdout.write("\x1b[?2004h\x1b[2J\x1b[H" + s.replace("\n", "\r\n")); sys.stdout.flush()
-PROMPT = "─" * 60 + "\n❯ \n" + "─" * 60 + "\n  ⏸ manual mode on (shift+tab to cycle)"
+PROMPT = "─" * 60 + "\n❯ \n" + "─" * 60 + "\n  " + ("⏵⏵ auto mode on" if os.getcwd().endswith("free") else "⏸ manual mode on") + " (shift+tab to cycle)"
 BOX = "─" * 32 + "\n"
 ASK = {
     "run": ("Bash", {"command": "rm notes.txt"}, BOX + " Bash command\n\n   rm notes.txt\n   Delete the old notes\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for rm commands\n   3. No, and tell Claude what to do differently (esc)\n\n Esc to cancel"),

@@ -20,20 +20,19 @@ const clock = (s: number) => new Date(s * 1000).toLocaleTimeString([], { hour: "
 
 let glance: Glance | null = null;
 const listeners = new Set<() => void>();
-let started = false;
+let next = 0;
+/** Now, and again by itself: soon while it is on. */
 async function peek() {
+  clearTimeout(next);
   const g = await bridge.glance().catch(() => null);
   if (JSON.stringify({ ...g, state: { ...g?.state, seen: 0 } }) !== JSON.stringify({ ...glance, state: { ...glance?.state, seen: 0 } })) (glance = g), listeners.forEach((f) => f());
   // On, and nothing runs: the computer was restarted. It starts again, and the sidebar says that it is on.
   if (g?.on && !g.runs) await bridge.remote({ do: "state" }).catch(() => {});
+  clearTimeout(next);
+  next = window.setTimeout(() => void peek(), g?.on ? 2000 : 15_000);
 }
 export function useGlance(): Glance | null {
-  useEffect(() => {
-    if (started) return;
-    started = true;
-    const go = () => void peek().finally(() => setTimeout(go, glance?.on ? 2000 : 15_000));
-    go();
-  }, []);
+  useEffect(() => void (next || peek()), []);
   return useSyncExternalStore((f) => (listeners.add(f), () => void listeners.delete(f)), () => glance);
 }
 
