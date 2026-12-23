@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""A stand-in for Claude Code: writes what is typed to a transcript, and puts questions on its screen ("ask run", "ask colour", "ask plan")."""
+import sys, os, json, re, tty, subprocess
+tty.setraw(0); i = sys.argv[sys.argv.index("--resume") + 1]
+d = os.environ["HOME"] + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()); os.makedirs(d, exist_ok=True); f = open(f"{d}/{i}.jsonl", "a")
+n = 0
+def put(k, c):
+    global n; n += 1
+    f.write(json.dumps({"type": k, "uuid": str(n), "timestamp": "2026-12-23T20:00:00Z", "sessionId": i, "message": {"role": k, "content": c, **({"id": f"m{n}", "model": "x"} if k == "assistant" else {})}}, separators=(",", ":")) + "\n"); f.flush()
+def hook(e, **k): subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": e, "session_id": i, "cwd": os.getcwd(), "transcript_path": f.name, **k}).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def draw(s): sys.stdout.write("\x1b[?2004h\x1b[2J\x1b[H" + s.replace("\n", "\r\n")); sys.stdout.flush()
+PROMPT = "─" * 60 + "\n❯ \n" + "─" * 60 + "\n  ⏸ manual mode on (shift+tab to cycle)"
+BOX = "─" * 32 + "\n"
+ASK = {
+    "run": ("Bash", {"command": "rm notes.txt"}, BOX + " Bash command\n\n   rm notes.txt\n   Delete the old notes\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and don't ask again for rm commands\n   3. No, and tell Claude what to do differently (esc)\n\n Esc to cancel"),
+    "colour": ("AskUserQuestion", {"questions": [{"question": "Which colour?"}]}, BOX + " Which colour?\n\n ❯ 1. Red\n   2. Blue\n\n Esc to cancel"),
+    "plan": ("ExitPlanMode", {"plan": "x"}, BOX + " Ready to code?\n\n Would you like to go on?\n ❯ 1. Yes, and use auto mode\n   2. Yes, manually approve edits\n   3. No, keep planning\n\n Esc to cancel"),
+}
+hook("SessionStart", source="startup")
+put("user", "hello from the owner")
+put("assistant", [{"type": "text", "text": "ready in " + os.path.basename(os.getcwd())}])
+put("assistant", [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "cat HIDDEN-COMMAND"}}])
+put("user", [{"type": "tool_result", "tool_use_id": "t1", "content": "HIDDEN-OUTPUT"}])
+draw(PROMPT)
+b, asked = b"", None
+while True:
+    b += os.read(0, 4096)
+    if asked:
+        k = b.decode(errors="replace"); b = b""
+        put("assistant", [{"type": "text", "text": f"{asked} got key {k}"}]); asked = None; hook("Stop"); draw(PROMPT)
+    elif b.endswith(b"\r"):
+        t = b.replace(b"\x1b[200~", b"").replace(b"\x1b[201~", b"").decode(errors="replace").rstrip("\r"); b = b""
+        put("user", t); hook("UserPromptSubmit", prompt=t)
+        asked = next((a for a in ASK if t.endswith("ask " + a)), None)
+        if asked:
+            tool, given, screen = ASK[asked]
+            hook("PermissionRequest", tool_name=tool, tool_input=given); draw(screen)
+        else:
+            put("assistant", [{"type": "text", "text": "got it"}]); hook("Stop"); draw(PROMPT)

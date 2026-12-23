@@ -1,0 +1,120 @@
+//! What the owner's own window says: `marigold-remote ctl '<json>'`, which answers with how everything is now. It only changes
+//! files; `serve` reads them again before each answer. Nothing here can be reached from outside.
+use crate::owner::{Guest, State, home, now, private};
+use crate::rights::{Away, Can, Of, Rights};
+use crate::wire;
+use anyhow::{Context, Result, bail};
+use marigold_core::chat;
+use marigold_core::mode;
+use marigold_core::proto::{Request, Status};
+use marigold_core::{client, live};
+use marigold_host::desk;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Ctl {
+    State,
+    /// `hours`: off by itself then.
+    On { #[serde(default)] hours: Option<u32> },
+    Off,
+    Give { of: Of, can: BTreeSet<Can> },
+    /// What is said about it goes: its project counts again.
+    Take { of: Of },
+    Private { name: String, on: bool },
+    Away { away: Away },
+    /// 0: over.
+    Full { hours: u32 },
+    /// Let in the one who waits; the key is said again, so nobody else can have come in between.
+    Allow { key: String, name: String },
+    Refuse,
+    /// Send the guest away for good: next time you are asked again.
+    Forget,
+}
+
+pub fn run(json: &str) -> Result<Value> {
+    let what: Ctl = serde_json::from_str(json).context("not something to ask here")?;
+    std::fs::create_dir_all(home())?;
+    let path = home().join("shares.json");
+    // One change after the other: two windows, or two quick clicks.
+    let edit = std::fs::File::create(home().join("edit.lock"))?;
+    edit.lock()?;
+    let mut r = Rights::read(&path).context("what is shared can't be read, so nothing is shared")?;
+    let was = r.clone();
+    match what {
+        Ctl::State => {}
+        Ctl::On { hours } => { r.on = true; r.until = hours.map(|h| now() + u64::from(h.clamp(1, 24 * 14)) * 3600); }
+        Ctl::Off => { r.on = false; r.until = None; r.full_until = None; }
+        Ctl::Give { of, can } => r.give(of, can),
+        Ctl::Take { of } => r.shares.retain(|s| s.of != of),
+        Ctl::Private { name, on } => { if on { r.private.insert(name); } else { r.private.remove(&name); } }
+        Ctl::Away { away } => r.away = away,
+        Ctl::Full { hours } => r.full_until = (hours > 0).then(|| now() + u64::from(hours.min(24)) * 3600),
+        Ctl::Allow { key, name } => {
+            if state().waiting.is_none_or(|(k, _)| k != key) { bail!("they aren't waiting any more") }
+            let name: String = name.trim().chars().filter(|c| c.is_alphanumeric() || " -_.".contains(*c)).take(40).collect();
+            if name.is_empty() { bail!("give them a name") }
+            private(&home().join("guest.json"), &serde_json::to_vec(&Guest { name, key })?)?;
+        }
+        Ctl::Refuse => private(&home().join("no"), b"")?,
+        Ctl::Forget => { let _ = std::fs::remove_file(home().join("guest.json")); r.full_until = None; }
+    }
+    if r != was { r.save(&path)?; }
+    if r.is_on(now()) { start()?; }
+    tell(&r)
+}
+
+/// Is `serve` running? It holds the lock as long as it lives.
+fn runs() -> bool {
+    std::fs::File::create(home().join("lock")).is_ok_and(|f| f.try_lock().is_err())
+}
+
+fn state() -> State {
+    if !runs() { return State::default(); }
+    std::fs::read(home().join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// By itself, and not a child of whoever asked: it goes on when the window is closed.
+fn start() -> Result<()> {
+    if runs() { return Ok(()); }
+    use std::os::unix::process::CommandExt;
+    let null = std::process::Stdio::null;
+    let mut c = std::process::Command::new(std::env::current_exe()?);
+    c.arg("serve").current_dir("/").stdin(null()).stdout(null()).stderr(null());
+    // SAFETY: only setsid between fork and exec.
+    unsafe { c.pre_exec(|| { nix::unistd::setsid().map_err(std::io::Error::from)?; Ok(()) }) };
+    c.spawn()?;
+    for _ in 0..40 { if runs() { break } std::thread::sleep(Duration::from_millis(25)); }
+    Ok(())
+}
+
+fn tell(r: &Rights) -> Result<Value> {
+    let mut all = client::request_existing(&Request::List).map(|r| r.sessions).unwrap_or_default();
+    live::apply_from_disk(&mut all);
+    let prefs = desk::prefs();
+    desk::in_order(&mut all, &prefs.order);
+    let sessions: Vec<Value> = all.iter().filter(|s| s.status != Status::Exited).map(|s| {
+        // Said beside "write": what a guest writes there can run without the owner being asked.
+        let free = chat::live_screen(&s.name).ok().map(|t| mode::read(&t)).is_none_or(|m| !matches!(m, Some("manual" | "plan")));
+        json!({ "name": s.name, "cwd": s.cwd, "project": prefs.project_of(&s.name, &s.cwd), "free": free, "can": r.of(s, &prefs, now()), "private": r.private.contains(&s.name) })
+    }).collect();
+    let me = wire::key(&home().join("owner.key"))?.public();
+    Ok(json!({
+        "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "shares": r.shares, "private": r.private,
+        "sessions": sessions, "projects": prefs.projects.iter().map(|p| &p.name).collect::<Vec<_>>(), "guest": Guest::read(), "state": state(), "invite": wire::invite(&me),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_says_only_what_there_is() {
+        for l in [r#"{"do":"on"}"#, r#"{"do":"give","of":{"session":{"name":"a","cwd":"/a"}},"can":["see","write"]}"#, r#"{"do":"full","hours":2}"#] { assert!(serde_json::from_str::<Ctl>(l).is_ok(), "{l}"); }
+        for l in [r#"{"do":"run"}"#, r#"{"do":"give","of":{"session":{"name":"a","cwd":"/a"}},"can":["terminal"]}"#] { assert!(serde_json::from_str::<Ctl>(l).is_err(), "{l}"); }
+    }
+}

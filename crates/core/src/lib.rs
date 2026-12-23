@@ -35,6 +35,7 @@ pub mod mcp;
 pub mod mode;
 pub mod paths;
 pub mod prefs;
+pub mod remote;
 pub mod proto;
 #[cfg(unix)]
 pub mod setup;

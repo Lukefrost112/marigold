@@ -154,8 +154,14 @@ fn user_item(t: &Text) -> Option<ChatItem> {
         let who = head.split('"').nth(1).unwrap_or("a terminal").to_string();
         return Some(ChatItem::You { text: body.trim().to_string(), cut: t.cut, from: Some(who), pics: Vec::new() });
     }
+    if let Some((who, text)) = crate::remote::read(s) {
+        return Some(ChatItem::You { text, cut: t.cut, from: Some(format!("{}{who}", GUEST)), pics: Vec::new() });
+    }
     Some(ChatItem::You { text: s.to_string(), cut: t.cut, from: None, pics: Vec::new() })
 }
+
+/// Stands before a guest's name in `from`, so nobody takes a session of that name for them.
+pub const GUEST: &str = "guest:";
 
 pub fn chat_item(i: &Item) -> Option<ChatItem> {
     match i {

@@ -1,46 +1,57 @@
-//! What the two sides say to each other: one JSON line each. The guest can ask for three things and no more.
+//! What the two sides say to each other: one JSON line each. What a guest can ask for is all here, and nothing else exists.
 use anyhow::{Result, bail};
 use iroh::endpoint::{RecvStream, SendStream};
 use iroh::{EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::path::Path;
 
-pub const ALPN: &[u8] = b"marigold/remote/0";
-/// A guest's line is never longer; the owner's can be.
-pub const GUEST_LINE: usize = 32 * 1024;
-pub const OWNER_LINE: usize = 4 * 1024 * 1024;
+pub const ALPN: &[u8] = b"marigold/remote/1";
+/// A guest's line is never longer (a picture); the owner's can be.
+pub const GUEST_LINE: usize = 6 * 1024 * 1024;
+pub const OWNER_LINE: usize = 12 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Ask {
-    Open { name: String },
-    Say { name: String, text: String, id: u64 },
+    /// This chat from now on. `n`: which time, so an answer to an older one is known.
+    Open { name: String, n: u64 },
+    Do { id: u64, name: String, what: Act },
     Here {},
 }
 
+/// Always in one session, by its name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Row {
-    pub name: String,
-    pub write: bool,
-    pub status: String,
-    pub doing: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Said {
-    /// owner, guest or agent
-    pub who: String,
-    pub text: String,
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Act {
+    Say { text: String, /** What `picture` gave back. */ #[serde(default)] pics: Vec<String> },
+    /// Base64.
+    Picture { data: String },
+    /// `text`: the question they saw. `key`, `label`: the choice; a menu without numbers has no keys.
+    Answer { text: String, key: String, label: String },
+    AnswerText { text: String, answer: String },
+    Interrupt {},
+    /// "helper", "flow" or "job"
+    Stop { what: String, of: String },
+    HelperSay { of: String, text: String },
+    HelperChat { of: String, fresh: bool },
+    Output { of: String },
+    File { path: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tell {
+    /// The owner hasn't let them in yet.
     Wait {},
-    List { rows: Vec<Row> },
-    /// From `from` on, these replace everything.
-    Chat { name: String, from: usize, items: Vec<Said> },
-    Sent { id: u64, error: Option<String> },
+    /// `rows`, `projects`: as Marigold's page takes them, each row with `can`.
+    List { list: Value },
+    /// A `ChatEvent` of the page.
+    Chat { n: u64, chat: Value },
+    Question { n: u64, question: Value },
+    Done { id: u64, ok: Option<Value>, error: Option<String> },
+    /// Sharing was switched off, or this guest was sent away.
+    Over {},
     Here {},
 }
 
@@ -54,28 +65,36 @@ pub async fn write<T: Serialize>(tx: &mut SendStream, v: &T) -> Result<()> {
 pub struct Lines {
     rx: RecvStream,
     have: Vec<u8>,
+    seen: usize,
     most: usize,
+    /// When anything came, also half a line.
+    pub heard: std::time::Instant,
 }
 
 impl Lines {
     pub fn new(rx: RecvStream, most: usize) -> Self {
-        Lines { rx, have: Vec::new(), most }
+        Lines { rx, have: Vec::new(), seen: 0, most, heard: std::time::Instant::now() }
     }
 
     /// The next line; safe to drop while it waits.
     pub async fn next(&mut self) -> Result<Vec<u8>> {
         loop {
-            if let Some(i) = self.have.iter().position(|b| *b == b'\n') {
-                let mut line: Vec<u8> = self.have.drain(..=i).collect();
+            if let Some(i) = self.have[self.seen..].iter().position(|b| *b == b'\n') {
+                let mut line: Vec<u8> = self.have.drain(..=self.seen + i).collect();
+                self.seen = 0;
                 line.pop();
                 return Ok(line);
             }
+            self.seen = self.have.len();
             if self.have.len() > self.most {
                 bail!("a line that is too long");
             }
             let mut b = [0u8; 16 * 1024];
             match self.rx.read(&mut b).await? {
-                Some(n) => self.have.extend(&b[..n]),
+                Some(n) => {
+                    self.have.extend(&b[..n]);
+                    self.heard = std::time::Instant::now();
+                }
                 None => bail!("closed"),
             }
         }
@@ -103,6 +122,15 @@ pub fn words(owner: &EndpointId, guest: &EndpointId) -> String {
     (0..4).map(|_| [take(c), take(v), take(c), take(v)].iter().collect::<String>()).collect::<Vec<_>>().join(" ")
 }
 
+/// The owner's address as it is sent to the guest, and read again from whatever they pasted.
+pub fn invite(id: &EndpointId) -> String {
+    format!("marigold-{id}")
+}
+
+pub fn invited(pasted: &str) -> Option<EndpointId> {
+    pasted.split(|c: char| !c.is_ascii_alphanumeric()).find(|w| w.len() == 64)?.to_ascii_lowercase().parse().ok()
+}
+
 /// This computer's key: made once, readable only by its user.
 pub fn key(path: &Path) -> Result<SecretKey> {
     if let Ok(b) = std::fs::read(path) {
@@ -119,4 +147,34 @@ pub fn key(path: &Path) -> Result<SecretKey> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     std::io::Write::write_all(&mut o.open(path)?, &k.to_bytes())?;
     Ok(k)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_guest_can_ask_for_what_is_listed_and_no_more() {
+        for l in [
+            r#"{"kill":{"name":"a"}}"#,
+            r#"{"open":{"name":"a","n":1,"path":"/etc"}}"#,
+            r#"{"do":{"id":1,"name":"a","what":{"input":{"text":"x","enter":false}}}}"#,
+            r#"{"do":{"id":1,"name":"a","what":{"say":{"text":"x","raw":true}}}}"#,
+            r#"{"do":{"id":1,"name":"a","what":{"mode":{"to":"bypass"}}}}"#,
+            r#""list""#,
+        ] {
+            assert!(serde_json::from_str::<Ask>(l).is_err(), "{l}");
+        }
+        assert!(serde_json::from_str::<Ask>(r#"{"do":{"id":1,"name":"a","what":{"say":{"text":"x"}}}}"#).is_ok());
+    }
+
+    #[test]
+    fn an_invitation_is_found_in_what_was_pasted() {
+        let id = SecretKey::generate().public();
+        assert_eq!(invited(&format!("  here: {} \n", invite(&id))), Some(id));
+        for t in ["", "marigold-", "marigold-1234", &"z".repeat(64)] { assert_eq!(invited(t), None, "{t}"); }
+        let (a, b) = (SecretKey::generate().public(), SecretKey::generate().public());
+        assert_ne!(words(&id, &a), words(&id, &b));
+        assert_eq!(words(&id, &a).split(' ').count(), 4);
+    }
 }
