@@ -65,16 +65,17 @@ function draw(end) {
   if (!c) all.push(el("p", "", "Loading…")); else if (!all.length) all.push(el("p", "", "Nothing has been said here yet."));
   chat.replaceChildren(...all); if (low) chat.scrollTop = chat.scrollHeight;
 }
-let said = ["Connecting…"];
+let said = ["Connecting…"], missed = false;
 const news = new EventSource("news");
 news.onerror = () => { up = false; line.textContent = "The Marigold window was closed. Start it again."; draw() };
 news.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if (m.line) {
     up = m.line === "on";
-    line.textContent = { calling: "Connecting…", wait: "Waiting to be let in", on: "Connected", off: "Not connected. Trying again…", no: "You weren't let in" }[m.line];
+    missed = m.line === "off" || (missed && m.line === "calling");
+    line.textContent = missed ? "Not connected" : { calling: "Connecting…", wait: "Waiting to be let in", on: "Connected", no: "You weren't let in" }[m.line];
     if (m.line === "wait") said = ["Read these four words to the owner. They let you in when their screen shows the same.", el("strong", "", m.words)];
-    else if (up) said = ["Pick a session on the left."]; else if (m.line === "no") said = ["The owner's Marigold didn't let this computer in."]; else said = ["Connecting to the owner's Marigold. It has to be switched on there."];
+    else if (up) said = ["Pick a session on the left."]; else if (m.line === "no") said = ["The owner's Marigold didn't let this computer in."]; else if (missed) said = [el("b", "", "The owner isn't sharing right now."), el("p", "", "They haven't switched it on, or their computer is off or asleep. Leave this open: it connects by itself as soon as they do.")]; else said = ["Connecting…"];
     draw();
   }
   if (m.list) { rows = m.list.rows; if (!rows.length) said = ["Nothing is shared with you right now."]; if (on && !rows.some((r) => r.name === on)) on = null; drawList(); if (!on && rows.length) open(rows[0].name); else draw() }

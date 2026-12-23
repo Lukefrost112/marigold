@@ -81,7 +81,7 @@ pub async fn run(owner: &str) -> Result<()> {
 }
 
 async fn call(ep: &Endpoint, owner: EndpointId, desk: &Desk, asked: &mut mpsc::Receiver<Ask>, open: &mut Option<Ask>, words: &str) -> Result<()> {
-    let c = tokio::time::timeout(Duration::from_secs(25), ep.connect(owner, wire::ALPN)).await??;
+    let c = tokio::time::timeout(Duration::from_secs(12), ep.connect(owner, wire::ALPN)).await??;
     let (mut tx, rx) = c.open_bi().await?;
     wire::write(&mut tx, &Ask::Here {}).await?;
     if let Some(a) = open.as_ref() {
