@@ -61,7 +61,7 @@ function Mine() {
   const [r, setR] = useState<Remote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sure, setSure] = useState<{ title: string; ctl: Ctl } | null>(null);
+  const [sure, setSure] = useState<{ title: string; text: string; yes: string; go: () => void } | null>(null);
   const run = async (c: Ctl) => {
     setBusy(true);
     try {
@@ -81,15 +81,15 @@ function Mine() {
   const g = useGlance(), state = g?.state ?? r?.state;
   const known = g?.guest?.name;
   useEffect(() => void (r && known !== r.guest?.name && run({ do: "state" })), [known]);
+  const who = r?.guest?.name ?? t.guest.toLowerCase();
   const give = (of: Of, name: string, free: boolean, level: Level) => {
     const one = "session" in of ? of.session.name : null;
-    const go = async (c: Ctl) => ((one && r!.private.includes(one)) || r!.sessions.some((s) => s.name === one && s.private) ? (await run({ do: "private", name: one!, on: false }), run(c)) : run(c));
+    const go = async (c: Ctl) => (one && r!.private.includes(one) && (await run({ do: "private", name: one, on: false })), run(c));
     if (level === "private") return void run({ do: "private", name: one!, on: true });
     const ctl: Ctl = { do: "give", of, can: GIVES[level] };
-    if (free && GIVES[level].includes("write")) return setSure({ title: t.freeTitle(name), ctl });
+    if (free && GIVES[level].includes("write")) return setSure({ title: t.freeTitle(name), text: t.freeText(who), yes: t.shareAnyway, go: () => void go(ctl) });
     void go(ctl);
   };
-  const who = r?.guest?.name ?? t.guest.toLowerCase();
   return (
     <div className="flex flex-col gap-2">
       <p className="px-3 text-dim">{t.remoteAbout}</p>
@@ -124,8 +124,8 @@ function Mine() {
           {sure && (
             <div className="sure" role="alertdialog" aria-label={sure.title}>
               <b>{sure.title}</b>
-              <p>{sure.ctl.do === "full" ? t.fullSureText(who) : t.freeText(who)}</p>
-              <div className="flex justify-end gap-2"><Button autoFocus onClick={() => setSure(null)}>{t.cancel}</Button><Button className="danger" onClick={() => (void run(sure.ctl), setSure(null))}>{sure.ctl.do === "full" ? t.fullGo : t.shareAnyway}</Button></div>
+              <p>{sure.text}</p>
+              <div className="flex justify-end gap-2"><Button autoFocus onClick={() => setSure(null)}>{t.cancel}</Button><Button className="danger" onClick={() => (sure.go(), setSure(null))}>{sure.yes}</Button></div>
             </div>
           )}
           {r.projects.filter((p) => r.sessions.some((s) => s.project === p)).map((p) => {
@@ -146,7 +146,7 @@ function Mine() {
           {r.guest && (
             <div className="setting">
               <span className="flex flex-col"><span>{t.full}</span><small>{r.full_until ? t.fullOn(clock(r.full_until)) : t.fullText}</small></span>
-              <Button className={cn("flex-none", r.full_until && "soft")} disabled={!r.on} onClick={() => (r.full_until ? void run({ do: "full", hours: 0 }) : setSure({ title: t.fullSure, ctl: { do: "full", hours: 1 } }))}>{r.full_until ? t.fullEnd : t.fullGo}</Button>
+              <Button className={cn("flex-none", r.full_until && "soft")} disabled={!r.on} onClick={() => (r.full_until ? void run({ do: "full", hours: 0 }) : setSure({ title: t.fullSure, text: t.fullSureText(who), yes: t.fullGo, go: () => void run({ do: "full", hours: 1 }) }))}>{r.full_until ? t.fullEnd : t.fullGo}</Button>
             </div>
           )}
         </>

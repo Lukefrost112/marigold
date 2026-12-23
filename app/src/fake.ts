@@ -523,6 +523,7 @@ export const fake: Bridge = {
     if (what.do === "off") (shares.on = false), (shares.full_until = null);
     if (what.do === "away") shares.away = what.away;
     if (what.do === "full") shares.full_until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null;
+    if (what.do === "private") shares.private = [...shares.private.filter((n) => n !== what.name), ...(what.on ? [what.name] : [])];
     if (what.do === "private") shares.sessions = shares.sessions.map((s) => (s.name === what.name ? { ...s, private: what.on } : s));
     if (what.do === "give" || what.do === "take") {
       const same = (a: Of) => JSON.stringify(a) === JSON.stringify(what.of);

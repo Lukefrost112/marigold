@@ -43,6 +43,7 @@ try {
       await o.getByText("Here now, in footbridge").waitFor();
       // A session that runs things without asking is shared only after a second yes.
       await o.getByRole("button", { name: "footbridge: Not shared" }).click();
+      await o.waitForTimeout(400);
       await o.screenshot({ path: `shots/remote-levels-${colorScheme}.png` });
       await o.getByRole("menuitemradio", { name: /^Can write/ }).click();
       const sure = o.getByRole("alertdialog");
@@ -57,6 +58,13 @@ try {
       await o.getByRole("button", { name: "research: Not shared" }).click();
       await o.getByRole("menuitemradio", { name: /^Always private/ }).click();
       await o.getByRole("button", { name: "research: Always private" }).waitFor();
+      // From private back to shared, with the warning in between: it is shared, and no longer private.
+      await o.getByRole("button", { name: "footbridge: Can work in it" }).click();
+      await o.getByRole("menuitemradio", { name: /^Always private/ }).click();
+      await o.getByRole("button", { name: "footbridge: Always private" }).click();
+      await o.getByRole("menuitemradio", { name: /^Can work in it/ }).click();
+      await sure.getByRole("button", { name: "Share it anyway" }).click();
+      await o.getByRole("button", { name: "footbridge: Can work in it" }).waitFor();
       await o.screenshot({ path: `shots/remote-on-${colorScheme}.png` });
       await o.keyboard.press("Escape");
       await o.locator(".here").getByText("Sam is in footbridge").waitFor();

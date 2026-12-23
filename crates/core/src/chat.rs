@@ -167,7 +167,7 @@ pub const GUEST: &str = "guest:";
 pub fn chat_item(i: &Item) -> Option<ChatItem> {
     match i {
         Item::Prompt(s) | Item::Message(s) => user_item(&s.text).map(|mut i| {
-            if let ChatItem::You { pics, .. } = &mut i {
+            if let ChatItem::You { pics, .. } = &mut i && !s.pics.is_empty() {
                 pics.clone_from(&s.pics);
             }
             i
@@ -588,8 +588,23 @@ fn above(lines: &[&str], first: usize, last: usize) -> (String, String) {
     let from = first.saturating_sub(24);
     // The line under a search field (agy's list of models) is no edge: what it is about stands above the field.
     let field = |i: usize| i > 0 && rule(lines[i]) && plain(lines[i - 1]).starts_with("Search:");
-    let top = (from..first).rev().find(|&i| rule(lines[i]) && !field(i)).map_or(from, |i| i + 1);
-    let text = (top..first).filter(|&i| !field(i) && !(i + 1 < first && field(i + 1))).map(|i| plain(lines[i])).collect::<Vec<_>>().join("\n").trim().to_string();
+    // Claude Code puts a long command between two dashed lines, with a bar before each of its lines: that is what it asks about.
+    let bar = |i: usize| lines[i].trim_start().starts_with("│ ") && !lines[i].trim_end().ends_with('│');
+    let dashed = |i: usize| lines[i].trim_start().starts_with("╌╌") && ((i + 1 < first && bar(i + 1)) || (i > 0 && bar(i - 1)));
+    let top = (from..first).rev().find(|&i| rule(lines[i]) && !field(i) && !dashed(i)).map_or(from, |i| i + 1);
+    let text = (top..first).filter(|&i| !field(i) && !dashed(i) && !(i + 1 < first && field(i + 1))).map(|i| plain(lines[i])).collect::<Vec<_>>().join("\n").trim().to_string();
+    // Said as for a short one: what kind it is, the command, what it is for, the question.
+    let text = match (top..first).position(bar).map(|i| top + i) {
+        Some(b) => {
+            let e = (b..first).find(|&i| !bar(i)).unwrap_or(first);
+            let said = |r: std::ops::Range<usize>| r.filter(|&i| !dashed(i)).map(|i| plain(lines[i])).filter(|l| !l.is_empty()).collect::<Vec<_>>();
+            let command = (b..e).map(|i| lines[i].trim_start().trim_start_matches("│ ").trim_end()).collect::<Vec<_>>().join("\n");
+            let head = said(top..b);
+            let (kind, about) = head.split_first().map_or(("", &[][..]), |(k, a)| (*k, a));
+            format!("{kind}\n\n{command}\n{}\n\n{}", about.join("\n"), said(e..first).join("\n")).trim().to_string()
+        }
+        None => text,
+    };
     (text, lines[top..=last].join("\n"))
 }
 
@@ -1058,6 +1073,16 @@ mod tests {
    3. No, and tell Claude what to do differently (esc)
 
  Esc to cancel";
+
+    #[test]
+    fn a_long_command_between_dashes_is_in_the_question() {
+        let d = "╌".repeat(60);
+        let s = format!("  Look for it\n{}\n Bash command\n Look for notes.txt\n\n{d}\n │ find /p/proj\n │  -name notes.txt\n{d}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
+        assert_eq!(question(&s).unwrap().text, "Bash command\n\nfind /p/proj\n -name notes.txt\nLook for notes.txt\n\nDo you want to proceed?");
+        // What an edit changes stands in the chat already.
+        let s = format!("{}\n Edit file\n a.rs\n{d}\n 1 - x\n 1 + y\n{d}\n Do you want to make this edit to a.rs?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
+        assert_eq!(question(&s).unwrap().text, "Do you want to make this edit to a.rs?");
+    }
 
     #[test]
     fn the_model_is_the_one_that_answered_last() {

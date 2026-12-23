@@ -1080,6 +1080,8 @@ fn open_window(app: &tauri::App, show: bool) -> tauri::Result<()> {
         .on_page_load(|w, e| {
             if e.event() == PageLoadEvent::Started {
                 w.state::<Terms>().close_all();
+                // Nor the line to somebody else: one who went back to their own sessions isn't there any more.
+                remote::remote_leave(w.state());
             }
         })
         .background_color(tauri::window::Color(0x07, 0x08, 0x06, 0xff))

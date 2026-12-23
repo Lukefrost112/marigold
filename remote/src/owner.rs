@@ -187,7 +187,8 @@ fn act(guest: &str, name: &str, what: Act) -> Result<Value> {
                 // Only what `Picture` made, by its bare name.
                 let f = pictures().join(p);
                 if p.contains(['/', '\\']) || p.starts_with('.') || !f.is_file() { bail!("no such picture") }
-                text += &format!("\n{}{}]", marigold_core::remote::PICTURE, f.display());
+                if !text.contains(remote::PICTURES) { text += &format!("\n\n{}", remote::PICTURES); }
+                text += &format!("\n{}", f.display());
             }
             let _one = keyboard(name);
             to_session(name)?;

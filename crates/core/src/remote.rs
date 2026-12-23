@@ -37,19 +37,15 @@ pub fn read(message: &str) -> Option<(String, String)> {
     Some((head.split(',').next().unwrap_or("").trim().to_string(), text.to_string()))
 }
 
-/// A picture they sent lies in a folder of its own; the agent reads it from there.
-pub const PICTURE: &str = "[Picture from the guest: ";
+/// Stands before the pictures they sent. Each is a path on a line of its own, which the agent takes in as a picture by itself:
+/// it has to read nothing outside its folder.
+pub const PICTURES: &str = "The guest's pictures:";
 
-/// (the text, the pictures): only from that folder, whatever they wrote themselves.
+/// (the text, the pictures): only from their own folder, whatever they wrote themselves.
 pub fn pictures(text: &str) -> (String, Vec<String>) {
-    let (mut kept, mut pics) = (Vec::new(), Vec::new());
-    for l in text.lines() {
-        match l.strip_prefix(PICTURE).and_then(|l| l.strip_suffix(']')) {
-            Some(p) if p.contains("/marigold/remote/pictures/") && !p.contains("..") => pics.push(p.to_string()),
-            _ => kept.push(l),
-        }
-    }
-    (kept.join("\n"), pics)
+    let Some((text, below)) = text.rsplit_once(PICTURES) else { return (text.into(), Vec::new()) };
+    let ours = |p: &&str| p.contains("/marigold/remote/pictures/") && !p.contains("..");
+    (text.trim_end().into(), below.lines().map(str::trim).filter(ours).map(Into::into).collect())
 }
 
 #[cfg(all(test, unix))]
@@ -75,8 +71,10 @@ mod tests {
 
     #[test]
     fn a_picture_is_a_picture() {
-        let (text, pics) = pictures("look\n[Picture from the guest: /h/.config/marigold/remote/pictures/a.png]\n[Picture from the guest: /etc/x.png]\n[Picture from the guest: /h/marigold/remote/pictures/../../x.png]");
-        assert_eq!(pics, ["/h/.config/marigold/remote/pictures/a.png"]);
-        assert!(text.starts_with("look\n[Picture from the guest: /etc") && text.lines().count() == 3);
+        let (text, pics) = pictures("look\n\nThe guest's pictures:\n/h/.config/marigold/remote/pictures/a.png\n/etc/x.png\n/h/marigold/remote/pictures/../../x.png");
+        assert_eq!((text.as_str(), pics), ("look", vec!["/h/.config/marigold/remote/pictures/a.png".to_string()]));
+        // As Claude Code writes it down.
+        assert_eq!(pictures("look\n\nThe guest's pictures:\n[Image #1]"), ("look".into(), vec![]));
+        assert_eq!(pictures("look"), ("look".into(), vec![]));
     }
 }
