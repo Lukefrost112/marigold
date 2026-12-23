@@ -12,6 +12,12 @@ pub mod pages;
 #[cfg(unix)]
 pub mod rights;
 #[cfg(unix)]
+pub mod run;
+#[cfg(unix)]
 pub mod show;
 pub mod can;
+pub mod frames;
+#[cfg(target_os = "linux")]
+pub mod help;
+pub mod lend;
 pub mod wire;

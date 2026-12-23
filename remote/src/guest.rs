@@ -47,7 +47,7 @@ impl Guest {
 
 /// Starts a thread that lives as long as the returned handle.
 /// `pages`: a folder for what the owner's pages are made of.
-pub fn start(owner: EndpointId, secret: iroh::SecretKey, pages: PathBuf, news: impl Fn(News) + Send + 'static) -> Result<Guest> {
+pub fn start(owner: EndpointId, secret: iroh::SecretKey, pages: PathBuf, lend: std::sync::Arc<crate::lend::Lend>, news: impl Fn(News) + Send + 'static) -> Result<Guest> {
     let (ask, mut asks) = mpsc::channel(32);
     let on = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let doors = std::sync::Arc::new(Doors::new(pages));
@@ -61,7 +61,7 @@ pub fn start(owner: EndpointId, secret: iroh::SecretKey, pages: PathBuf, news: i
             let mut pause = 1;
             loop {
                 news(News::Line(Line::Calling));
-                let r = line(owner, &secret, &mut asks, &news, &on, &doors).await;
+                let r = line(owner, &secret, &mut asks, &news, &on, &doors, &lend).await;
                 *doors.line.lock().unwrap() = None;
                 let was_on = on.swap(false, std::sync::atomic::Ordering::SeqCst);
                 let refused = match r { Ok(End::Dropped) => return, Ok(End::Refused) => true, Ok(End::Over) | Err(_) => false };
@@ -79,13 +79,15 @@ pub fn start(owner: EndpointId, secret: iroh::SecretKey, pages: PathBuf, news: i
 
 enum End { Dropped, Refused, Over }
 
-async fn line(owner: EndpointId, secret: &iroh::SecretKey, asks: &mut mpsc::Receiver<Ask>, news: &impl Fn(News), on: &std::sync::atomic::AtomicBool, doors: &Doors) -> Result<End> {
+async fn line(owner: EndpointId, secret: &iroh::SecretKey, asks: &mut mpsc::Receiver<Ask>, news: &impl Fn(News), on: &std::sync::atomic::AtomicBool, doors: &Doors, lend: &std::sync::Arc<crate::lend::Lend>) -> Result<End> {
     let ep = Endpoint::builder(presets::N0).secret_key(secret.clone()).bind().await?;
     let r = async {
         let c = tokio::time::timeout(Duration::from_secs(12), ep.connect(owner, wire::ALPN)).await??;
         let (mut tx, rx) = c.open_bi().await?;
         wire::write(&mut tx, &Ask::Here {}).await?;
         let mut lines = Lines::new(rx, wire::OWNER_LINE);
+        let mut told = lend.news.subscribe();
+        told.mark_changed();
         let mut here = tokio::time::interval(Duration::from_secs(10));
         loop {
             tokio::select! {
@@ -108,6 +110,12 @@ async fn line(owner: EndpointId, secret: &iroh::SecretKey, asks: &mut mpsc::Rece
                         return if no { Ok(End::Refused) } else { Err(e) };
                     }
                 },
+                s = c.accept_bi() => {
+                    let (tx, rx) = s?;
+                    tokio::spawn(lend.clone().serve(tx, rx));
+                }
+                // Only once they are in: before that nothing about this computer is said.
+                r = told.changed(), if on.load(std::sync::atomic::Ordering::SeqCst) => { if r.is_ok() { told.borrow_and_update(); wire::write(&mut tx, &Ask::Lend { id: 0, lend: lend.told() }).await? } }
                 a = asks.recv() => match a { Some(a) => wire::write(&mut tx, &a).await?, None => return Ok(End::Dropped) },
                 _ = here.tick() => {
                     wire::write(&mut tx, &Ask::Here {}).await?;

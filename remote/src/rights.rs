@@ -55,6 +55,8 @@ pub struct Rights {
     pub full_until: Option<u64>,
     /// Projects in whose folder they may start sessions. Said apart from everything else, full control too.
     pub new_in: BTreeSet<String>,
+    /// Folders whose files may go to the guest's computer, for a job there. Said apart from everything else.
+    pub lend: BTreeSet<String>,
     /// They see how much of the owner's week is used.
     pub limits: bool,
     /// Who the private ones are (program, when it was made): one that gets another name stays private.

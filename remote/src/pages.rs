@@ -75,7 +75,7 @@ fn look(session: u32, jobs: &[u32]) -> Vec<Page> {
 }
 
 /// These processes and everything they started.
-fn below(of: &[u32]) -> Vec<u32> {
+pub(crate) fn below(of: &[u32]) -> Vec<u32> {
     let mut all = of.to_vec();
     let mut i = 0;
     while i < all.len() && all.len() < 4000 {

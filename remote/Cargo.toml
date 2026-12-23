@@ -7,16 +7,18 @@ description = "Marigold's remote mode: a guest works in the sessions the owner s
 
 [dependencies]
 base64 = "0.22"
+blake3 = "1"
 anyhow = "1"
 flate2 = "1"
 iroh = "=1.7.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-util", "net", "sync", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-util", "net", "sync", "signal", "process"] }
 
 [target.'cfg(unix)'.dependencies]
 marigold-core = { path = "../crates/core" }
 marigold-host = { path = "../app/src-tauri/host" }
+libc = "0.2"
 nix = { version = "0.31", features = ["process"] }
 
 # Built by itself for Linux; the window takes it as a library.

@@ -31,6 +31,8 @@ pub enum Ctl {
     /// Are sessions shared that come later in this project?
     Later { project: String, on: bool },
     Limits { on: bool },
+    /// May this folder's files go to the guest's computer, for a job there?
+    Lend { dir: String, on: bool },
     /// No to what they asked to be allowed. A yes is `Give`.
     WishNo { name: String, what: Can },
     /// The owner has dealt with one that was kept for them.
@@ -65,6 +67,7 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::New { project, on } => { if on { r.new_in.insert(project); } else { r.new_in.remove(&project); } }
         Ctl::Later { project, on: true } => r.know(&project, None),
         Ctl::Later { project, on: false } => { let its = in_project(&project); for s in &mut r.shares { if s.of == (Of::Project { name: project.clone() }) { s.knew = Some(its.clone()); } } }
+        Ctl::Lend { dir, on } => { if on { r.lend.insert(crate::run::top(std::path::Path::new(&dir))?.display().to_string()); } else { r.lend.remove(&dir); } }
         Ctl::Limits { on } => r.limits = on,
         Ctl::Kept { at } => crate::keep::done(at)?,
         Ctl::Full { hours } => r.full_until = (hours > 0).then(|| now() + u64::from(hours.min(24)) * 3600),
@@ -180,9 +183,11 @@ fn tell(r: &Rights) -> Result<Value> {
     // Allowed since, or the session is gone: nothing to answer any more.
     change_wishes(|l| l.retain(|w| all.iter().any(|s| s.name == w.name && !r.of(s, &prefs, now()).contains(&w.what))))?;
     let me = wire::key(&home().join("owner.key"))?.public();
+    // Folders under git that sessions work in: what a job could be about.
+    let tops: BTreeSet<String> = all.iter().filter(|s| s.status != Status::Exited).map(|s| s.cwd.as_str()).collect::<BTreeSet<_>>().into_iter().filter_map(|d| crate::run::top(std::path::Path::new(d)).ok()).map(|d| d.display().to_string()).chain(r.lend.iter().cloned()).collect();
     Ok(json!({
         "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "shares": r.shares, "private": r.private, "new_in": r.new_in, "limits": r.limits, "kept": crate::keep::all(), "wishes": wishes().into_iter().filter(|w| !w.no).collect::<Vec<_>>(),
-        "sessions": sessions, "projects": prefs.projects.iter().map(|p| &p.name).collect::<Vec<_>>(), "folders": prefs.projects.iter().filter(|p| p.folder.is_some()).map(|p| &p.name).collect::<Vec<_>>(), "guest": Guest::read(), "state": if r.is_on(now()) { state() } else { State::default() }, "invite": wire::invite(&me),
+        "lend": r.lend, "tops": tops, "sessions": sessions, "projects": prefs.projects.iter().map(|p| &p.name).collect::<Vec<_>>(), "folders": prefs.projects.iter().filter(|p| p.folder.is_some()).map(|p| &p.name).collect::<Vec<_>>(), "guest": Guest::read(), "state": if r.is_on(now()) { state() } else { State::default() }, "invite": wire::invite(&me),
     }))
 }
 

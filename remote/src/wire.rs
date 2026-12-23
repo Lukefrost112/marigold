@@ -22,6 +22,8 @@ pub enum Ask {
     New { id: u64, project: String, name: String },
     /// They would like to be allowed this in a session they see.
     Wish { id: u64, name: String, what: crate::can::Can },
+    /// How their computer helps, or not. Nothing is asked with it.
+    Lend { id: u64, lend: Value },
     Here {},
 }
 

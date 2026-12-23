@@ -53,6 +53,9 @@ pub struct State {
     pub at: Option<String>,
     /// Somebody who wants in: (key, four words).
     pub waiting: Option<(String, String)>,
+    /// How the guest's computer helps ([`crate::lend::Lend::told`]).
+    #[serde(default)]
+    pub helper: Option<Value>,
 }
 
 pub fn private(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -69,7 +72,7 @@ fn tell_window(s: &State) {
     alive();
 }
 
-static LAST: Mutex<State> = Mutex::new(State { seen: 0, online: false, here: false, since: None, at: None, waiting: None });
+static LAST: Mutex<State> = Mutex::new(State { seen: 0, online: false, here: false, since: None, at: None, waiting: None, helper: None });
 
 fn alive() {
     let s = State { seen: now(), ..LAST.lock().unwrap().clone() };
@@ -321,6 +324,11 @@ fn pictures() -> PathBuf {
 }
 
 /// A file of the session's folder: not through a link out of it, and nothing that usually holds a secret.
+pub(crate) fn secret(p: &str) -> bool {
+    let l = p.to_ascii_lowercase();
+    l.starts_with('.') || ["secret", "credential", "password", "token", "id_rsa", "id_ed25519"].iter().any(|w| l.contains(w)) || [".pem", ".key", ".p12", ".pfx", ".kdbx", ".keystore", ".jks", ".sqlite", ".db"].iter().any(|e| l.ends_with(e))
+}
+
 fn shared(cwd: &str, path: &str) -> Result<PathBuf> {
     const NO: &str = "that file isn't shared";
     let root = std::fs::canonicalize(cwd).context(NO)?;
@@ -328,10 +336,6 @@ fn shared(cwd: &str, path: &str) -> Result<PathBuf> {
     let inside = real.strip_prefix(&root).map_err(|_| anyhow::anyhow!(NO))?;
     // A session in the home folder would share all of it.
     if root.components().count() < 4 { bail!(NO) }
-    let secret = |p: &str| {
-        let l = p.to_ascii_lowercase();
-        l.starts_with('.') || ["secret", "credential", "password", "token", "id_rsa", "id_ed25519"].iter().any(|w| l.contains(w)) || [".pem", ".key", ".p12", ".pfx", ".kdbx", ".keystore", ".jks", ".sqlite", ".db"].iter().any(|e| l.ends_with(e))
-    };
     if inside.components().any(|c| secret(&c.as_os_str().to_string_lossy())) { bail!(NO) }
     if !real.is_file() { bail!("that isn't a file") }
     Ok(real)
@@ -390,10 +394,11 @@ pub async fn serve() -> Result<()> {
             tell_window(&State { online: true, ..Default::default() });
         }
     };
+    let runs = async { if let Err(e) = crate::run::listen().await { log(&format!("no jobs for the guest's computer: {e:#}")); } std::future::pending::<()>().await };
     let keeps = async { loop { tokio::time::sleep(Duration::from_secs(3)).await; let _ = tokio::task::spawn_blocking(crate::keep::look).await; } };
     let off = async { let mut n = 0u32; while on() && !updated() { n += 1; if n % 12 == 0 { alive() } tokio::time::sleep(Duration::from_millis(400)).await } };
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! { _ = serve => {}, _ = keeps => {}, _ = off => {}, _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+    tokio::select! { _ = serve => {}, _ = keeps => {}, _ = runs => {}, _ = off => {}, _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
     log("off");
     let _ = std::fs::remove_file(home().join("state.json"));
     let _ = tokio::time::timeout(Duration::from_secs(2), ep.close()).await;
@@ -431,6 +436,9 @@ async fn hello(ep: &Endpoint, c: &iroh::endpoint::Connection) -> Result<()> {
     }
     let guest = guest.context("nobody")?;
     log("guest here");
+    struct Gone;
+    impl Drop for Gone { fn drop(&mut self) { *crate::run::LINE.lock().unwrap() = None; } }
+    let _gone = Gone;
     talk(&guest, who, c, tx, rx).await
 }
 
@@ -480,6 +488,12 @@ async fn talk(guest: &Guest, who: EndpointId, c: &iroh::endpoint::Connection, mu
                 }
             } {
                 Ask::Here {} => {}
+                Ask::Lend { lend, .. } => {
+                    if lend.to_string().len() > 8000 { bail!("too much about their computer") }
+                    *crate::run::LINE.lock().unwrap() = Some((c.clone(), lend.clone()));
+                    state.helper = Some(lend);
+                    tell_window(&state);
+                }
                 Ask::Open { name, n } => {
                     state.at = Now::read().ok().and_then(|x| x.may(&name, Can::See).ok().map(|_| name.clone()));
                     tell_window(&state);
