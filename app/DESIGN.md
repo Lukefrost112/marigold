@@ -74,8 +74,8 @@ old messages, a list one after the other, and anything only because it could. Th
 for. Windows' own can't glide or fade, so a drawn one stands over it: 90 ms to where you move it, never more than 3 px behind what you type, whole while you type, breathing when you
 rest, still after a minute. `--caret` is darker than the accent on light, or a line of 2 px isn't seen. With animations off, or while letters are
 composed, it is the box's own again.
-While you type, it is the box's own caret in the same colour, and ours stands there again 180 ms after the last letter (23 Dec). Ours was drawn
-beside the letters and fell behind them on a real computer, twice, though it never did in a test. What is painted with the text can't.
+It must be tested at every text size (23 Dec): the size is a zoom, and at 90% the caret stood a tenth of the line behind the letters, on the one
+computer that used it, while every test ran at 100%.
 
 **The list of sessions** (22 Dec) is as wide as you drag its edge (`edge.tsx`): 220 to 520, never more than 45 % of the window, a double click puts it
 back. What a session is doing takes two lines before it is cut off.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { zoom } from "./motion";
 import { t } from "./words";
 
 /** How wide the list of sessions is: null, as it comes. */
@@ -34,7 +35,7 @@ export function Edge({ onWidth }: { onWidth: (w: number | null) => void }) {
       onDoubleClick={() => onWidth(null)}
       onPointerDown={(e) => {
         if (e.button) return;
-        const w = Math.round(list().getBoundingClientRect().width);
+        const w = Math.round(list().getBoundingClientRect().width / zoom());
         from.current = { x: e.clientX, w, to: w };
         e.currentTarget.setPointerCapture(e.pointerId);
         hold(true);
@@ -42,7 +43,7 @@ export function Edge({ onWidth }: { onWidth: (w: number | null) => void }) {
       onPointerMove={(e) => {
         const f = from.current;
         if (!f || e.clientX === f.x) return;
-        f.to = within(f.w + (e.clientX - f.x) * way());
+        f.to = within(f.w + ((e.clientX - f.x) / zoom()) * way());
         document.documentElement.style.setProperty("--list", `${f.to}px`);
       }}
       onPointerUp={end} onLostPointerCapture={end}
@@ -50,7 +51,7 @@ export function Edge({ onWidth }: { onWidth: (w: number | null) => void }) {
         const step = e.key === "ArrowRight" ? STEP : e.key === "ArrowLeft" ? -STEP : 0;
         if (!step || e.ctrlKey || e.altKey) return;
         e.preventDefault();
-        onWidth(within(list().getBoundingClientRect().width + step * way()));
+        onWidth(within(list().getBoundingClientRect().width / zoom() + step * way()));
       }}
     />
   );

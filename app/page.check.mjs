@@ -40,6 +40,13 @@ try {
       assert.equal(await wide("nav"), 520, "the chat keeps room");
       await drag(edge, -900);
       assert.equal(await wide("nav"), 220);
+      // At another text size the edge stays under the pointer too.
+      await e.evaluate(() => (document.documentElement.style.zoom = 0.9));
+      const thin = await wide("nav");
+      await drag(edge, 90);
+      assert.ok(Math.abs((await wide("nav")) - thin - 90) <= 1, `at 90% the edge goes as far as the pointer: ${(await wide("nav")) - thin}`);
+      await drag(edge, -900);
+      await e.evaluate(() => (document.documentElement.style.zoom = ""));
       await edge.focus();
       await e.keyboard.press("ArrowRight");
       assert.equal(await wide("nav"), 236);
@@ -93,13 +100,31 @@ try {
       near(first.x, 14, "an empty box: at its start");
       assert.equal(first.own, "rgba(0, 0, 0, 0)", "one caret, not two");
       await c.keyboard.type("one");
-      // While you type it's the box's own, which can't fall behind the letters; when you pause, ours stands in the same place.
-      await look();
-      await c.evaluate(() => { window.drawn = 0; const b = document.activeElement; window.mark = () => requestAnimationFrame(() => requestAnimationFrame(() => (window.drawn += document.querySelector(".caret, [data-caret]") || getComputedStyle(b).caretColor === "rgba(0, 0, 0, 0)" ? 1 : 0))); b.addEventListener("input", window.mark); });
-      await c.keyboard.type("wmwmwmwmwmwm", { delay: 40 });
-      assert.equal(await c.evaluate(() => window.drawn), 0, "nothing drawn beside the letters while you type");
-      await c.evaluate(() => document.activeElement.removeEventListener("input", window.mark));
+      // Fast typing: the letters are there at once, and the caret stays with them. Moved, it glides.
+      const behind = () => c.evaluate(() => { const l = document.querySelector(".caret"), m = (t) => new DOMMatrix(t).m41; window.behind = []; const f = () => (window.behind.push(Math.abs(m(l.style.transform) - m(getComputedStyle(l).transform))), (window.beat = requestAnimationFrame(f))); f(); });
+      const most = () => c.evaluate(() => (cancelAnimationFrame(window.beat), Math.max(...window.behind)));
+      await behind();
+      await c.keyboard.type("wmwmwmwmwmwm", { delay: 30 });
+      const trail = await most();
+      assert.ok(trail <= 3.1, `it trails ${trail}px behind what you type`);
       await look(); // the last letter stands
+      // The same at every text size: at 90% it once stood a tenth of the line behind the letters.
+      const at100 = (await box.fill(""), await c.keyboard.type("d".repeat(28)), await look());
+      for (const size of [0.9, 1.1, 1.25]) {
+        await c.evaluate((z) => (document.documentElement.style.zoom = z), size);
+        await c.keyboard.type("d");
+        await c.keyboard.press("Backspace");
+        const l = await look();
+        // Against the same words laid out on the page: letters are not exactly 10% narrower at 90%.
+        const wide = await box.evaluate((b) => { const s = document.createElement("span"); s.style.cssText = "position:absolute;visibility:hidden;white-space:pre"; s.style.font = getComputedStyle(b).font; s.textContent = b.value; b.parentElement.append(s); const w = s.getBoundingClientRect().width; s.remove(); return w; });
+        near(l.x, 14 * size + wide, `text at ${size * 100}%: after the last letter`);
+        assert.ok(Math.abs(l.y - at100.y * size) <= 2, `text at ${size * 100}%: on the line`);
+        assert.ok(Math.abs(l.h - at100.h * size) <= 2, `text at ${size * 100}%: as tall as the line`);
+        await c.locator(".composer").screenshot({ path: `shots/caret-${colorScheme}-${Math.round(size * 100)}.png` });
+      }
+      await c.evaluate(() => (document.documentElement.style.zoom = ""));
+      await box.fill("onewmwmwmwmwmwm");
+      await look();
       // Read from the movement itself: 90 ms can pass between two pictures on a busy machine.
       await c.evaluate(() => { const go = Element.prototype.animate; Element.prototype.animate = function (k, o) { if (this.matches(".caret")) window.glide = k.transform.map((t) => new DOMMatrix(t).m41); return go.call(this, k, o); }; });
       await c.keyboard.press("Home");

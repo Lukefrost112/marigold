@@ -6,6 +6,8 @@ import type { Row, Sessions, Status } from "./types";
 
 /** Has this person switched movement off? CSS asks by itself; anything started from here has to ask, each time. */
 export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** The text size of the settings is a zoom. Rectangles and the pointer come with it; widths and movements are written without it. */
+export const zoom = () => parseFloat(document.documentElement.style.zoom) || 1;
 
 /** One way of moving for the whole window: a spring that comes to rest without swinging past. It starts from where the thing is, at
     the speed it has, so what is interrupted turns round instead of jumping. The same shape and times as in styles.css. */
@@ -72,10 +74,10 @@ export function useCalm(ref: RefObject<HTMLElement | null>) {
 export class Glide extends Component<{ order: string; put?: string | null; view?: unknown; children: ReactNode; className?: string; style?: CSSProperties; role?: string; "aria-label"?: string }> {
   box = createRef<HTMLDivElement>();
   places() {
-    const box = this.box.current!, o = box.getBoundingClientRect(), all = new Map<string, Place>();
+    const box = this.box.current!, o = box.getBoundingClientRect(), all = new Map<string, Place>(), z = zoom();
     for (const el of box.querySelectorAll<HTMLElement>("[data-glide]")) {
       const r = el.getBoundingClientRect();
-      all.set(el.dataset.glide!, { el, x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height });
+      all.set(el.dataset.glide!, { el, x: (r.left - o.left) / z, y: (r.top - o.top) / z, w: r.width / z, h: r.height / z });
     }
     return all;
   }
@@ -123,8 +125,8 @@ export class Swap extends Component<{ id: string; children: ReactNode }> {
   getSnapshotBeforeUpdate(was: { id: string }): Place | null {
     const box = this.box.current!, el = box.firstElementChild as HTMLElement | null;
     if (was.id === this.props.id || !el || still()) return null;
-    const o = box.getBoundingClientRect(), r = el.getBoundingClientRect();
-    return { el: el.cloneNode(true) as HTMLElement, x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height, ink: getComputedStyle(el).color };
+    const o = box.getBoundingClientRect(), r = el.getBoundingClientRect(), z = zoom();
+    return { el: el.cloneNode(true) as HTMLElement, x: (r.left - o.left) / z, y: (r.top - o.top) / z, w: r.width / z, h: r.height / z, ink: getComputedStyle(el).color };
   }
   componentDidUpdate(_: unknown, __: unknown, was: Place | null) {
     if (!was) return;
@@ -161,7 +163,7 @@ export function Presence({ show, children }: { show: boolean; children: (state: 
 export function useMovesOver(pane: RefObject<HTMLElement | null>, of: string) {
   const seen = () => {
     const dock = pane.current?.querySelector(".dock"), r = dock?.getBoundingClientRect();
-    return dock && r ? { dock, x: r.left + r.width / 2 } : null;
+    return dock && r ? { dock, x: (r.left + r.width / 2) / zoom() } : null;
   };
   const was = useRef(of);
   const from = useRef<{ x: number; until: number } | null>(null);
