@@ -29,4 +29,6 @@ async fn main() {
         }
         std::process::exit(1);
     }
+    // Not by returning: that waits for a line somebody would still have to type.
+    std::process::exit(0);
 }

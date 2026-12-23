@@ -119,6 +119,12 @@ pub fn forget() -> Result<()> {
 }
 
 pub async fn run(guest: String, see: Vec<String>, write: Vec<String>) -> Result<()> {
+    // Two with one key would take each other's guest.
+    std::fs::create_dir_all(home())?;
+    let lock = std::fs::File::create(home().join("lock"))?;
+    if lock.try_lock().is_err() {
+        bail!("Remote mode is already on, in another window. Close that one first.");
+    }
     let (all, _) = tokio::task::spawn_blocking(sessions).await??;
     let mut shares: Vec<Share> = Vec::new();
     println!("\nMarigold remote (prototype). {guest} will be able to:\n");
