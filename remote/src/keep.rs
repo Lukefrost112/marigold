@@ -64,21 +64,33 @@ pub fn look() {
         let first = seen.entry(s.name.clone()).or_insert_with(|| (q.text.clone(), Instant::now()));
         if first.0 != q.text { *first = (q.text.clone(), Instant::now()); }
         if first.1.elapsed() < Duration::from_secs(after) { continue }
-        let r = later(&s.name, &q);
-        owner::log(&format!("kept for the owner in {:?}: {}{}", s.name, q.text, r.as_ref().err().map(|e| format!(" ({e:#})")).unwrap_or_default()));
+        let r = later(&s.name, &s.activity, &q);
+        owner::log(&format!("kept for the owner in {:?}: {}{}", s.name, words(&s.activity, &q), r.as_ref().err().map(|e| format!(" ({e:#})")).unwrap_or_default()));
         seen.remove(&s.name);
     }
 }
 
-fn later(name: &str, q: &chat::Question) -> Result<()> {
+/// Claude's own words can be only "Do you want to proceed?"; what it wants stands in the list.
+fn words(wants: &str, q: &chat::Question) -> String {
+    if wants.is_empty() || q.text.contains(wants) { q.text.clone() } else { format!("{wants}\n{}", q.text) }
+}
+
+fn later(name: &str, wants: &str, q: &chat::Question) -> Result<()> {
     let no = q.choices.iter().position(|c| { let l = c.label.trim().to_ascii_lowercase(); l == "no" || l.starts_with("no,") }).context("it has no \"No\", so it waits")?;
     // Written down first: what isn't kept is not refused either.
-    let k = Kept { at: now(), name: name.into(), what: q.text.chars().take(2000).collect() };
+    let k = Kept { at: now(), name: name.into(), what: words(wants, q).chars().take(2000).collect() };
     change(|l| { while l.iter().any(|o| o.at == k.at) { l.iter_mut().filter(|o| o.at == k.at).for_each(|o| o.at -= 1); } l.push(k); if l.len() > 50 { l.remove(0); } })?;
     let _one = keyboard(name);
     chat::answer(q, no, || chat::live_screen(name), |k, a| typed(name, k, Some(a)))?;
     std::thread::sleep(Duration::from_millis(700));
     to_session(name)?;
-    client::request_existing(&Request::Input { name: name.into(), text: LATER.into(), enter: true, expect: None })?;
-    Ok(())
+    let Err(e) = client::request_existing(&Request::Input { name: name.into(), text: LATER.into(), enter: true, expect: None }) else { return Ok(()) };
+    // Real Claude tells no hook about a "No", so a keeper of before 0.1.29 thinks it still asks. It has looked for unsent
+    // text before it says so; whether something is open is read from the screen here.
+    let screen = chat::live_screen(name)?;
+    if !format!("{e:#}").contains("answer its question first") || chat::question(&screen).is_some() || chat::in_the_way(name, &screen).is_some() { return Err(e) }
+    const NO: &str = "Interrupted · What should";
+    typed(name, &String::from_utf8_lossy(&marigold_core::hub::paste_bytes(LATER)), Some(NO))?;
+    std::thread::sleep(Duration::from_millis(400));
+    typed(name, "\r", Some(NO))
 }

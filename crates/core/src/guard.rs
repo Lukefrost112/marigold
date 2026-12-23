@@ -4,20 +4,23 @@ use serde_json::{Value, json};
 use std::net::Ipv4Addr;
 use std::path::{Component, Path, PathBuf};
 
-fn mark_path(pid: u32) -> PathBuf {
-    crate::paths::config_dir().join("remote").join("turn").join(pid.to_string())
+/// Beside what the hooks write, which is emptied when Linux stops; with the time the program began, because a number is used again.
+fn mark_path(pid: u32) -> Option<PathBuf> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let began = stat.rsplit_once(')')?.1.split_whitespace().nth(19)?;
+    Some(crate::live::status_dir().join("turn").join(format!("{pid}-{began}")))
 }
 
 /// A guest wrote to the session whose program is `pid`. An error: then what they wrote must not go in.
 pub fn mark(pid: u32) -> std::io::Result<()> {
-    let p = mark_path(pid);
+    let p = mark_path(pid).ok_or(std::io::ErrorKind::NotFound)?;
     std::fs::create_dir_all(p.parent().unwrap_or(Path::new("/")))?;
     std::fs::write(p, b"guest")
 }
 
 /// Is this a turn that a guest began?
 pub fn guests(pid: u32) -> bool {
-    std::fs::read(mark_path(pid)).is_ok_and(|b| b != b"owner")
+    mark_path(pid).and_then(|p| std::fs::read(p).ok()).is_some_and(|b| b != b"owner")
 }
 
 /// Said to the session with the owner's first message after a guest's. Only the hook can say it.
@@ -32,7 +35,7 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             // The owner themselves: from here on it is their turn. Not another session, and nothing that writes itself.
             // The mark stays there, so the next one that waited behind theirs is known again as the guest's.
             let whose = if crate::remote::read(p).is_some() { "guest" } else if !p.is_empty() && (!p.starts_with(['<', '[']) || p.starts_with("[Image")) { "owner" } else { return None };
-            let m = pids.iter().map(|p| mark_path(*p)).find(|p| p.exists())?;
+            let m = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists())?;
             let was = std::fs::read(&m).unwrap_or_default();
             let _ = std::fs::write(m, whose);
             (whose == "owner" && was != b"owner").then(|| json!(OWNER))
@@ -160,6 +163,16 @@ mod tests {
             "git push", "git -C . push origin main", "echo $(git push)", "gh pr create", "gh api user", "npm publish", "cargo publish", "sudo ls", "systemctl --user stop x", "marigold send other hi", "/home/ana/.local/bin/marigold kill x",
             "rm -rf /home/ana/x", "rm -rf ~", "rm -rf $DIR", "rm -rf .", "mv a ../b", "powershell.exe -c ls", "/mnt/c/Windows/System32/cmd.exe /c dir", "claude -p hi", "cat --file=/home/ana/secret.txt", "tee >/home/ana/.bashrc",
         ] { assert!(says(c).is_some(), "{c}"); }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_mark_is_for_one_program_only() {
+        let me = std::process::id();
+        let p = mark_path(me).unwrap();
+        assert!(p.file_name().unwrap().to_str().unwrap().starts_with(&format!("{me}-")) && !p.starts_with(crate::paths::config_dir()));
+        assert_eq!(mark_path(u32::MAX), None);
+        assert!(!guests(me));
     }
 
     #[test]

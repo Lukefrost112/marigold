@@ -109,7 +109,9 @@ fn is_page(port: u16, plan: bool) -> bool {
     let ask = || -> std::io::Result<String> {
         let mut c = ways(port).iter().find_map(|a| TcpStream::connect_timeout(a, Duration::from_millis(300)).ok()).ok_or(std::io::ErrorKind::NotFound)?;
         c.set_read_timeout(Some(Duration::from_millis(1500)))?;
-        write!(c, "GET {} HTTP/1.1\r\nHost: localhost:{port}\r\nAccept: text/html\r\nConnection: close\r\n\r\n", if plan { "/api/plan" } else { "/" })?;
+        // In one piece: a quick server answers the first one and hangs up on the rest.
+        let ask = format!("GET {} HTTP/1.1\r\nHost: localhost:{port}\r\nAccept: text/html\r\nConnection: close\r\n\r\n", if plan { "/api/plan" } else { "/" });
+        c.write_all(ask.as_bytes())?;
         let mut b = Vec::new();
         let _ = c.take(8000).read_to_end(&mut b);
         Ok(String::from_utf8_lossy(&b).to_ascii_lowercase())

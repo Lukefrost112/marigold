@@ -466,7 +466,19 @@ async fn talk(guest: &Guest, who: EndpointId, c: &iroh::endpoint::Connection, mu
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
-            line = lines.next() => match serde_json::from_slice::<Ask>(&line?).context("not something a guest can ask")? {
+            line = lines.next() => match {
+                let line = line?;
+                match serde_json::from_slice::<Ask>(&line) {
+                    Ok(a) => a,
+                    // A newer Marigold over there knows more than this one: it is told so, and the rest goes on.
+                    Err(_) => {
+                        let id = unknown(&line).context("not something a guest can ask")?;
+                        if done.capacity() < 4 { bail!("too much of what isn't known") }
+                        let _ = done.try_send(Tell::Done { id, ok: None, error: Some("the owner's Marigold doesn't know that".into()) });
+                        continue;
+                    }
+                }
+            } {
                 Ask::Here {} => {}
                 Ask::Open { name, n } => {
                     state.at = Now::read().ok().and_then(|x| x.may(&name, Can::See).ok().map(|_| name.clone()));
@@ -544,6 +556,11 @@ async fn talk(guest: &Guest, who: EndpointId, c: &iroh::endpoint::Connection, mu
     }
 }
 
+/// The number of something this one doesn't know, to answer it by.
+fn unknown(line: &[u8]) -> Option<u64> {
+    serde_json::from_slice::<Value>(line).ok()?.as_object()?.values().next()?["id"].as_u64()
+}
+
 /// What is new in the chat they have open. Asked again every time: one that stops being shared stops here.
 fn look(mut o: Open, n: &Now) -> (Open, Vec<Tell>) {
     let mut news = Vec::new();
@@ -587,6 +604,12 @@ fn look(mut o: Open, n: &Now) -> (Open, Vec<Tell>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_newer_guest_asks_is_answered() {
+        assert_eq!(unknown(br#"{"help":{"id":7,"x":1}}"#), Some(7));
+        for l in ["", "7", r#"{"help":{}}"#, r#""list""#, "{}"] { assert_eq!(unknown(l.as_bytes()), None, "{l}"); }
+    }
 
     #[test]
     fn only_files_of_the_session_and_no_secrets() {

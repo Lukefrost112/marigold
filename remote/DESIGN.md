@@ -36,3 +36,9 @@ Not there: a terminal, the mode, and limits.
   session is told that it isn't decided. Never a yes. One without a "No" waits.
 - **Projects** share the sessions they had when it was said (`Share::knew`); later ones only with the switch. Private ones are followed through a rename (`Rights::follow`).
 - **Every command has a rule**: `app/src/remote.test.ts` fails when the window learns one that a guest's side says nothing about.
+
+## Since 0.1.29
+- **Asking for more.** What a guest isn't allowed is shown faint, and leads to "Ask". One question per session and right in `wishes.json`; a no is kept, so the same thing isn't asked twice.
+- **The guest's key** is in Windows' Credential Manager ("Marigold remote guest"). An older `guest.key` moves there once. Where Windows takes none, the file stays.
+- **Whose turn it is** stands with the hooks' status files, under the program's number and the time it began, so a restart can't leave a session in a guest's turn.
+- **After a "No"** real Claude tells no hook. The screen's "Interrupted" ends the waiting, and the note to go on is typed only while that is what the screen shows.

@@ -869,10 +869,11 @@ pub fn derive(rec: Option<&HookRecord>, info: &SessionInfo, now: u64) -> Derived
         }
         return screen;
     }
+    // Nothing is sent when agy is stopped, or when either is told no; the screen says "Interrupted".
+    let stopped = info.activity == "Interrupted" && info.quiet_secs >= 2;
     match d.status {
+        Status::Waiting if stopped => screen,
         Status::Working if info.status != Status::Working => {
-            // agy sends nothing when it is stopped or told no; its screen says "Interrupted".
-            let stopped = info.activity == "Interrupted" && info.quiet_secs >= 2;
             let stale = stopped || age > STALE_WORKING_MS || (age > QUIET_SECS * 1000 && info.quiet_secs >= QUIET_SECS);
             if stale { screen } else { d }
         }
@@ -1496,6 +1497,10 @@ mod tests {
         assert_eq!((d.status, d.activity.as_str()), (Status::Idle, "Interrupted"));
         // Still drawing: not yet.
         assert_eq!(derive(Some(&working), &info(Status::Idle, "Interrupted", 0), 1_000_000 + 5000).status, Status::Working);
+        // Told no: Claude's last event is still the request.
+        let asked = rec(json!({ "hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": { "command": "touch a" } }));
+        assert_eq!(derive(Some(&asked), &info(Status::Idle, "Interrupted", 3), 1_000_000 + 5000).status, Status::Idle);
+        assert_eq!(derive(Some(&asked), &info(Status::Idle, "Interrupted", 0), 1_000_000 + 5000).status, Status::Waiting);
         // Any other quiet screen waits for the minute as before.
         assert_eq!(derive(Some(&working), &info(Status::Idle, "last: Bash(rm x)", 3), 1_000_000 + 5000).status, Status::Working);
     }

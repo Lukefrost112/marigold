@@ -18,7 +18,7 @@ try:
     ctl(do="away", away="go"); s = ctl(do="on"); g = Guest(s["invite"], T + "/g/g.key"); g.until(line("wait"), "asked to wait", 40)
     ctl(do="allow", key=ctl(do="state")["state"]["waiting"][0], name="Sam"); g.until(line("on"), "on")
     pid = [x for x in json.loads(sh("marigold", "ls", "--json")) if x["name"] == "proj"][0]["pid"]
-    turn = lambda: open(f"{H}/.config/marigold/remote/turn/{pid}").read()
+    import glob; turn = lambda: open(glob.glob(f"{T}/run/**/turn/{pid}-*", recursive=True)[0]).read()
     g.open("proj"); m = g.until(lambda v: v.get("mode"), "a mode")
     ok(m["mode"] == "manual", "the guest sees the mode")
     r = g.do("proj", {"mode": {"to": "edits"}}); ok("asks" in (r["error"] or "") or "ask before" in (r["error"] or ""), "not to a freer one than the owner set")
