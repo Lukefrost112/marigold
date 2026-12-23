@@ -26,7 +26,8 @@ Six looks were built with the same data and two people picked this one, "Soft", 
 - **The command box in it** is for running the command yourself: it holds the command alone, its description
   stands above. "Copy" is there only when the chat has the very same command; the terminal's lines are broken and mixed
   with other words, so those are never copied.
-- **What you open stays where it is**, also at the end of a chat: the page follows new text, never what you unfolded.
+- **What you open stays where it is**, also at the end of a chat: the page follows new text, never what you unfolded. And up is up from the first
+  pixel: a gentle finger must get away from an answer that is still being written.
 - **Motion:** what moves has a job: see "Motion" below.
 - **Parts:** Radix (menus, tooltips) for behaviour, cmdk (Ctrl+K), react-resizable-panels, xterm.js. The sample used HeroUI;
   the app has the look without it, because its own tested parts already do that work.

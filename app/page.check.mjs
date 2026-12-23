@@ -345,6 +345,31 @@ try {
       await u.keyboard.press("Enter");
       await u.locator(".latest").waitFor({ state: "detached" });
       assert.ok(await u.evaluate(() => document.activeElement.matches(".composer textarea")), "the keys are in the message box");
+      // Up in small steps, as a touchpad does, while the answer goes on: nothing pulls the reader back. Down at the end it follows again.
+      const talk = u.locator("[role=log]"), left = () => talk.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight);
+      let line = 41;
+      const goesOn = () => u.evaluate((i) => window.say.chat({ session: "footbridge", update: { from: i, items: [{ kind: "reply", text: `More ${i}`, cut: false }], earlier: false } }), line++);
+      await talk.hover();
+      await u.waitForTimeout(400);
+      let text = "";
+      for (let i = 0; i < 20; i++) {
+        await u.mouse.wheel(0, -4);
+        text += `word${i} and a few more words so that it goes on to another line. `.repeat(2);
+        await u.evaluate((text) => window.say.chat({ session: "footbridge", update: { from: 40, items: [{ kind: "reply", text, cut: false }], earlier: false } }), text);
+        await u.waitForTimeout(25);
+      }
+      const up = await left();
+      assert.ok(up > 120, `scrolled up gently while it writes: ${up}px from the end`);
+      await goesOn(); await u.waitForTimeout(300);
+      assert.ok((await left()) >= up, "and it stays there");
+      await u.mouse.wheel(0, 5000); await u.waitForTimeout(200);
+      await goesOn(); await u.waitForTimeout(500);
+      assert.ok((await left()) < 5, "back at the end it follows again");
+      // With the keys too: one line up is up.
+      await talk.focus(); await u.keyboard.press("ArrowUp"); await goesOn(); await u.waitForTimeout(400);
+      assert.ok((await left()) > 30, "one press up leaves the end");
+      await u.keyboard.press("End"); await u.waitForTimeout(400); await goesOn(); await u.waitForTimeout(500);
+      assert.ok((await left()) < 5, "End follows again");
       // The session's tile in the corner: as far from the side as from the top.
       const corner = await u.evaluate(() => { const p = document.querySelector(".pane > .head").parentElement.getBoundingClientRect(), f = document.querySelector(".head .face").getBoundingClientRect(); return [f.left - p.left, f.top - p.top]; });
       assert.ok(Math.abs(corner[0] - corner[1]) < 1, `the corner is even: ${corner}`);

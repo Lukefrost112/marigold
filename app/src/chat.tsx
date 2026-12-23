@@ -230,6 +230,8 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
   const hand = useRef(-1e9); // when a person last touched it
   const held = useRef(false);
   const touched = (e: { timeStamp: number }) => void (hand.current = e.timeStamp);
+  // Up is up from the first pixel. Judged by where the page had got to, a gentle finger never got away from an answer that was still coming.
+  const leave = () => void (box.current!.scrollTop > 0 && (stick.current = false));
   useEffect(() => {
     const up = () => (held.current = false);
     window.addEventListener("pointerup", up);
@@ -239,7 +241,11 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
   const [drawn, setDrawn] = useState(FIRST);
   const list = useMemo(() => blocks(items), [items]);
   const from = Math.max(0, list.length - drawn);
-  const bottom = () => box.current?.scrollTo({ top: box.current.scrollHeight });
+  // It notes where it went: its own way down must not look like a person's, who comes back to the end.
+  const bottom = () => {
+    const el = box.current;
+    if (el) (el.scrollTo({ top: el.scrollHeight }), (at.current = el.scrollTop));
+  };
   // What comes while you watch: the page moves up for it, and it is there. What was here before you came doesn't arrive.
   const seen = useRef<{ last: string | undefined } | null>(null);
   useLayoutEffect(() => {
@@ -321,8 +327,8 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
         aria-busy={loading}
         tabIndex={0}
         className="talk scroller"
-        onWheel={touched}
-        onKeyDown={touched}
+        onWheel={(e) => (touched(e), e.deltaY < 0 && !e.ctrlKey && !e.shiftKey && leave())}
+        onKeyDown={(e) => (touched(e), e.target === e.currentTarget && (["ArrowUp", "PageUp", "Home"].includes(e.key) || (e.key === " " && e.shiftKey)) && leave())}
         // What you open stays where it is, also at the end of the chat: you are about to read it.
         onClick={(e) => (e.target as Element).closest("[aria-expanded=false]") && (stick.current = false)}
         onPointerDown={(e) => ((held.current = true), touched(e))}
@@ -330,11 +336,12 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
           const el = e.currentTarget;
           // Only a person moving up leaves the end: text that arrives, or that turns out
           // shorter than was guessed, moves the page too.
-          const up = el.scrollTop < at.current - 1 && (held.current || e.timeStamp - hand.current < 1000);
+          const byHand = held.current || e.timeStamp - hand.current < 1000, way = el.scrollTop - at.current, left = el.scrollHeight - el.scrollTop - el.clientHeight;
           at.current = el.scrollTop;
-          if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) stick.current = true;
-          else if (up) stick.current = false;
-          setAway(!stick.current);
+          if (byHand && way < 0 && (held.current || left >= 60)) stick.current = false;
+          // Back at the end: somebody went down to it, or it is simply where the page stands.
+          else if (left < 60 && (way > 0 || (!byHand && left < 2))) stick.current = true;
+          setAway(!stick.current && left >= 60);
         }}
       >
         <div className="reel">

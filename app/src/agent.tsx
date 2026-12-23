@@ -224,7 +224,7 @@ function JobView({ session, id, now, frame }: ViewProps) {
       <div className="detail ran flex-none"><Part text={j.command} cut={false} lang="bash" copy={t.copyCommand} /></div>
       {out === undefined ? null : out === null ? <p className="text-dim">{t.noFileForIt}</p> : out.text.trim() ? <>
         <small>{out.cut ? t.printedEnd : t.printed}</small>
-        <pre ref={end} dir="ltr" tabIndex={0} aria-label={t.printed} className="scroller printed" onScroll={(e) => (stick.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}>{out.text}</pre>
+        <pre ref={end} dir="ltr" tabIndex={0} aria-label={t.printed} className="scroller printed" onScroll={(e) => (stick.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 4)}>{out.text}</pre>
       </> : <p className="text-dim">{live ? t.printedNothingYet : t.noOutput}</p>}
     </div>
   ));

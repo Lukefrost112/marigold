@@ -283,7 +283,7 @@ function ClaudeScreen({ row }: { row: Row }) {
   const size = screen === null ? 0 : fitFont(screen, width - 6);
   const wrap = size < SMALL;
   return (
-    <div ref={box} onScroll={(e) => (end.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 30)} tabIndex={0} role="region" dir="ltr" aria-label={words.screenReadOnly(row.name)} className="scroller mr-3 mb-4 ml-6 min-h-0 flex-1 overflow-auto pt-1">
+    <div ref={box} onScroll={(e) => (end.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 4)} tabIndex={0} role="region" dir="ltr" aria-label={words.screenReadOnly(row.name)} className="scroller mr-3 mb-4 ml-6 min-h-0 flex-1 overflow-auto pt-1">
       {error ? <p dir="auto" className="text-danger">{error}</p> : screen !== null && (
         <pre className="leading-[1.4] select-text" style={{ fontSize: wrap ? 13 : size }}>
           {wrap ? screen.split("\n").map((l, i) => <div key={i} className={drawn(l) ? "overflow-hidden" : "whitespace-pre-wrap [overflow-wrap:anywhere]"}>{l || " "}</div>) : screen}
