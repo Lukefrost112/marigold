@@ -37,7 +37,11 @@ pub struct Joined(Mutex<Option<Guest>>);
 #[tauri::command(async)]
 pub fn remote_join(app: AppHandle, joined: State<'_, Joined>, invite: String) -> Result<(), String> {
     let owner = wire::invited(&invite).ok_or("That isn't an invitation. It starts with marigold- and is 73 letters and numbers long.")?;
-    let key = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("remote").join("guest.key");
+    // A test run is a guest of its own.
+    let key = match std::env::var_os("MARIGOLD_GUEST_KEY") {
+        Some(k) => k.into(),
+        None => app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("remote").join("guest.key"),
+    };
     let mut slot = joined.0.lock().unwrap();
     *slot = None; // the old line ends first
     let to = app.clone();
