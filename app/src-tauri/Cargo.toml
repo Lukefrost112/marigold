@@ -1,6 +1,6 @@
 [package]
 name = "marigold"
-version = "0.1.22"
+version = "0.1.23"
 edition = "2024"
 description = "Marigold: your Claude Code sessions in one window"
 

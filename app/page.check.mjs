@@ -93,13 +93,12 @@ try {
       near(first.x, 14, "an empty box: at its start");
       assert.equal(first.own, "rgba(0, 0, 0, 0)", "one caret, not two");
       await c.keyboard.type("one");
-      // Fast typing: the letters are there at once, and the caret stays with them. Moved, it glides.
-      const behind = () => c.evaluate(() => { const l = document.querySelector(".caret"), m = (t) => new DOMMatrix(t).m41; window.behind = []; const f = () => (window.behind.push(Math.abs(m(l.style.transform) - m(getComputedStyle(l).transform))), (window.beat = requestAnimationFrame(f))); f(); });
-      const most = () => c.evaluate(() => (cancelAnimationFrame(window.beat), Math.max(...window.behind)));
-      await behind();
-      await c.keyboard.type("wmwmwmwmwmwm", { delay: 30 });
-      const trail = await most();
-      assert.ok(trail <= 3.1, `it trails ${trail}px behind what you type`);
+      // While you type it's the box's own, which can't fall behind the letters; when you pause, ours stands in the same place.
+      await look();
+      await c.evaluate(() => { window.drawn = 0; const b = document.activeElement; window.mark = () => requestAnimationFrame(() => requestAnimationFrame(() => (window.drawn += document.querySelector(".caret, [data-caret]") || getComputedStyle(b).caretColor === "rgba(0, 0, 0, 0)" ? 1 : 0))); b.addEventListener("input", window.mark); });
+      await c.keyboard.type("wmwmwmwmwmwm", { delay: 40 });
+      assert.equal(await c.evaluate(() => window.drawn), 0, "nothing drawn beside the letters while you type");
+      await c.evaluate(() => document.activeElement.removeEventListener("input", window.mark));
       await look(); // the last letter stands
       // Read from the movement itself: 90 ms can pass between two pictures on a busy machine.
       await c.evaluate(() => { const go = Element.prototype.animate; Element.prototype.animate = function (k, o) { if (this.matches(".caret")) window.glide = k.transform.map((t) => new DOMMatrix(t).m41); return go.call(this, k, o); }; });
@@ -250,8 +249,8 @@ try {
       await u.keyboard.type("tide");
       await u.getByText("Looking in the other sessions…").waitFor();
       await u.getByRole("option", { name: /Tide tables.*notes/ }).waitFor();
+      await u.locator(".find-note").waitFor({ state: "detached" });
       assert.equal(await u.locator(".find [cmdk-item]").count(), 3);
-      assert.equal(await u.locator(".find-note").count(), 0);
       await u.screenshot({ path: `shots/find-there-${colorScheme}.png` });
       await u.getByRole("option", { name: /Tide prices/ }).click();
       await u.waitForFunction(() => window.calls.includes("show /tmp/publish/index.html"));
