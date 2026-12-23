@@ -20,6 +20,9 @@ const shots = {
   question: { width: 1180, height: 760, do: async (p) => { await go(p, "shopfront"); await p.getByRole("button", { name: /Yes$/ }).waitFor(); }, only: (p) => p.locator(".dock") },
   running: { q: "?busy", width: 1600, height: 900, do: async (p) => { await bridge(p); }, only: (p) => p.getByRole("complementary", { name: "Overview" }) },
   files: { width: 1360, height: 850, do: async (p) => { await bridge(p); await p.getByRole("button", { name: /^Files/ }).click(); await p.getByRole("button", { name: /Show another file/ }).click(); await p.getByRole("menuitem", { name: "All changes" }).click(); await p.getByRole("region", { name: "Changed files" }).waitFor(); } },
+  // The same session from both sides: the guest's window, and the owner's bar.
+  guest: { q: "?remote", width: 1180, height: 760, do: async (p) => { await p.locator("nav button", { hasText: "footbridge" }).first().click(); await p.getByText("Found it.").waitFor(); } },
+  here: { q: "?shares", width: 1360, height: 850, do: bridge, only: (p) => p.locator(".here") },
   first: { q: "?setup=no-claude", width: 1080, height: 720 },
 };
 const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
