@@ -2,6 +2,9 @@
 mod guest;
 #[cfg(unix)]
 mod owner;
+#[cfg(unix)]
+#[allow(dead_code)] // until `serve` asks it (DESIGN.md, step 1)
+mod rights;
 mod wire;
 
 #[tokio::main]
