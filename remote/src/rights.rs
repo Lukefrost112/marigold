@@ -57,6 +57,8 @@ pub struct Rights {
     pub new_in: BTreeSet<String>,
     /// Folders whose files may go to the guest's computer, for a job there. Said apart from everything else.
     pub lend: BTreeSet<String>,
+    /// The key of the guest all of this was said about. For somebody else it starts from nothing.
+    pub whose: Option<String>,
     /// They see how much of the owner's week is used.
     pub limits: bool,
     /// Who the private ones are (program, when it was made): one that gets another name stays private.

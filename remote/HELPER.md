@@ -17,6 +17,8 @@ A session of the owner runs one heavy command (a build, a test) on the guest's c
 - Back only what `--get` names: files, 20 MB at most, into `~/marigold-from-guest/<project>/<time>/`, without the right to run. They're somebody else's: look before you use them.
 - A yes for a project is a **copy of it on the guest's computer**. It can't be taken back.
 
+- What a job prints is the guest's computer speaking, in the owner's chat. The first line says so to the agent; the owner's own turn has no hook that would stop it from acting on it.
+
 ## The space of its own
 Made with bubblewrap (0.8 or newer) from nothing: `/usr` and a few files of `/etc`, the tools in `~/.cargo/bin`, `~/.rustup`, nvm, bun and go to read, and one folder for each project. Not there: the home
 folder, Windows' drives and programs, other programs, the network. Packages come through a small proxy that knows seven addresses (crates.io, npm, yarn, PyPI, Go) and refuses private ones. System

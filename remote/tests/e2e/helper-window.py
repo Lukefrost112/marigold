@@ -17,7 +17,7 @@ G = {**env, "HOME": T + "/ghome", "XDG_RUNTIME_DIR": T + "/grun"}
 for d in ["ghome", "grun", "gbin"]: os.makedirs(f"{T}/{d}")
 os.chmod(T + "/grun", 0o700)
 for name, real in [("marigold", BIN + "/marigold"), ("marigold-remote", R)]:
-    write(f"{T}/gbin/{name}", "#!/bin/sh\nexec env -i " + " ".join(f"'{k}={v}'" for k, v in G.items()) + f' {real} "$@"\n'); os.chmod(f"{T}/gbin/{name}", 0o755)
+    write(f"{T}/gbin/{name}", "#!/bin/sh\nexec env -i " + " ".join(f"'{k}={v}'" for k, v in G.items()) + f' {real} "$@"\n' if name == "marigold" else f'#!/bin/sh\n[ -e {T}/old ] && [ "$1" = help ] && echo "marigold-remote on | off | status" && exit 0\nP={G["PATH"]}; [ -e {T}/bare ] && P=/none\nexec /usr/bin/env -i ' + " ".join(f"'{k}={v}'" for k, v in G.items() if k != "PATH") + f' PATH="$P" {real} "$@"\n'); os.chmod(f"{T}/gbin/{name}", 0o755)
 try:
     write(P + "/a.txt", "one\n"); write(P + "/.env", "SECRET=1"); subprocess.run(["git", "init", "-q", P])
     sh("marigold", "new", "proj", P, "-d", "--", "claude", "--resume", "11111111-1111-1111-1111-111111111111")
@@ -29,6 +29,7 @@ try:
     for l in node.stdout:
         if l.startswith("run: "): threading.Thread(target=answer, args=(json.loads(l[5:]),), daemon=True).start(); continue
         if l.startswith("kill the guest"): subprocess.run(["taskkill.exe", "/IM", "marigold-test-guest.exe", "/F"], cwd="/mnt/c", capture_output=True); continue
+        if l.startswith("guest's Linux: "): [os.path.exists(f"{T}/{x}") and os.remove(f"{T}/{x}") for x in ["old", "bare"]]; l.split()[-1] == "whole" or write(f"{T}/{l.split()[-1]}", ""); continue
         print(l.rstrip(), flush=True); good = l.strip() == "done"
     node.wait(); assert good, "the test did not finish"
 finally:

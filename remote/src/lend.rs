@@ -145,7 +145,12 @@ impl Lend {
         *self.set.lock().unwrap() = s;
         let _ = self.log(&format!("break-out test: {}", if held { "held" } else { "NOT held" }));
         self.changed();
-        if tries.is_empty() { bail!("{}", String::from_utf8_lossy(&out.stderr).replace('\0', "").trim()) }
+        if tries.is_empty() {
+            let said = [out.stderr, out.stdout].iter().map(|b| String::from_utf8_lossy(b).replace('\0', "").trim().to_string()).find(|t| !t.is_empty()).unwrap_or_default();
+            if said.contains("bubblewrap") { bail!("{said}") }
+            // An older one answers with how it is used; wsl.exe with words of its own.
+            bail!("Marigold in this computer's Linux (WSL) is missing or older than this window. Install it there again, then test once more.{}", if said.is_empty() || said.starts_with("marigold-remote") { String::new() } else { format!(" It said: {}", said.chars().take(300).collect::<String>()) })
+        }
         Ok(json!({ "held": held, "tries": tries, "packages": all.iter().any(|v| v["packages"] == true) }))
     }
 

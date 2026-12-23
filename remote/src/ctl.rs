@@ -75,6 +75,10 @@ pub fn run(json: &str) -> Result<Value> {
             if state().waiting.is_none_or(|(k, _)| k != key) { bail!("they aren't waiting any more") }
             let name: String = name.trim().chars().filter(|c| c.is_alphanumeric() || " -_.".contains(*c)).take(40).collect();
             if name.is_empty() { bail!("give them a name") }
+            if r.whose.as_ref().is_some_and(|k| *k != key) { (r.shares, r.new_in, r.lend, r.full_until, r.limits) = Default::default(); }
+            r.whose = Some(key.clone());
+            // Before they are let in: what the one before them had is gone by then.
+            r.save(&path)?;
             private(&home().join("guest.json"), &serde_json::to_vec(&Guest { name, key })?)?;
         }
         Ctl::Refuse => private(&home().join("no"), b"")?,
