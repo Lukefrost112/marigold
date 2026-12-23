@@ -1,6 +1,6 @@
 import type { Bridge } from "./bridge";
 import { fileKind } from "./logic";
-import type { Line, Of, Remote, Wire } from "./remote";
+import type { Line, Of, Remote, Wire, Lent } from "./remote";
 import type { Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work } from "./types";
 
 const now = Date.now();
@@ -517,6 +517,7 @@ export const fake: Bridge = {
   onSessions: (f) => ((onSessions = f), () => {}),
   onChat: (f) => ((onChat = (e) => (e.update && (lengths[e.session] = e.update.from + e.update.items.length), f(e))), () => {}),
   onQuestion: (f) => ((onQuestion = f), () => {}),
+  remoteFiles: async (dir) => (calls.push(`files ${dir}`), { dir, files: ["Cargo.toml", "src/main.rs", "src/solver.rs"], bytes: 4_300_000, stay: [".env"] }),
   remote: async (what) => {
     calls.push(`remote ${JSON.stringify(what)}`);
     if (what.do === "on") (shares.on = true), (shares.until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null);
@@ -524,6 +525,7 @@ export const fake: Bridge = {
     if (what.do === "away") shares.away = what.away;
     if (what.do === "full") shares.full_until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null;
     if (what.do === "wish_no") shares.wishes = [];
+    if (what.do === "lend") shares.lend = what.on ? [...shares.lend!, what.dir] : shares.lend!.filter((d) => d !== what.dir);
     if (what.do === "limits") shares.limits = what.on;
     if (what.do === "later") shares.shares = shares.shares.map((s) => ("project" in s.of && s.of.project.name === what.project ? { ...s, knew: what.on ? undefined : ["footbridge"] } : s));
     if (what.do === "kept") shares.kept = shares.kept!.filter((k) => k.at !== what.at);
@@ -542,22 +544,27 @@ export const fake: Bridge = {
     shares.state = here();
     return structuredClone(shares);
   },
-  glance: async () => ({ on: shares.on, full_until: shares.full_until, wishes: shares.wishes!.length, runs: shares.on, guest: shares.guest, state: here() }),
+  glance: async () => ({ on: shares.on, full_until: shares.full_until, wishes: shares.wishes!.length, lend: shares.lend, runs: shares.on, guest: shares.guest, state: here() }),
 };
 
 /** ?shares: on, somebody is here. ?knock: somebody wants in as soon as it is on. */
 let knocked = location.search.includes("knock");
 const shares: Remote = {
-  on: location.search.includes("shares"), until: null, away: "wait", full_until: null, shares: [], private: [], new_in: [], wishes: location.search.includes("kept") ? [{ name: "research", what: "write" }] : [], limits: false, kept: location.search.includes("kept") ? [{ at: 1798060000, name: "footbridge", what: "Bash command\n\nnpm publish\nPublish the package\n\nDo you want to proceed?" }] : [], folders: ["Bridges"], projects: ["Bridges"],
+  on: location.search.includes("shares"), until: null, away: "wait", full_until: null, shares: [], private: [], new_in: [], lend: [], tops: ["/home/me/Projects/footbridge", "/home/me/Projects/shopfront"], wishes: location.search.includes("kept") ? [{ name: "research", what: "write" }] : [], limits: false, kept: location.search.includes("kept") ? [{ at: 1798060000, name: "footbridge", what: "Bash command\n\nnpm publish\nPublish the package\n\nDo you want to proceed?" }] : [], folders: ["Bridges"], projects: ["Bridges"],
   sessions: rows.filter((r) => r.status !== "exited").map((r) => ({ name: r.name, cwd: r.cwd, project: r.name === "footbridge" ? "Bridges" : null, free: r.name === "footbridge", can: [], private: false })),
   guest: location.search.includes("shares") ? { name: "Sam", key: "k" } : null, state: { online: false, here: false, since: null, at: null, waiting: null }, invite: `marigold-${"3f9a07c1".repeat(8)}`,
 };
-const here = (): Remote["state"] => ({ online: shares.on, here: shares.on && !!shares.guest, since: null, at: shares.on && shares.guest ? "footbridge" : null, waiting: shares.on && !shares.guest && knocked ? ["k", "nuji kinu pika hive"] : null });
+const here = (): Remote["state"] => ({ online: shares.on, here: shares.on && !!shares.guest, since: null, at: shares.on && shares.guest ? "footbridge" : null, helper: location.search.includes("helps") ? { on: true, apart: true, busy: false, projects: ["footbridge"], cores: 8, memory_gb: 12 } : null, waiting: shares.on && !shares.guest && knocked ? ["k", "nuji kinu pika hive"] : null });
 
 /** The guest's side, ?remote. &wait: not let in yet. &closed: sharing is off. &refused. */
 let tellGuest: ((t: never) => void) | undefined, lineGuest: ((l: Line) => void) | undefined;
 const q = location.search;
 const guestRows = () => rows.filter((r) => r.name !== "old-run").map((r) => ({ ...r, ...(q.includes("limits") && r.name === "footbridge" ? { status: "idle" as const } : {}), pages: r.name === "footbridge" ? [{ port: 38091, plan: true }, { port: 5173, plan: false }] : [], can: r.name === "footbridge" ? ["see", "write", "answer", "run", "files"] : r.name === "shopfront" ? (q.includes("approve") ? ["see", "write", "answer", "approve"] : ["see", "write"]) : ["see"] }));
+const lent: Lent = {
+  set: { on: q.includes("lends"), until: null, projects: q.includes("lends") ? ["footbridge"] : [], apart: true, cores: 4, memory_gb: 6, disk_gb: 10, minutes: 60, charging: true, gaming: true },
+  on: q.includes("lends"), tested: q.includes("lends"), asked: q.includes("lends") ? ["shopfront"] : [], log: "C:\\Users\\sam\\AppData\\Local\\Marigold\\remote\\helper\\helper.log", last: null,
+  runs: q.includes("lends") ? { project: "footbridge", command: "cargo test --workspace", by: "footbridge", since: Date.now() / 1000 - 47, out: "   Compiling footbridge v0.3.0\nrunning 72 tests\ntest solver::fixed_nodes ... ok\ntest solver::free_nodes ... ok" } : null,
+};
 export const fakeWire: Wire = {
   join: async (i) => {
     calls.push(`join ${i}`);
@@ -593,6 +600,20 @@ export const fakeWire: Wire = {
   leave: async () => void calls.push("leave"),
   save: async (name) => (calls.push(`save ${name}`), `C:\\Users\\sam\\Downloads\\${name}`),
   page: async (name, port) => (calls.push(`page ${name} ${port}`), `http://page.marigold.localhost:${port}/`),
+  // The guest's own switches, as remote/src/lend.rs has them.
+  lend: async (what) => {
+    calls.push(`lend ${JSON.stringify(what)}`);
+    const w = what as Record<string, { name?: string; on?: boolean; hours?: number | null } & Record<string, number>>;
+    if (what === "test") return (lent.tested = true), { held: true, packages: true, tries: ["a file in the home folder", "Windows' drives", "this computer's network"].map((x) => ({ what: x, held: true })) };
+    if (w.on) (lent.on = true), (lent.set.until = w.on.hours ? Date.now() / 1000 + w.on.hours * 3600 : null);
+    if (w.off) lent.on = false;
+    if (w.project) (lent.asked = lent.asked.filter((p) => p !== w.project!.name)), (lent.set.projects = lent.set.projects.filter((p) => p !== w.project!.name).concat(w.project.on ? [w.project.name!] : []));
+    if (w.apart) (lent.set.apart = !!w.apart.on), (lent.on = false);
+    if (w.limits) Object.assign(lent.set, w.limits);
+    if (w.stop) (lent.runs = null), (lent.last = { project: "footbridge", command: "cargo test --workspace", code: null, why: "they stopped it", at: Date.now() / 1000 });
+    return structuredClone(lent);
+  },
+  onLend: () => () => {},
   onLine: (f) => ((lineGuest = f), () => {}),
   onTell: (f) => ((tellGuest = f as never), () => {}),
 };

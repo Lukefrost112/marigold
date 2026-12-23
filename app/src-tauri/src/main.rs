@@ -1230,7 +1230,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, open_terminal, term_open, term_input, term_resize,
             term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, suggest_name, start_session, limits, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output,
-            remote::remote_ctl, remote::remote_glance, remote::remote_join, remote::remote_ask, remote::remote_page, remote::remote_save, remote::remote_leave
+            remote::remote_ctl, remote::remote_glance, remote::remote_join, remote::remote_ask, remote::remote_page, remote::remote_save, remote::remote_files, remote::remote_lend, remote::remote_leave
         ])
         .setup(move |app| {
             // Taken by another program: the bar is then simply not on a key.

@@ -1,11 +1,12 @@
-import { ArrowDown01Icon, Tick02Icon, UserMultiple02Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ComputerArrowUpIcon, Tick02Icon, UserMultiple02Icon } from "@hugeicons/core-free-icons";
 import { DropdownMenu, Switch } from "radix-ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
 import { Command, useSetup } from "./first";
 import { goGuest, invite, keepInvite, type Can, type Ctl, type Glance, type Of, type Remote } from "./remote";
+import { setDraft, draft } from "./drafts";
 import { t } from "./words";
-import { Button, cn, Dots, Icon } from "./ui";
+import { Button, cn, Dots, Icon, IconButton } from "./ui";
 
 type Level = keyof typeof t.levels;
 const GIVES: Record<Exclude<Level, "private">, Can[]> = {
@@ -47,6 +48,49 @@ export function HereLine({ onLook }: { onLook: () => void }) {
       <button type="button" className="here-who" onClick={onLook}><Icon i={UserMultiple02Icon} size={18} /><span className="cut flex-1">{knocks ? t.wantsIn : wants ? t.wishes(guest?.name ?? t.guest) : full ? t.fullLeft(guest!.name, full - Date.now() / 1000) : guest && state?.here ? (state.at ? t.isIn(guest.name, state.at) : t.isHere(guest.name)) : t.isOn}</span></button>
       {knocks ? <Button onClick={onLook}>{t.look}</Button> : <Button onClick={() => void bridge.remote({ do: "off" }).then(() => (setFailed(false), peek()), () => setFailed(true))}>{failed ? t.tryAgain : t.cutOff}</Button>}
     </div>
+  );
+}
+
+/** Puts the words for it into the box: the person says what, and sends it. */
+export const askThere = (session: string, who: string) => (setDraft(session, [draft(session).trim(), t.runThere(who)].filter(Boolean).join("\n")), (document.querySelector(".dock textarea") as HTMLElement | null)?.focus());
+
+/** In a session's head, while the guest's computer helps and may have this project. */
+export function RunThere({ name, cwd }: { name: string; cwd: string }) {
+  const g = useGlance(), who = g?.guest?.name;
+  if (!who || !g.state?.here || !g.state.helper?.on || !g.lend?.some((d) => cwd === d || cwd.startsWith(`${d}/`))) return null;
+  return <IconButton label={t.runOn(who)} i={ComputerArrowUpIcon} onClick={() => askThere(name, who)} />;
+}
+
+const mb = (b: number) => (b < 1 << 20 ? `${Math.ceil(b / 1024)} KB` : `${(b / (1 << 20)).toFixed(1)} MB`);
+
+/** The guest's computer runs a build or a test: for which projects their files may go there. */
+function Theirs({ r, who, helper, busy, run }: { r: Remote; who: string; helper: NonNullable<Glance["state"]>["helper"]; busy: boolean; run: (c: Ctl) => Promise<void> }) {
+  const [look, setLook] = useState<{ dir: string; files: string[]; bytes: number; stay: string[] } | null>(null), [error, setError] = useState<string | null>(null);
+  const tops = r.tops ?? [];
+  if (!r.guest) return null;
+  return (
+    <>
+      <h3 className="label mt-4 px-1">{t.theirs(who)}</h3>
+      <p className="px-3 text-dim">{t.theirsAbout(who)}</p>
+      <p className="px-3" role="status">{helper?.on ? (helper.busy ? t.theirsBusy : t.theirsOn(helper.cores, helper.memory_gb, helper.apart)) : t.theirsOff(who)}</p>
+      {error && <p role="alert" className="px-3 text-danger">{error}</p>}
+      {look && (
+        <div className="sure" role="alertdialog" aria-label={t.lendSure(who, look.dir.split("/").pop()!)}>
+          <b>{t.lendSure(who, look.dir.split("/").pop()!)}</b>
+          <p>{t.lendText(look.files.length, mb(look.bytes), Math.ceil(look.bytes / 51200 / 60))}</p>
+          <details><summary>{t.lendFiles(look.files.length)}</summary><pre className="scroller max-h-48 overflow-auto text-[12px]" dir="ltr" tabIndex={0}>{look.files.join("\n")}</pre></details>
+          <details><summary>{t.lendStay(look.stay.length)}</summary><pre className="scroller max-h-48 overflow-auto text-[12px]" dir="ltr" tabIndex={0}>{look.stay.join("\n") || t.none}</pre></details>
+          <div className="flex justify-end gap-2"><Button autoFocus onClick={() => setLook(null)}>{t.cancel}</Button><Button className="main" disabled={busy} onClick={() => void run({ do: "lend", dir: look.dir, on: true }).then(() => setLook(null))}>{t.wishYes}</Button></div>
+        </div>
+      )}
+      {tops.length === 0 && <p className="px-3 text-dim">{t.lendNone}</p>}
+      {tops.map((d) => (
+        <label key={d} className="setting">
+          <span className="flex min-w-0 flex-col"><span className="cut" dir="auto">{d.split("/").pop()}</span><small className="cut" dir="ltr">{d}</small></span>
+          <Switch.Root className="switch" aria-label={t.mayHave(who, d.split("/").pop()!)} checked={!!r.lend?.includes(d)} disabled={busy} onCheckedChange={(on) => (setError(null), on ? void bridge.remoteFiles(d).then(setLook, (e) => setError(String(e))) : (setLook(null), void run({ do: "lend", dir: d, on })))}><Switch.Thumb className="switch-thumb" /></Switch.Root>
+        </label>
+      ))}
+    </>
   );
 }
 
@@ -177,6 +221,7 @@ function Mine() {
             return <Row key={s.name} name={s.name} under={!own && s.can.length && !r.full_until ? t.fromProject : undefined} level={s.private ? "private" : levelOf(r.full_until ? (r.shares.find((x) => "session" in x.of && x.of.session.name === s.name)?.can ?? []) : s.can)} mayHide onPick={(l) => give({ session: { name: s.name, cwd: s.cwd } }, s.name, s.free, l)} />;
           })}
 
+          <Theirs r={r} who={who} helper={state?.helper} busy={busy} run={run} />
           <div className="mt-4 flex flex-col gap-1 px-3">
             <span id="away">{t.awayName}</span>
             <div role="radiogroup" aria-labelledby="away" className="-ms-4 flex gap-1">

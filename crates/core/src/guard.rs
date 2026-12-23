@@ -123,6 +123,8 @@ fn command(text: &str, root: &Path, home: &Path) -> Option<&'static str> {
                 "sudo" | "su" | "doas" | "pkexec" | "systemctl" | "systemd-run" | "crontab" | "at" | "passwd" | "visudo" | "wsl" | "nsenter" => "changing the computer itself",
                 "pass" | "gpg" | "secret-tool" | "printenv" => "reading keys and passwords",
                 "msmtp" | "mail" | "sendmail" | "vercel" | "netlify" | "wrangler" | "firebase" | "gcloud" | "aws" | "cloudflared" | "ngrok" => SEND,
+                // On the guest's own computer, with files the owner lets go there: remote/HELPER.md.
+                "marigold-remote" if sub == "run" => "",
                 "claude" | "agy" | "gemini" | "marigold-remote" | "marigold-keeper" => "starting other sessions",
                 "marigold" if !matches!(sub, "doing" | "icon") => "other sessions",
                 n if n.ends_with(".exe") && !first.starts_with("./") && !first.starts_with("target/") => "using Windows programs",
@@ -161,7 +163,7 @@ mod tests {
             "ssh box uptime", "cd src && ssh box", "FOO=1 scp a b:c", "bash -c 'ssh box'", "curl http://192.168.1.1/", "curl -s http://files.home/x", "curl 100.76.1.2:80", "ping 10.0.0.5",
             "cat ~/.ssh/id_ed25519", "cat .env", "cp .env.local /tmp/x", "grep -r x ../../.aws/", "cat $HOME/notes.txt", "ls ..", "cat ../other/a.txt", "cat /mnt/c/Users/ana/a.txt", "ls /home/ana", "find / -name x",
             "git push", "git -C . push origin main", "echo $(git push)", "gh pr create", "gh api user", "npm publish", "cargo publish", "sudo ls", "systemctl --user stop x", "marigold send other hi", "/home/ana/.local/bin/marigold kill x",
-            "rm -rf /home/ana/x", "rm -rf ~", "rm -rf $DIR", "rm -rf .", "mv a ../b", "powershell.exe -c ls", "/mnt/c/Windows/System32/cmd.exe /c dir", "claude -p hi", "cat --file=/home/ana/secret.txt", "tee >/home/ana/.bashrc",
+            "rm -rf /home/ana/x", "rm -rf ~", "rm -rf $DIR", "rm -rf .", "mv a ../b", "powershell.exe -c ls", "/mnt/c/Windows/System32/cmd.exe /c dir", "claude -p hi", "marigold-remote off", "marigold-remote serve", "cd ../other && marigold-remote run -- ls", "marigold-remote run -- ls; ssh box", "cat --file=/home/ana/secret.txt", "tee >/home/ana/.bashrc",
         ] { assert!(says(c).is_some(), "{c}"); }
     }
 
@@ -178,7 +180,7 @@ mod tests {
     #[test]
     fn ordinary_work_goes_on() {
         for c in [
-            "cargo test", "npm run build && npm test", "git status", "git commit -m 'pass the ssh test, then push'", "git stash push", "git log --oneline -5 | head", "ls -la src/", "cat src/main.rs", "rm -rf target/debug", "rm a.txt",
+            "cargo test", "marigold-remote run --get dist -- npm run build", "npm run build && npm test", "git status", "git commit -m 'pass the ssh test, then push'", "git stash push", "git log --oneline -5 | head", "ls -la src/", "cat src/main.rs", "rm -rf target/debug", "rm a.txt",
             "marigold doing \"Testing the span\"", "/home/ana/.local/bin/marigold doing x >/dev/null 2>&1", "curl https://example.com/a", "curl http://localhost:5173/", "curl 127.0.0.1:80", "ls /usr/include", "cat /etc/os-release", "~/.cargo/bin/cargo build",
             "cat .env.example", "find . -name '*.rs'", "echo hi > out.txt", "gh pr view 3", "cp a.txt /tmp/a.txt", "python3 -c 'print(1)'", "./run.sh", "cat /home/ana/Projects/bridge/a.txt", "node dist/x.js --host=0.0.0.0", "sed -n 1,5p a/b.txt",
         ] { assert_eq!(says(c), None, "{c}"); }

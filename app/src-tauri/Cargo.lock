@@ -2856,8 +2856,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "blake3",
  "flate2",
  "iroh",
+ "libc",
  "marigold-core",
  "marigold-host",
  "nix 0.31.4",

@@ -120,6 +120,8 @@ export interface Bridge {
   menuClose(name: string): Promise<void>;
   /** Remote mode, the owner's side: one change (or none), and how everything is now; and a quick look, for all the time. */
   remote(what: Ctl): Promise<Remote>;
+  /** A project's files as they would go to the guest's computer. */
+  remoteFiles(dir: string): Promise<{ dir: string; files: string[]; bytes: number; stay: string[] }>;
   glance(): Promise<Glance>;
 }
 
@@ -211,6 +213,7 @@ const tauri: Bridge = {
   menuKey: (name, key, hint) => invoke("menu_key", { name, key, hint }),
   menuClose: (name) => invoke("menu_close", { name }),
   remote: (what) => invoke("remote_ctl", { what }),
+  remoteFiles: (dir) => invoke("remote_files", { dir }),
   glance: () => invoke("remote_glance"),
 };
 const wire: Wire = {
@@ -219,6 +222,8 @@ const wire: Wire = {
   leave: () => invoke("remote_leave"),
   page: (name, port) => invoke("remote_page", { name, port }),
   save: (name, data) => invoke("remote_save", { name, data }),
+  lend: (what) => invoke("remote_lend", { what }),
+  onLend: (f) => on("remote-lend", f),
   onLine: (f) => on("remote-line", f),
   onTell: (f) => on("remote-tell", f),
 };

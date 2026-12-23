@@ -24,6 +24,7 @@ import { NoSessions, OldService, OpenAgain, SetUp, useSetup } from "./first";
 import { Settings, type SettingsPage } from "./settings";
 import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
+import { RunThere } from "./share";
 import { TerminalPanel, type TermTab } from "./terminal";
 import { setVoiceNames, talk, useVoiceLevel } from "./voice";
 import { Overview, Strip } from "./work";
@@ -483,6 +484,7 @@ export function App() {
                       {wide && <Flip name={t.overview} keys="Ctrl+I" i={DashboardSquare02Icon} on={showOverview} onClick={() => shortcut("i")} />}
                       {(first || side) && <Flip name={t.files} more={files.length ? t.nChanged(files.length) : undefined} keys="Ctrl+." i={Files01Icon} on={side !== null && !terminal} onClick={() => shortcut(".")} />}
                       <Flip name={t.terminal} keys="Ctrl+`" i={ComputerTerminal01Icon} on={terminal} onClick={toggleTerminal} />
+                      {row.agent !== "other" && row.status !== "exited" && <RunThere name={row.name} cwd={row.cwd} />}
                       {row.status !== "exited" && <IconButton label={t.openCli} i={LinkSquare02Icon} onClick={() => acts.run("cli", row)} />}
                       <MoreMenu row={row} run={acts.run} />
                     </header>

@@ -114,6 +114,31 @@ try {
       await w.screenshot({ path: `shots/remote-full-here-${colorScheme}.png` });
       await w.close();
 
+      // The owner lets a project go to the guest's computer, after a look at what goes; then its chats have a button.
+      const h = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 900 } });
+      h.on("pageerror", (x) => problems.push(String(x)));
+      await h.goto(`${at}?shares&helps`);
+      await h.locator('nav button.row[aria-label^="footbridge ("]').click();
+      await h.getByText("Found it.").waitFor();
+      assert.equal(await h.getByRole("button", { name: "Run on Sam's computer" }).count(), 0, "not before a yes for the project");
+      await h.keyboard.press("Control+,");
+      await h.getByRole("button", { name: "Remote", exact: true }).click();
+      await h.getByText("Helps now, with 8 processors and 12 GB of memory.").waitFor();
+      await h.getByRole("switch", { name: "Sam's computer may have footbridge" }).click();
+      const look = h.getByRole("alertdialog", { name: "Copy footbridge to Sam's computer?" });
+      await look.getByText("What stays here (1)").click();
+      await look.getByText(".env").waitFor();
+      assert(!(await calls(h)).some((c) => c.includes('"lend"')), "not before the list was shown");
+      await look.scrollIntoViewIfNeeded();
+      await h.screenshot({ path: `shots/remote-lend-${colorScheme}.png` });
+      await look.getByRole("button", { name: "Allow" }).click();
+      await look.waitFor({ state: "detached" });
+      await h.keyboard.press("Escape");
+      await h.getByRole("button", { name: "Run on Sam's computer" }).click();
+      assert.match(await h.locator(".composer textarea").inputValue(), /^Run this on Sam's computer with `marigold-remote run -- COMMAND`/);
+      await h.screenshot({ path: `shots/remote-run-${colorScheme}.png` });
+      await h.close();
+
       // A guest changes the mode, not to a freer one than there is to choose, sees the limits, and saves a file.
       const m = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 900 } });
       m.on("pageerror", (x) => problems.push(String(x)));
@@ -209,6 +234,35 @@ try {
         await g.getByRole("heading", { name: text }).waitFor();
         await shot(q);
       }
+      // Their computer helps: off until its space was tested, then a yes for each project, and one press ends what runs.
+      await g.goto(`${at}?remote`);
+      await g.getByRole("button", { name: "This computer doesn't help" }).click();
+      assert(await g.getByRole("radio", { name: "8 hours" }).isDisabled(), "not before the test");
+      await g.getByRole("button", { name: "Test it" }).click();
+      await g.getByText("It held: 3 ways out tried").waitFor();
+      await shot("lend-tested");
+      await g.getByRole("radio", { name: "8 hours" }).click();
+      await g.getByRole("button", { name: "This computer helps" }).waitFor();
+      await g.getByRole("button", { name: "Run without a space of its own…" }).click();
+      assert(!(await calls(g)).some((c) => c.includes('"apart"')), "not before a second yes");
+      await g.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+      await g.goto(`${at}?remote&lends`);
+      await g.getByRole("button", { name: "Asks for this computer" }).click();
+      await shot("lend");
+      await g.evaluate(() => (document.documentElement.style.zoom = "0.9"));
+      await g.getByRole("button", { name: "Allow", exact: true }).click();
+      await g.getByRole("button", { name: "Stop", exact: true }).click();
+      await g.getByText("they stopped it").waitFor();
+      await g.getByLabel("Memory, GB").fill("12");
+      await g.getByLabel("Memory, GB").press("Enter");
+      await g.waitForFunction(() => window.calls.some((c) => c.includes('"memory_gb":12')));
+      await g.getByText("Not while something is full screen").scrollIntoViewIfNeeded();
+      await shot("lend-limits");
+      for (const c of ['lend {"project":{"name":"shopfront","on":true}}', 'lend {"stop":{}}']) assert((await calls(g)).includes(c), c);
+      await g.setViewportSize({ width: 800, height: 700 });
+      assert(await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing sticks out in a small window");
+      await shot("lend-small");
+      await g.setViewportSize({ width: 1400, height: 900 });
       // Somebody without WSL can still be a guest, and is told so where the setting up is.
       await g.goto(`${at}?setup=no-wsl`);
       await g.getByRole("button", { name: "Somebody shares with you?" }).click();

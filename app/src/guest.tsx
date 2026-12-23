@@ -1,4 +1,4 @@
-import { Add01Icon, Files01Icon, RefreshIcon, UserMultiple02Icon, ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ComputerArrowUpIcon, Files01Icon, RefreshIcon, UserMultiple02Icon, ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Details } from "./agent";
 import { ordered } from "./arrange";
@@ -17,6 +17,7 @@ import { LimitsLines } from "./foot";
 import { Side, type View } from "./side";
 import { TitleBar, useSessions } from "./app";
 import { Strip } from "./work";
+import { LendPage, useLent } from "./lend";
 import { t } from "./words";
 import type { ChatEvent, Item, Mode, Question, Which } from "./types";
 import { Boundary, Button, Dots, Icon, IconButton, State } from "./ui";
@@ -60,6 +61,7 @@ export function GuestApp() {
   const [error, setError] = useState<string | null>(null);
   const [side, setSide] = useState<View | null>(null);
   const [which, setWhich] = useState<Which | null>(null);
+  const [lending, setLending] = useState(false), lent = useLent(line.line === "on");
   const [starting, setStarting] = useState(false);
   const [wish, setWish] = useState<{ what: Can; asked: boolean } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
@@ -75,7 +77,7 @@ export function GuestApp() {
   const rows = useMemo(() => ordered(data?.rows ?? [], data?.projects) as GuestRow[], [data]);
   const row = rows.find((r) => r.name === selected) ?? null;
   useEffect(() => void (selected === null && rows[0] && setSelected(rows[0].name)), [rows, selected]);
-  const pick = (name: string) => (setSelected(name), setStarting(false), setAgain(null), setSaved(null), setWish(null), setSide(null), setWhich(null), setError(null), settle());
+  const pick = (name: string) => (setSelected(name), setLending(false), setStarting(false), setAgain(null), setSaved(null), setWish(null), setSide(null), setWhich(null), setError(null), settle());
   const rooms = (data?.projects ?? []).filter((p) => (p as { new?: boolean }).new).map((p) => p.name);
   const may = (c: Can) => !!row?.can.includes(c);
   const { chat, question } = useChat(row?.name);
@@ -105,7 +107,7 @@ export function GuestApp() {
           {starting && rooms.length > 0 && <Start rooms={rooms} onStarted={pick} />}
           <div className="rows scroller">
             {connected || had ? rows.map((r) => (
-              <button key={r.name} type="button" className="row" data-s={r.status} aria-current={r.name === selected || undefined} onClick={() => pick(r.name)}>
+              <button key={r.name} type="button" className="row" data-s={r.status} aria-current={(!lending && r.name === selected) || undefined} onClick={() => pick(r.name)}>
                 <Face row={r} />
                 <span className="words">
                   <span className="name cut" dir="auto">{r.name}</span>
@@ -114,10 +116,10 @@ export function GuestApp() {
               </button>
             )) : null}
           </div>
-          <footer className="foot"><LimitsLines /><Button className="justify-start" onClick={() => goGuest(false)}><Icon i={ArrowLeft01Icon} size={18} />{t.toMine}</Button></footer>
+          <footer className="foot"><LimitsLines />{had && <Button className="justify-start" aria-pressed={lending} data-wants={!!lent?.asked.length || undefined} onClick={() => setLending(!lending)}><Icon i={ComputerArrowUpIcon} size={18} /><span className="cut">{!lent?.asked.length ? (lent?.runs ? t.lendRuns : lent?.on ? t.lendOn : t.lendOff) : t.lendAsked}</span></Button>}<Button className="justify-start" onClick={() => goGuest(false)}><Icon i={ArrowLeft01Icon} size={18} />{t.toMine}</Button></footer>
         </nav>
         <main className="relative min-w-0 flex-1">
-          {!had || !data ? <div className="pane h-full"><Before line={line} error={error} onAgain={join} /></div> : !row ? (
+          {!had || !data ? <div className="pane h-full"><Before line={line} error={error} onAgain={join} /></div> : lending ? <div className="pane h-full"><LendPage lent={lent} /></div> : !row ? (
             <div className="pane h-full"><Middle title={selected && rows.length ? t.sharedGone : t.nothingShared} text={selected && rows.length ? undefined : t.nothingSharedText} /></div>
           ) : (
             <Open.Provider value={open}>

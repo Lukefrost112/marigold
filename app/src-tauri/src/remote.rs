@@ -2,8 +2,9 @@
 //! somebody else's Marigold, which runs in this one and needs no Linux.
 use marigold_core::{client, paths};
 use marigold_remote::guest::{self, Guest, News};
+use marigold_remote::lend::{Change, Here, Lend};
 use marigold_remote::wire::{self, Ask};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// One change, or none; how everything is now.
@@ -28,11 +29,64 @@ pub fn remote_glance() -> serde_json::Value {
     let rights = read("shares.json").unwrap_or_default();
     let on = rights["on"] == true && rights["until"].as_u64().is_none_or(|t| now < t);
     let state = read("state.json").filter(|s| on && s["seen"].as_u64().is_some_and(|t| now < t + 20));
-    serde_json::json!({ "on": on, "full_until": rights["full_until"].as_u64().filter(|t| on && now < *t), "runs": state.is_some(), "guest": read("guest.json"), "wishes": read("wishes.json").and_then(|w| w.as_array().map(|l| l.iter().filter(|w| w["no"] != true).count())).unwrap_or(0), "state": state })
+    serde_json::json!({ "on": on, "full_until": rights["full_until"].as_u64().filter(|t| on && now < *t), "runs": state.is_some(), "guest": read("guest.json"), "wishes": read("wishes.json").and_then(|w| w.as_array().map(|l| l.iter().filter(|w| w["no"] != true).count())).unwrap_or(0), "lend": rights["lend"], "state": state })
 }
 
 #[derive(Default)]
-pub struct Joined(Mutex<Option<Guest>>);
+pub struct Joined(Mutex<Option<(Guest, Arc<Lend>)>>);
+
+/// The files of a project, as they would go to the guest's computer: looked at before a yes.
+#[tauri::command(async)]
+pub fn remote_files(dir: String) -> Result<serde_json::Value, String> {
+    let out = client::run_beside("marigold-remote", &["files", &dir]).map_err(|e| format!("{e:#}"))?;
+    serde_json::from_str(&out).map_err(|e| e.to_string())
+}
+
+/// The guest lends this computer: "state", "test", or one change. Only this window says it; the owner has no word for any of it.
+#[tauri::command(async)]
+pub fn remote_lend(joined: State<'_, Joined>, what: serde_json::Value) -> Result<serde_json::Value, String> {
+    let l = joined.0.lock().unwrap().as_ref().map(|j| j.1.clone()).ok_or("There is no connection.")?;
+    match what.as_str() {
+        Some("state") => Ok(l.state()),
+        Some("test") => l.test().map_err(|e| format!("{e:#}")),
+        _ => {
+            let c: Change = serde_json::from_value(what).map_err(|e| e.to_string())?;
+            l.change(c).map(|()| l.state()).map_err(|e| format!("{e:#}"))
+        }
+    }
+}
+
+/// Marigold's remote program in this computer's Linux.
+fn in_linux(args: &[&str]) -> std::process::Command {
+    #[cfg(windows)]
+    let program = { let h = client::linux_helper(); format!("{}/marigold-remote", h.rsplit_once('/').map_or("", |p| p.0)) };
+    #[cfg(not(windows))]
+    let program = "marigold-remote".to_string();
+    let mut c = paths::linux_command(&program);
+    c.args(args);
+    c
+}
+
+#[cfg(windows)]
+fn charging() -> bool {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    // SAFETY: a plain struct, filled by the call. 0: on the battery; 255: unknown, as on a computer without one.
+    unsafe { let mut s: SYSTEM_POWER_STATUS = std::mem::zeroed(); GetSystemPowerStatus(&mut s) == 0 || s.ACLineStatus != 0 }
+}
+
+/// A game, a film or a presentation has the whole screen.
+#[cfg(windows)]
+fn full_screen() -> bool {
+    use windows_sys::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+    let mut s = 0;
+    // SAFETY: it writes one number.
+    unsafe { SHQueryUserNotificationState(&mut s) == 0 && [QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN].contains(&s) }
+}
+
+#[cfg(not(windows))]
+fn charging() -> bool { true }
+#[cfg(not(windows))]
+fn full_screen() -> bool { false }
 
 #[tauri::command(async)]
 pub fn remote_join(app: AppHandle, joined: State<'_, Joined>, invite: String) -> Result<(), String> {
@@ -46,15 +100,19 @@ pub fn remote_join(app: AppHandle, joined: State<'_, Joined>, invite: String) ->
     *slot = None; // the old line ends first
     let to = app.clone();
     let secret = secret(&key).map_err(|e| format!("{e:#}"))?;
-    *slot = Some(
-        guest::start(owner, secret, key.with_file_name("pages"), move |n| {
+    let me = app.clone();
+    let here = Here { start: Box::new(in_linux), charging: Box::new(charging), gaming: Box::new(full_screen), changed: Box::new(move || { let _ = me.emit("remote-lend", ()); }) };
+    let lend = Arc::new(Lend::new(key.with_file_name("helper"), owner.to_string(), here));
+    *slot = Some((
+        guest::start(owner, secret, key.with_file_name("pages"), lend.clone(), move |n| {
             let _ = match n {
                 News::Line(l) => to.emit("remote-line", l),
                 News::Tell(t) => to.emit("remote-tell", t),
             };
         })
         .map_err(|e| format!("{e:#}"))?,
-    );
+        lend,
+    ));
     Ok(())
 }
 
@@ -110,13 +168,13 @@ mod vault {
 
 #[tauri::command]
 pub fn remote_ask(joined: State<'_, Joined>, ask: Ask) -> Result<(), String> {
-    joined.0.lock().unwrap().as_ref().ok_or("There is no connection.")?.ask(ask)
+    joined.0.lock().unwrap().as_ref().ok_or("There is no connection.")?.0.ask(ask)
 }
 
 /// A page of a session, in this computer's browser. A test gets its address and no browser.
 #[tauri::command(async)]
 pub fn remote_page(app: AppHandle, joined: State<'_, Joined>, name: String, port: u16) -> Result<String, String> {
-    let g = joined.0.lock().unwrap().clone().ok_or("There is no connection.")?;
+    let g = joined.0.lock().unwrap().as_ref().map(|j| j.0.clone()).ok_or("There is no connection.")?;
     let url = g.page(&name, port)?;
     if std::env::var_os("MARIGOLD_TEST").is_none() {
         tauri_plugin_opener::OpenerExt::opener(&app).open_url(&url, None::<&str>).map_err(|e| e.to_string())?;
