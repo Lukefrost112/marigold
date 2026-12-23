@@ -208,7 +208,8 @@
   .kinds { display: flex; gap: 3px; flex: none; }
   .steps { padding: 6px 0 2px; }
   .steps .step { position: relative; padding-block: 2px; }
-  .steps .step + .step::before { content: ""; position: absolute; top: -4px; inset-inline-start: 12.5px; height: 8px; width: 1px; background: var(--outline-strong); }
+  /* From under one picture to the next one, also past what is open between them. */
+  .steps .step:has(+ .step)::before { content: ""; position: absolute; top: 34px; bottom: -4px; inset-inline-start: 12.5px; width: 1px; background: var(--outline-strong); }
   .step > .opens .detail { margin-inline-start: 36px; }
   @media (prefers-reduced-motion: no-preference) {
     .steps .step { animation: step-in .28s var(--spring) backwards; }

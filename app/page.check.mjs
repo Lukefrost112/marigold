@@ -656,6 +656,19 @@ try {
     await last.click();
     assert.equal(await y(), stood, "and when closed again");
 
+    // The line between two steps goes on past what is open between them.
+    await page.locator("[role=log] .fold:has(.kinds)").first().click();
+    const pair = page.locator(".steps:has(.step + .step)").first();
+    const reach = () => pair.evaluate((s) => { const [a, b] = s.querySelectorAll(":scope > .step"), l = getComputedStyle(a, "::before"), k = (e) => e.querySelector(".kind").getBoundingClientRect(), z = a.getBoundingClientRect().height / a.offsetHeight, top = a.getBoundingClientRect().top + parseFloat(l.top) * z; return [top - k(a).bottom, k(b).top - top - parseFloat(l.height) * z, a.offsetHeight]; });
+    await pair.locator(".step .fold").first().click();
+    await page.waitForTimeout(700);
+    const line = await reach();
+    assert.ok(line[2] > 60, `a step is open: ${line}`);
+    assert.ok(line[0] >= 0 && line[0] < 4 && line[1] >= 0 && line[1] < 4, `the line reaches from one picture to the next: ${line}`);
+    await shot("steps");
+    await pair.locator(".step .fold").first().click();
+    await page.locator("[role=log] .fold:has(.kinds)").first().click();
+
     // Tool calls unfold: the group, then one call with its change.
     await page.getByRole("button", { name: /Ran 1 command, edited 1 file, read 1 file/ }).click();
     await page.getByRole("button", { name: /^Edited solver\.rs/ }).click();
