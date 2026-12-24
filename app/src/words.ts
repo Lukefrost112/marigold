@@ -686,7 +686,7 @@ export const t = {
   fullOn: (until: string) => `On until ${until}.`,
   fullGo: "Give full control",
   fullEnd: "End it",
-  trust: "Trust like me",
+  trust: "Trust Me Bro 😂",
   trustText: "In the sessions they can write in, what they ask for counts as if you asked: publishing, other projects, messages to other sessions.",
   trustSure: (who: string) => `Trust ${who} like yourself?`,
   trustSureText: (who: string) => `${who} can publish, deploy and work in all your projects without you. Whoever gets onto their laptop can do nearly everything here too. Your home network, passwords, mail, private files and private sessions stay blocked, but Marigold only stops the ways it knows.`,

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """A stand-in for Claude Code: writes what is typed to a transcript, and puts questions on its screen ("ask run", "ask colour", "ask plan").
+"try CMD": what the hook says to a command. "really CMD": the same, and then it runs. "work CMD": a slow command first, so that mail comes in the middle.
 "open plan": a plan in Plannotator, whose answer goes into the chat. "serve": a background command with a web page."""
 import sys, os, json, re, tty, subprocess
 tty.setraw(0); i = sys.argv[sys.argv.index("--resume") + 1] if "--resume" in sys.argv else "99999999-1111-1111-1111-111111111111"
@@ -48,6 +49,17 @@ while True:
             put("assistant", [{"type": "text", "text": "plannotator said " + r.stdout}]); hook("Stop"); draw(PROMPT)
         elif t == "/clear" or t.startswith("/resume "):
             i = t[8:] or "88888888-1111-1111-1111-111111111111"; f = open(f"{d}/{i}.jsonl", "a"); hook("SessionStart", source="clear"); put("assistant", [{"type": "text", "text": "another conversation"}]); hook("Stop"); draw(PROMPT)
+        elif w := re.search(r"(?:^|\n)(really|work) (.*)", t, re.S):
+            import time
+            pre = lambda c: subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": "PreToolUse", "session_id": i, "cwd": os.getcwd(), "tool_name": "Bash", "tool_input": {"command": c}}), capture_output=True, text=True).stdout
+            if w[1] == "work":
+                pre("sleep 3"); put("assistant", [{"type": "text", "text": "it works"}]); time.sleep(3)
+                m = subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": "PostToolUse", "session_id": i, "cwd": os.getcwd(), "tool_name": "Bash", "tool_input": {"command": "sleep 3"}, "tool_response": {}}), capture_output=True, text=True).stdout
+                put("assistant", [{"type": "text", "text": f"handed over {m} and hook said {pre(w[2]) or 'nothing'}"}])
+            else:
+                no = pre(w[2]); r = None if no else subprocess.run(w[2], shell=True, capture_output=True, text=True)
+                put("assistant", [{"type": "text", "text": "hook said " + (no or f"nothing, and it ended {r.returncode} {r.stderr}")}])
+            hook("Stop"); draw(PROMPT)
         elif "\ntry " in t or t.startswith("try "):
             r = subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": "PreToolUse", "session_id": i, "cwd": os.getcwd(), "tool_name": "Bash", "tool_input": {"command": t.rsplit("try ", 1)[1]}}), capture_output=True, text=True)
             put("assistant", [{"type": "text", "text": "hook said " + (r.stdout or "nothing")}]); hook("Stop"); draw(PROMPT)

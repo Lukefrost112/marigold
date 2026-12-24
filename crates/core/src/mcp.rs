@@ -29,7 +29,7 @@ impl Hub for Keeper {
         Ok(s)
     }
     fn send(&self, to: &str, from: &str, text: &str) -> anyhow::Result<String> {
-        crate::guard::may_send(to).map_err(anyhow::Error::msg)?;
+        crate::guard::may_send(to, text).map_err(anyhow::Error::msg)?;
         let r = crate::client::request_existing(&Request::Send { name: to.into(), from: from.into(), text: text.into() })?;
         Ok(r.text.unwrap_or_default())
     }

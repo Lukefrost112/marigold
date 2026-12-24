@@ -145,7 +145,7 @@ impl Now {
     pub fn can(&self, s: &SessionInfo) -> BTreeSet<Can> {
         let mut can = self.rights.of(s, &self.prefs, now());
         // Trusted: what it asks in their own turn is theirs to answer.
-        if can.contains(&Can::Write) && self.rights.trusts(now()) && s.pid.is_some_and(marigold_core::guard::guests) { can.extend([Can::Answer, Can::Approve]); }
+        if can.contains(&Can::Write) && self.rights.trusts(now()) && s.pid.is_some_and(marigold_core::guard::guests_turn) { can.extend([Can::Answer, Can::Approve]); }
         can
     }
 

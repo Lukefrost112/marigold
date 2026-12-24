@@ -118,7 +118,7 @@ try {
       const u = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 900 } });
       await u.goto(`${at}?shares`);
       await u.locator(".here-who").click();
-      await u.getByRole("button", { name: "Trust like me: Turn on" }).click();
+      await u.getByRole("button", { name: "Trust Me Bro 😂: Turn on" }).click();
       const warn = u.getByRole("alertdialog", { name: "Trust Sam like yourself?" });
       await warn.scrollIntoViewIfNeeded();
       await u.screenshot({ path: `shots/remote-trust-${colorScheme}.png` });
@@ -126,7 +126,7 @@ try {
       assert.deepEqual(await warn.getByRole("button").allInnerTexts(), ["Cancel", "For 12 hours", "Until I end it"]);
       await warn.getByRole("button", { name: "For 12 hours" }).click();
       assert((await calls(u)).includes('remote {"do":"trust","on":true,"hours":12}'));
-      await u.getByRole("button", { name: "Trust like me: End it" }).scrollIntoViewIfNeeded();
+      await u.getByRole("button", { name: "Trust Me Bro 😂: End it" }).scrollIntoViewIfNeeded();
       await u.screenshot({ path: `shots/remote-trust-on-${colorScheme}.png` });
       await u.keyboard.press("Escape");
       await u.locator(".here[data-full]").getByText("Sam is trusted like you, 12 h 0 min left").waitFor();

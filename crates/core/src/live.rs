@@ -410,7 +410,7 @@ fn icon_request() -> String {
 /// `more`: something else for Claude to read with the prompt. A hook gets to print one answer, so it goes in the same one.
 fn deliver_mail(v: &Value, name: &str, more: Option<String>, pids: &[u32]) {
     let mail = mail_output(v, || take_mail(name));
-    if mail.is_some() { crate::guard::mailed(pids); }
+    if let Some(m) = &mail { crate::guard::mailed(m["reason"].as_str().or(m["hookSpecificOutput"]["additionalContext"].as_str()).unwrap_or(""), pids); }
     if let Some(json) = with_more(mail, more) {
         println!("{json}");
     }
@@ -564,6 +564,8 @@ pub fn record_from_hook(v: &Value, prev: Option<&HookRecord>, now: u64) -> Optio
                 _ => describe_tool(&tool, input),
             };
             rec.tool = Some(tool);
+            // It works: a "Stop" that another hook, or mail, didn't let through was no end.
+            rec.turn_start = in_turn.or(Some(now));
             if event == "PostToolUseFailure" && v.get("is_interrupt").and_then(Value::as_bool) == Some(true) {
                 // Esc while a tool ran: the turn is over (Stop does not fire on interrupts).
                 rec.kind = Some("interrupt".into());
@@ -1583,6 +1585,24 @@ mod tests {
         let mut sessions = vec![info(Status::Idle, "", 0)];
         apply(&mut sessions, &records, 1_000_010);
         assert_eq!((sessions[0].status, sessions[0].activity.as_str()), (Status::Working, "Thinking…"));
+    }
+
+    #[test]
+    fn compacting_ends_no_turn_and_begins_none() {
+        // What the record says after these events, one after another.
+        let after = |l: &[Value]| { let mut r: Option<HookRecord> = None; for (i, v) in l.iter().enumerate() { if let Some(n) = record_from_hook(v, r.as_ref(), 1000 + i as u64) { r = Some(n) } } r.unwrap() };
+        let e = |n: &str| json!({ "hook_event_name": n });
+        let (ask, tool, stop) = (json!({ "hook_event_name": "UserPromptSubmit", "prompt": "x" }), json!({ "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": { "command": "ls" } }), e("Stop"));
+        let (start, post) = (json!({ "hook_event_name": "SessionStart", "source": "compact" }), |how: &str| json!({ "hook_event_name": "PostCompact", "trigger": how }));
+        let pre = |how: &str| json!({ "hook_event_name": "PreCompact", "trigger": how });
+        for swap in [false, true] {
+            let compact = |how: &str| { let mut l = vec![pre(how), start.clone(), post(how)]; if swap { l.swap(1, 2) } l };
+            let with = |first: &[&Value], how: &str| after(&first.iter().map(|v| (*v).clone()).chain(compact(how)).collect::<Vec<_>>());
+            assert_eq!(with(&[&ask, &tool, &stop], "auto").event, "Stop", "between two turns");
+            assert_eq!(with(&[&ask, &tool, &stop], "manual").event, "Stop", "asked for");
+            assert_ne!(with(&[&ask, &tool], "auto").event, "Stop", "in the middle of a turn");
+            assert_ne!(with(&[&ask, &tool, &stop, &tool], "auto").event, "Stop", "it went on after a Stop: mail was handed over there");
+        }
     }
 
     #[test]

@@ -70,7 +70,10 @@ pub fn run(json: &str) -> Result<Value> {
             if r != was { r.save(&path)?; }
             return Ok(Value::Null);
         }
-        Ctl::On { hours } => { r.on = true; r.until = hours.map(|h| now() + u64::from(h.clamp(1, 24 * 14)) * 3600); }
+        Ctl::On { hours } => {
+            // Its time was over, and so was what came with it.
+            if !r.is_on(now()) { (r.full_until, r.trust) = (None, None); }
+            r.on = true; r.until = hours.map(|h| now() + u64::from(h.clamp(1, 24 * 14)) * 3600); }
         Ctl::Off => { r.on = false; r.until = None; r.full_until = None; r.trust = None; }
         Ctl::WishNo { name, what } => change_wishes(|l| for w in l.iter_mut().filter(|w| w.name == name && w.what == what) { w.no = true })?,
         Ctl::Give { of, can } => { let its = match &of { Of::Project { name } => in_project(name), _ => BTreeSet::new() }; r.give(of, can, its) }
@@ -87,7 +90,8 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::Trust { on: false, .. } => r.trust = None,
         Ctl::Trust { on: true, hours } => {
             // Only the owner, in the window: no session says this, whoever wrote there.
-            if marigold_core::before::session().is_some() { bail!("only the owner can say that, in Marigold's settings") }
+            let above = live::ancestors();
+            if marigold_core::before::session().is_some() || there.iter().any(|s| s.pid.is_some_and(|p| above.contains(&p))) { bail!("only the owner can say that, in Marigold's settings") }
             let g = Guest::read().filter(|g| r.is_on(now()) && r.whose.as_ref() == Some(&g.key)).context("nobody is let in")?;
             r.trust = Some(Trust { key: g.key, until: hours.map(|h| now() + u64::from(h.clamp(1, 24)) * 3600) });
         }
