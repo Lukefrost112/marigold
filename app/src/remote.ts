@@ -162,14 +162,14 @@ async function small(bytes: Uint8Array): Promise<string> {
 
 export type Of = { session: { name: string; cwd: string } } | { project: { name: string } };
 export interface Remote {
-  on: boolean; until: number | null; away: "wait" | "go"; full_until: number | null;
+  on: boolean; until: number | null; away: "wait" | "go"; full_until: number | null; /** The guest decides like the owner; no `until`: until it is ended. */ trust?: { until: number | null } | null;
   /** `knew`: of a project, the sessions that were there. Missing: later ones are shared too. */
   shares: { of: Of; can: Can[]; knew?: string[] }[]; private: string[]; new_in?: string[]; /** Folders whose files may go to the guest's computer. */ lend?: string[]; /** Folders under git that sessions work in. */ tops?: string[]; folders?: string[]; limits?: boolean; wishes?: { name: string; what: Can }[]; kept?: { at: number; name: string; what: string }[];
   sessions: { name: string; cwd: string; project: string | null; free: boolean; can: Can[]; private: boolean }[];
   projects: string[]; guest: { name: string; key: string } | null; state: Here; invite: string;
 }
 export interface Here { online: boolean; here: boolean; since: number | null; at: string | null; waiting: [key: string, words: string] | null; helper?: { on: boolean; apart: boolean; busy: boolean; projects: string[]; cores: number; memory_gb: number } | null }
-export interface Glance { on: boolean; full_until?: number | null; wishes?: number; lend?: string[]; runs: boolean; guest: { name: string } | null; state: Here | null }
+export interface Glance { on: boolean; full_until?: number | null; trust?: { until: number | null } | null; wishes?: number; lend?: string[]; runs: boolean; guest: { name: string } | null; state: Here | null }
 export type Ctl =
   | { do: "state" | "off" | "refuse" | "forget" } | { do: "on"; hours?: number } | { do: "give"; of: Of; can: Can[] } | { do: "take"; of: Of }
-  | { do: "wish_no"; name: string; what: Can } | { do: "new" | "later"; project: string; on: boolean } | { do: "limits"; on: boolean } | { do: "lend"; dir: string; on: boolean } | { do: "kept"; at: number } | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "allow"; key: string; name: string };
+  | { do: "wish_no"; name: string; what: Can } | { do: "new" | "later"; project: string; on: boolean } | { do: "limits"; on: boolean } | { do: "lend"; dir: string; on: boolean } | { do: "kept"; at: number } | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "trust"; on: boolean; hours?: number } | { do: "allow"; key: string; name: string };

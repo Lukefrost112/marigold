@@ -360,7 +360,7 @@ pub fn run_hook(agy: bool) {
         if let Some(yes) = crate::doing::allow(&v) {
             return println!("{yes}");
         }
-        deliver_mail(&v, &name, more);
+        deliver_mail(&v, &name, more, &rec.pids);
     }
 }
 
@@ -408,8 +408,10 @@ fn icon_request() -> String {
 /// mail; any failure (no keeper, an older keeper) prints nothing.
 ///
 /// `more`: something else for Claude to read with the prompt. A hook gets to print one answer, so it goes in the same one.
-fn deliver_mail(v: &Value, name: &str, more: Option<String>) {
-    if let Some(json) = with_more(mail_output(v, || take_mail(name)), more) {
+fn deliver_mail(v: &Value, name: &str, more: Option<String>, pids: &[u32]) {
+    let mail = mail_output(v, || take_mail(name));
+    if mail.is_some() { crate::guard::mailed(pids); }
+    if let Some(json) = with_more(mail, more) {
         println!("{json}");
     }
 }
@@ -506,6 +508,16 @@ fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|x| !x.is_empty())
 }
 
+/// No "Stop" follows when it was compacted between two turns, or by `/compact`: it is as done as it was before. Else it would seem to
+/// think, and messages for it would wait for an end that never comes.
+fn compacted(rec: &mut HookRecord, prev: Option<&HookRecord>, asked: bool) {
+    rec.reply = prev.and_then(|p| p.reply.clone());
+    if asked || rec.turn_start.is_none() {
+        rec.event = "Stop".into();
+        rec.turn_start = None;
+    }
+}
+
 /// Turn one hook event into the record to store. `None` = keep the file as it is
 /// (events that do not change the status, e.g. `auth_success`, or the idle
 /// reminder right after a Stop, which would hide "Done").
@@ -582,7 +594,9 @@ pub fn record_from_hook(v: &Value, prev: Option<&HookRecord>, now: u64) -> Optio
         "SubagentStop" => {}
         "SessionStart" => {
             rec.kind = s(v, "source").map(str::to_owned);
-            if rec.kind.as_deref() != Some("compact") {
+            if rec.kind.as_deref() == Some("compact") {
+                compacted(&mut rec, prev, false);
+            } else {
                 rec.turn_start = None;
             }
         }
@@ -590,8 +604,14 @@ pub fn record_from_hook(v: &Value, prev: Option<&HookRecord>, now: u64) -> Optio
             rec.kind = s(v, "reason").map(str::to_owned);
             rec.turn_start = None;
         }
-        "PreCompact" => rec.kind = s(v, "trigger").map(str::to_owned),
-        "PostCompact" => rec.kind = s(v, "trigger").map(str::to_owned),
+        "PreCompact" => {
+            rec.kind = s(v, "trigger").map(str::to_owned);
+            rec.reply = prev.and_then(|p| p.reply.clone());
+        }
+        "PostCompact" => {
+            rec.kind = s(v, "trigger").map(str::to_owned);
+            compacted(&mut rec, prev, s(v, "trigger") == Some("manual"));
+        }
         _ => return None,
     }
     rec.agents = agents;

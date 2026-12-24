@@ -176,7 +176,7 @@ fn plan_body(guest: &str, path: &str, body: &[u8]) -> Result<Vec<u8>> {
         if let Some(v) = had.get(k) { now[k] = v.clone(); }
     }
     if let Some(f) = had["feedback"].as_str().filter(|f| !f.trim().is_empty()) {
-        now["feedback"] = remote::typed(guest, f, false).context("there is nothing in it")?.into();
+        now["feedback"] = remote::typed(guest, f, false, remote::trusted().is_some()).context("there is nothing in it")?.into();
     }
     if p == "/api/approve" { now["permissionMode"] = "default".into(); }
     Ok(serde_json::to_vec(&now)?)

@@ -43,6 +43,13 @@ pub enum Away {
     Go,
 }
 
+/// `key`: whose computer it was said about. `until`: off by itself then; None: until the owner ends it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Trust {
+    pub key: String,
+    pub until: Option<u64>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rights {
@@ -54,6 +61,9 @@ pub struct Rights {
     pub private: BTreeSet<String>,
     pub away: Away,
     pub full_until: Option<u64>,
+    /// The guest decides like the owner ([`marigold_core::remote::trusted`] reads it for the sessions).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust: Option<Trust>,
     /// Projects in whose folder they may start sessions. Said apart from everything else, full control too.
     pub new_in: BTreeSet<String>,
     /// Folders whose files may go to the guest's computer, for a job there. Said apart from everything else.
@@ -112,6 +122,10 @@ impl Rights {
 
     pub fn full(&self, now: u64) -> bool {
         self.full_until.is_some_and(|t| now < t)
+    }
+
+    pub fn trusts(&self, now: u64) -> bool {
+        self.is_on(now) && self.trust.as_ref().is_some_and(|t| self.whose.as_ref() == Some(&t.key) && t.until.is_none_or(|u| now < u))
     }
 
     /// Everything the guest may do in this session now. Empty: for them it isn't there.
@@ -365,6 +379,15 @@ mod tests {
         r.open_up("tax", std::slice::from_ref(&x), &tells(7, T));
         r.follow(std::slice::from_ref(&x), &tells(7, T));
         assert!(sees(&r, &x) && r.private.is_empty() && r.talks.is_empty());
+    }
+
+    #[test]
+    fn trusted_for_a_time_and_for_one() {
+        let mut r = Rights { on: true, whose: Some("k".into()), trust: Some(Trust { key: "k".into(), until: Some(10) }), ..Default::default() };
+        assert!(r.trusts(9) && !r.trusts(10));
+        r.trust = Some(Trust { key: "k".into(), until: None });
+        assert!(r.trusts(99));
+        assert!(!Rights { on: false, ..r.clone() }.trusts(9) && !Rights { whose: Some("j".into()), ..r.clone() }.trusts(9) && !Rights { whose: None, ..r }.trusts(9));
     }
 
     #[test]

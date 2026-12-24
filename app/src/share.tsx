@@ -42,10 +42,10 @@ export function HereLine({ onLook }: { onLook: () => void }) {
   const g = useGlance();
   const [failed, setFailed] = useState(false);
   if (!g?.on) return null;
-  const { guest, state } = g, knocks = !!state?.waiting, wants = knocks || !!g.wishes, full = g.full_until && guest ? g.full_until : null;
+  const { guest, state } = g, knocks = !!state?.waiting, wants = knocks || !!g.wishes, full = g.full_until && guest ? g.full_until : null, trust = guest ? g.trust : null;
   return (
-    <div className="here" data-here={state?.here || undefined} data-wants={wants || undefined} data-full={(!wants && !!full) || undefined} role="status">
-      <button type="button" className="here-who" onClick={onLook}><Icon i={UserMultiple02Icon} size={18} /><span className="cut flex-1">{knocks ? t.wantsIn : wants ? t.wishes(guest?.name ?? t.guest) : full ? t.fullLeft(guest!.name, full - Date.now() / 1000) : guest && state?.here ? (state.at ? t.isIn(guest.name, state.at) : t.isHere(guest.name)) : t.isOn}</span></button>
+    <div className="here" data-here={state?.here || undefined} data-wants={wants || undefined} data-full={(!wants && !!(full || trust)) || undefined} role="status">
+      <button type="button" className="here-who" onClick={onLook}><Icon i={UserMultiple02Icon} size={18} /><span className="cut flex-1">{knocks ? t.wantsIn : wants ? t.wishes(guest?.name ?? t.guest) : full ? t.fullLeft(guest!.name, full - Date.now() / 1000) : trust ? t.trustLeft(guest!.name, trust.until && trust.until - Date.now() / 1000) : guest && state?.here ? (state.at ? t.isIn(guest.name, state.at) : t.isHere(guest.name)) : t.isOn}</span></button>
       {knocks ? <Button onClick={onLook}>{t.look}</Button> : <Button onClick={() => void bridge.remote({ do: "off" }).then(() => (setFailed(false), peek()), () => setFailed(true))}>{failed ? t.tryAgain : t.cutOff}</Button>}
     </div>
   );
@@ -237,6 +237,12 @@ function Mine() {
             <div className="setting">
               <span className="flex flex-col"><span>{t.full}</span><small>{r.full_until ? t.fullOn(clock(r.full_until)) : t.fullText}</small></span>
               <Button className={cn("flex-none", r.full_until && "soft")} disabled={!r.on} onClick={() => (r.full_until ? void run({ do: "full", hours: 0 }) : setSure({ title: t.fullSure, text: t.fullSureText(who), yes: t.hours(2), go: () => void run({ do: "full", hours: 2 }), more: [6, 12].map((h) => [t.hours(h), () => void run({ do: "full", hours: h })]) }))}>{r.full_until ? t.fullEnd : t.fullGo}</Button>
+            </div>
+          )}
+          {r.guest && (
+            <div className="setting">
+              <span className="flex flex-col"><span>{t.trust}</span><small>{r.trust ? t.trustOn(r.trust.until ? clock(r.trust.until) : null) : t.trustText}</small></span>
+              <Button className={cn("flex-none", r.trust && "soft")} aria-label={`${t.trust}: ${r.trust ? t.fullEnd : t.trustGo}`} disabled={!r.on || busy} onClick={() => (r.trust ? void run({ do: "trust", on: false }) : setSure({ title: t.trustSure(who), text: t.trustSureText(who), yes: t.trustHours, go: () => void run({ do: "trust", on: true, hours: 12 }), more: [[t.trustGood, () => void run({ do: "trust", on: true })]] }))}>{r.trust ? t.fullEnd : t.trustGo}</Button>
             </div>
           )}
         </>

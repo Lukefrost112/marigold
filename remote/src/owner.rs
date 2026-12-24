@@ -136,11 +136,17 @@ impl Now {
     }
 
     pub fn may(&self, name: &str, what: Can) -> Result<&SessionInfo> {
-        self.rights.may(&self.all, &self.prefs, name, what, now()).map_err(anyhow::Error::msg)
+        match self.rights.may(&self.all, &self.prefs, name, what, now()) {
+            Err(e) => self.all.iter().find(|s| s.name == name && self.can(s).contains(&what)).ok_or(anyhow::Error::msg(e)),
+            Ok(s) => Ok(s),
+        }
     }
 
     pub fn can(&self, s: &SessionInfo) -> BTreeSet<Can> {
-        self.rights.of(s, &self.prefs, now())
+        let mut can = self.rights.of(s, &self.prefs, now());
+        // Trusted: what it asks in their own turn is theirs to answer.
+        if can.contains(&Can::Write) && self.rights.trusts(now()) && s.pid.is_some_and(marigold_core::guard::guests) { can.extend([Can::Answer, Can::Approve]); }
+        can
     }
 
     pub fn tool(&self, s: &SessionInfo) -> Option<String> {
@@ -224,7 +230,7 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
     match what {
         Act::Say { text, pics } => {
             n.may(name, Can::Write)?;
-            let mut text = remote::typed(guest, &text, n.rights.away == Away::Go).context("there is nothing in it")?;
+            let mut text = remote::typed(guest, &text, n.rights.away == Away::Go, n.rights.trusts(now())).context("there is nothing in it")?;
             if pics.len() > 6 { bail!("six pictures at most") }
             for p in &pics {
                 // Only what `Picture` made, by its bare name.
@@ -264,7 +270,8 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
             if show::asks(n.may(name, Can::Answer).ok().and_then(|s| n.tool(s)).as_deref(), &q) != show::Asks::Question { bail!("only the owner answers this one") }
             let answer = remote::plain(&answer).context("there is nothing in it")?;
             guest_turn(&n, name)?;
-            done(chat::write_answer(&q, Some(&format!("(from the guest, not the owner) {}", answer.replace('\n', " "))), || chat::live_screen(name), |k, a| typed(name, k, Some(a))))
+            let whose = if n.rights.trusts(now()) { "from the guest, whom the owner trusts like themselves" } else { "from the guest, not the owner" };
+            done(chat::write_answer(&q, Some(&format!("({whose}) {}", answer.replace('\n', " "))), || chat::live_screen(name), |k, a| typed(name, k, Some(a))))
         }
         Act::Interrupt {} => {
             n.may(name, Can::Write)?;
@@ -279,7 +286,7 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
         Act::HelperSay { of, text } => {
             n.may(name, Can::Write)?;
             let s = n.may(name, Can::Run)?;
-            let text = remote::typed(guest, &text, true).context("there is nothing in it")?;
+            let text = remote::typed(guest, &text, true, n.rights.trusts(now())).context("there is nothing in it")?;
             guest_turn(&n, name)?;
             done(work::say(s, &of, &text.replace('\n', " ")))
         }
@@ -362,7 +369,7 @@ pub(crate) fn secret(p: &str) -> bool {
 
 /// Somebody's home folder, on either side, or something above one.
 pub(crate) fn a_home(d: &Path) -> bool {
-    d.components().count() < 4 || d == paths::home() || d.parent().and_then(|p| p.file_name()).is_some_and(|n| n == "home" || n.eq_ignore_ascii_case("users") && d.starts_with("/mnt"))
+    marigold_core::guard::a_home(d, &paths::home())
 }
 
 fn shared(cwd: &str, path: &str) -> Result<PathBuf> {

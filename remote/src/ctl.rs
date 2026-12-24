@@ -1,7 +1,7 @@
 //! What the owner's own window says: `marigold-remote ctl '<json>'`, which answers with how everything is now. It only changes
 //! files; `serve` reads them again before each answer. Nothing here can be reached from outside.
 use crate::owner::{Guest, State, home, now, private};
-use crate::rights::{Away, Can, Of, Rights};
+use crate::rights::{Away, Can, Of, Rights, Trust};
 use crate::wire;
 use anyhow::{Context, Result, bail};
 use marigold_core::chat;
@@ -41,6 +41,8 @@ pub enum Ctl {
     Kept { at: u64 },
     /// 0: over.
     Full { hours: u32 },
+    /// They decide like the owner, for so long; no `hours`: until it is ended.
+    Trust { on: bool, #[serde(default)] hours: Option<u32> },
     /// Let in the one who waits; the key is said again, so nobody else can have come in between.
     Allow { key: String, name: String },
     Refuse,
@@ -69,7 +71,7 @@ pub fn run(json: &str) -> Result<Value> {
             return Ok(Value::Null);
         }
         Ctl::On { hours } => { r.on = true; r.until = hours.map(|h| now() + u64::from(h.clamp(1, 24 * 14)) * 3600); }
-        Ctl::Off => { r.on = false; r.until = None; r.full_until = None; }
+        Ctl::Off => { r.on = false; r.until = None; r.full_until = None; r.trust = None; }
         Ctl::WishNo { name, what } => change_wishes(|l| for w in l.iter_mut().filter(|w| w.name == name && w.what == what) { w.no = true })?,
         Ctl::Give { of, can } => { let its = match &of { Of::Project { name } => in_project(name), _ => BTreeSet::new() }; r.give(of, can, its) }
         Ctl::Take { of } => r.shares.retain(|s| s.of != of),
@@ -82,10 +84,18 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::Limits { on } => r.limits = on,
         Ctl::Kept { at } => crate::keep::done(at)?,
         Ctl::Full { hours } => r.full_until = (hours > 0).then(|| now() + u64::from(hours.min(24)) * 3600),
+        Ctl::Trust { on: false, .. } => r.trust = None,
+        Ctl::Trust { on: true, hours } => {
+            // Only the owner, in the window: no session says this, whoever wrote there.
+            if marigold_core::before::session().is_some() { bail!("only the owner can say that, in Marigold's settings") }
+            let g = Guest::read().filter(|g| r.is_on(now()) && r.whose.as_ref() == Some(&g.key)).context("nobody is let in")?;
+            r.trust = Some(Trust { key: g.key, until: hours.map(|h| now() + u64::from(h.clamp(1, 24)) * 3600) });
+        }
         Ctl::Allow { key, name } => {
             if state().waiting.is_none_or(|(k, _)| k != key) { bail!("they aren't waiting any more") }
             let name: String = name.trim().chars().filter(|c| c.is_alphanumeric() || " -_.".contains(*c)).take(40).collect();
             if name.is_empty() { bail!("give them a name") }
+            r.trust = None;
             if r.whose.as_ref().is_some_and(|k| *k != key) { (r.shares, r.new_in, r.lend, r.full_until, r.limits) = Default::default(); }
             r.whose = Some(key.clone());
             // Before they are let in: what the one before them had is gone by then.
@@ -93,7 +103,7 @@ pub fn run(json: &str) -> Result<Value> {
             private(&home().join("guest.json"), &serde_json::to_vec(&Guest { name, key })?)?;
         }
         Ctl::Refuse => private(&home().join("no"), b"")?,
-        Ctl::Forget => { let _ = std::fs::remove_file(home().join("wishes.json")); let _ = std::fs::remove_file(home().join("guest.json")); (r.shares, r.new_in, r.lend, r.full_until, r.limits, r.whose) = Default::default(); }
+        Ctl::Forget => { let _ = std::fs::remove_file(home().join("wishes.json")); let _ = std::fs::remove_file(home().join("guest.json")); (r.shares, r.new_in, r.lend, r.full_until, r.trust, r.limits, r.whose) = Default::default(); }
     }
     if !there.is_empty() { r.follow(&there, &records); }
     if r != was { r.save(&path)?; }
@@ -201,7 +211,7 @@ fn tell(r: &Rights) -> Result<Value> {
     // Folders under git that sessions work in: what a job could be about.
     let tops: BTreeSet<String> = all.iter().filter(|s| s.status != Status::Exited).map(|s| s.cwd.as_str()).collect::<BTreeSet<_>>().into_iter().filter_map(|d| crate::run::top(std::path::Path::new(d)).ok()).map(|d| d.display().to_string()).chain(r.lend.iter().cloned()).collect();
     Ok(json!({
-        "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "shares": r.shares, "private": r.private, "new_in": r.new_in, "limits": r.limits, "kept": crate::keep::all(), "wishes": wishes().into_iter().filter(|w| !w.no).collect::<Vec<_>>(),
+        "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "trust": r.trust.as_ref().filter(|_| r.trusts(now())).map(|t| json!({ "until": t.until })), "shares": r.shares, "private": r.private, "new_in": r.new_in, "limits": r.limits, "kept": crate::keep::all(), "wishes": wishes().into_iter().filter(|w| !w.no).collect::<Vec<_>>(),
         "lend": r.lend, "tops": tops, "sessions": sessions, "projects": prefs.projects.iter().map(|p| &p.name).collect::<Vec<_>>(), "folders": prefs.projects.iter().filter(|p| p.folder.is_some()).map(|p| &p.name).collect::<Vec<_>>(), "guest": Guest::read(), "state": if r.is_on(now()) { state() } else { State::default() }, "invite": wire::invite(&me),
     }))
 }
@@ -212,7 +222,7 @@ mod tests {
 
     #[test]
     fn the_window_says_only_what_there_is() {
-        for l in [r#"{"do":"on"}"#, r#"{"do":"give","of":{"session":{"name":"a","cwd":"/a"}},"can":["see","write"]}"#, r#"{"do":"full","hours":2}"#] { assert!(serde_json::from_str::<Ctl>(l).is_ok(), "{l}"); }
+        for l in [r#"{"do":"on"}"#, r#"{"do":"give","of":{"session":{"name":"a","cwd":"/a"}},"can":["see","write"]}"#, r#"{"do":"full","hours":2}"#, r#"{"do":"trust","on":true,"hours":12}"#, r#"{"do":"trust","on":true}"#] { assert!(serde_json::from_str::<Ctl>(l).is_ok(), "{l}"); }
         for l in [r#"{"do":"run"}"#, r#"{"do":"give","of":{"session":{"name":"a","cwd":"/a"}},"can":["terminal"]}"#] { assert!(serde_json::from_str::<Ctl>(l).is_err(), "{l}"); }
     }
 }

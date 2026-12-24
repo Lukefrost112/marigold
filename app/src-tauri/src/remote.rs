@@ -29,7 +29,7 @@ pub fn remote_glance() -> serde_json::Value {
     let rights = read("shares.json").unwrap_or_default();
     let on = rights["on"] == true && rights["until"].as_u64().is_none_or(|t| now < t);
     let state = read("state.json").filter(|s| on && s["seen"].as_u64().is_some_and(|t| now < t + 20));
-    serde_json::json!({ "on": on, "full_until": rights["full_until"].as_u64().filter(|t| on && now < *t), "runs": state.is_some(), "guest": read("guest.json"), "wishes": read("wishes.json").and_then(|w| w.as_array().map(|l| l.iter().filter(|w| w["no"] != true).count())).unwrap_or(0), "lend": rights["lend"], "state": state })
+    serde_json::json!({ "on": on, "full_until": rights["full_until"].as_u64().filter(|t| on && now < *t), "trust": Some(&rights["trust"]).filter(|t| on && t.is_object() && t["key"] == rights["whose"] && t["until"].as_u64().is_none_or(|u| now < u)).map(|t| serde_json::json!({ "until": t["until"] })), "runs": state.is_some(), "guest": read("guest.json"), "wishes": read("wishes.json").and_then(|w| w.as_array().map(|l| l.iter().filter(|w| w["no"] != true).count())).unwrap_or(0), "lend": rights["lend"], "state": state })
 }
 
 #[derive(Default)]

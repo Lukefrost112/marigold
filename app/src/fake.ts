@@ -521,7 +521,8 @@ export const fake: Bridge = {
   remote: async (what) => {
     calls.push(`remote ${JSON.stringify(what)}`);
     if (what.do === "on") (shares.on = true), (shares.until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null);
-    if (what.do === "off") (shares.on = false), (shares.full_until = null);
+    if (what.do === "off") (shares.on = false), (shares.full_until = null), (shares.trust = null);
+    if (what.do === "trust") shares.trust = what.on ? { until: what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null } : null;
     if (what.do === "away") shares.away = what.away;
     if (what.do === "full") shares.full_until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null;
     if (what.do === "wish_no") shares.wishes = [];
@@ -539,12 +540,12 @@ export const fake: Bridge = {
       shares.sessions = shares.sessions.map((s) => ({ ...s, can: (shares.shares.find((x) => "session" in x.of && x.of.session.name === s.name) ?? shares.shares.find((x) => "project" in x.of && x.of.project.name === s.project))?.can ?? [] }));
     }
     if (what.do === "allow") shares.guest = { name: what.name, key: what.key };
-    if (what.do === "forget") shares.guest = null;
+    if (what.do === "forget") (shares.guest = null), (shares.trust = null);
     if (what.do === "refuse") knocked = false;
     shares.state = here();
     return structuredClone(shares);
   },
-  glance: async () => ({ on: shares.on, full_until: shares.full_until, wishes: shares.wishes!.length, lend: shares.lend, runs: shares.on, guest: shares.guest, state: here() }),
+  glance: async () => ({ on: shares.on, full_until: shares.full_until, trust: shares.trust, wishes: shares.wishes!.length, lend: shares.lend, runs: shares.on, guest: shares.guest, state: here() }),
 };
 
 /** ?shares: on, somebody is here. ?knock: somebody wants in as soon as it is on. */
