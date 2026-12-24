@@ -804,6 +804,10 @@ fn ask_send(source: String, target: Option<String>, text: String) -> Result<(Str
 /// The session menu. Rename gives back the new name.
 #[tauri::command(async)]
 fn rename_session(name: String, to: String) -> Result<String, String> {
+    // Before it has the name: a private one is never seen under a new one. What is shared stands in Linux, so it is changed there.
+    if name != to.trim() && marigold_core::paths::config_dir().join("remote/shares.json").is_file() {
+        remote::remote_ctl(serde_json::json!({ "do": "renamed", "name": name, "to": to.trim() }))?;
+    }
     desk::rename(&name, &to).map_err(|e| format!("{e:#}"))
 }
 

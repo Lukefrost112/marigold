@@ -133,7 +133,7 @@ fn run(args: &[String]) -> Result<i32> {
         }
         "rename" => {
             #[cfg(unix)]
-            let _ = marigold_core::remote::renamed(need(rest, 0, "name")?, need(rest, 1, "new name")?);
+            marigold_core::remote::renamed(need(rest, 0, "name")?, need(rest, 1, "new name")?)?;
             client::request(&Request::Rename {
                 name: need(rest, 0, "name")?.into(),
                 to: need(rest, 1, "new name")?.into(),

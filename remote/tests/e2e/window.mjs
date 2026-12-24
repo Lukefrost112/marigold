@@ -79,4 +79,11 @@ await o.give("proj", "Always private", "Can write"); await g.until("back", `!!${
 await o.press("Cut off"); await g.until("says that the line broke", has("The line broke."), 5); await o.until("nothing is shared", `!document.querySelector(".here")`); ok("cut off: said at once");
 await o.key(",", "Comma", 188, { modifiers: 2 }); await o.press("Remote"); await o.press("the switch", sharing); await g.until("back by itself", `!${has("The line broke.")}`, 40); await g.say("still there?"); await g.until("works", has("still there?")); ok("on again: back by itself, and it works");
 await o.press("the switch", sharing); await o.until("off", `${sharing}.ariaChecked === "false"`); ok("off");
+// Nothing is shared and nobody looks after the private ones: one starts again and gets another name.
+const call = (c, a) => `window.__TAURI_INTERNALS__.invoke(${J(c)}, ${J(a)}).then((r) => r ?? true)`;
+if (!(await o.js(call("remote_ctl", { what: { do: "private", name: "readonly", on: true } })))) fail("owner: private");
+if (!(await o.js(call("restart_session", { name: "readonly", plan: false })))) fail("owner: starts again");
+await sleep(2500); if ((await o.js(call("rename_session", { name: "readonly", to: "taxes" }))) !== "taxes") fail("owner: another name");
+const all = await o.js(call("remote_ctl", { what: { do: "full", hours: 2 } })), taxes = all?.sessions?.find((s) => s.name === "taxes");
+if (!taxes?.private) fail(`owner: private under its new name ${J(all?.private)} ${J(taxes)}`); await o.js(call("remote_ctl", { what: { do: "off" } })); ok("a private session stays private when the window gives it another name");
 console.log("done"); process.exit(0);

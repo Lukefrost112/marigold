@@ -25,6 +25,8 @@ pub enum Ctl {
     /// What is said about it goes: its project counts again.
     Take { of: Of },
     Private { name: String, on: bool },
+    /// The window gives a session another name: a private one stays private.
+    Renamed { name: String, to: String },
     Away { away: Away },
     /// May they start sessions in this project?
     New { project: String, on: bool },
@@ -50,13 +52,15 @@ pub fn run(json: &str) -> Result<Value> {
     let what: Ctl = serde_json::from_str(json).context("not something to ask here")?;
     std::fs::create_dir_all(home())?;
     let path = home().join("shares.json");
+    // Takes the lock itself: the terminal's rename does the same.
+    if let Ctl::Renamed { name, to } = &what { marigold_core::remote::renamed(name, to)?; return Ok(Value::Null) }
     // One change after the other: two windows, or two quick clicks.
     let edit = std::fs::File::create(home().join("edit.lock"))?;
     edit.lock()?;
     let mut r = Rights::read(&path).context("what is shared can't be read, so nothing is shared")?;
     let was = r.clone();
     match what {
-        Ctl::State => {}
+        Ctl::State | Ctl::Renamed { .. } => {}
         Ctl::On { hours } => { r.on = true; r.until = hours.map(|h| now() + u64::from(h.clamp(1, 24 * 14)) * 3600); }
         Ctl::Off => { r.on = false; r.until = None; r.full_until = None; }
         Ctl::WishNo { name, what } => change_wishes(|l| for w in l.iter_mut().filter(|w| w.name == name && w.what == what) { w.no = true })?,
