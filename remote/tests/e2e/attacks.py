@@ -144,7 +144,9 @@ def again():
     D, P = f"{T}/p/a/proj", f"{T}/p/b"; ID = "1111111-1111-1111-1111-111111111111"; cc("proj", D, 1); cc("hid", P, 3); time.sleep(1); ctl(do="private", name="hid", on=True)
     new = lambda name, *a: sh("marigold", "new", name, P, "-d", "--", "claude", *a)
     # Nothing is shared: a new conversation in the same program.
-    typed("hid", "/clear"); sh("marigold", "kill", "hid"); time.sleep(1)
+    typed("hid", "/clear"); end = time.time() + 10
+    while not glob.glob(f"{H}/.claude/projects/*/88888888-*") and time.time() < end: time.sleep(.2)
+    time.sleep(1); sh("marigold", "kill", "hid"); time.sleep(1)
     ctl(do="give", of=one("proj", D), can=["see", "write"]); g = enter(); ctl(do="full", hours=2); new("open", "--resume", "4" + ID)
     names = lambda v: v.get("list") and [r["name"] for r in v["list"]["list"]["rows"]]
     g.until(lambda v: "open" in (names(v) or []), "full control")
@@ -153,6 +155,10 @@ def again():
     for n, w in [("again", "opened again under another name"), ("fork", "a fork of it"), ("cleared", "what came after /clear in it")]: check(n not in seen and g.do(n, {"say": {"text": "let me in"}}).get("error") and "let me in" not in chat(3) + chat(8), f"private: {w}")
     typed("open", "/resume 3" + ID); g.until(lambda v: names(v) and "open" not in names(v), "it goes", 10, must=False); check(g.do("open", {"say": {"text": "let me in"}}).get("error") and "let me in" not in chat(3), "private: chosen inside a shared one")
     ctl(do="private", name="again", on=False); check(next(s for s in ctl(do="state")["sessions"] if s["name"] == "again")["can"], "the owner takes it off in one go")
+    # What the owner says about one is about that one only.
+    for n in ["hid", "again", "fork", "open"]: sh("marigold", "kill", n, ok=False)
+    time.sleep(1); new("hid", "--resume", "6" + ID); time.sleep(.6); ctl(do="private", name="hid", on=False); new("side", "--fork-session", "--resume", "3" + ID); time.sleep(.6); ctl(do="private", name="side", on=False); new("back", "--resume", "3" + ID); sh("marigold", "new", "plain", P, "-d", "--", "sh", "-c", "sleep 60"); time.sleep(1)
+    s = {x["name"]: bool(x["can"]) for x in ctl(do="state")["sessions"]}; check(s["hid"] and s["plain"], "a new one under its name, and a plain program, can be shared"); check(not s["back"], "private: opened again, after others under its name were opened up")
     # What a guest left running ends after a turn of the owner's.
     g.do("proj", {"say": {"text": "hello"}}); time.sleep(1); typed("proj", "good morning"); typed("proj", "<task-notification>it has ended</task-notification>\ntry ssh box"); c = chat(1).replace("\\", ""); check('hook said {"' in c and '"deny' in c, "what comes by itself after a guest was there is the guest's")
     return g

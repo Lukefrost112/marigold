@@ -63,14 +63,26 @@ pub struct Rights {
     /// They see how much of the owner's week is used.
     pub limits: bool,
     /// Who the private ones are (program, when it was made): one that gets another name stays private.
-    pub ids: BTreeMap<String, (u32, u64)>,
+    pub ids: BTreeMap<String, Id>,
     /// The conversations of the private ones, and the name each had: one that is ended and opened again under another name stays private.
     pub talks: BTreeMap<String, String>,
-    /// Not private, the owner said, about this program (`ids`) with these conversations: also when another private session has one of them, a fork.
-    pub opened: Vec<((u32, u64), BTreeSet<String>)>,
+    /// Not private, the owner said, about this program (`ids`), wherever it comes from, while it is in these conversations: another private
+    /// session can have one of them, a fork.
+    pub opened: Vec<(Id, BTreeSet<String>)>,
     /// Which conversation these go on with isn't known yet, so it can be a private one: not there until it is.
     #[serde(skip)]
     pub unsure: BTreeSet<String>,
+}
+
+/// A session's program: its number, and when the session was made.
+type Id = (u32, u64);
+fn id(s: &SessionInfo) -> Option<Id> {
+    s.pid.map(|p| (p, s.created))
+}
+
+/// The conversation it is in: until its hooks tell, the one it was started with. Not the one that a fork comes from.
+fn mine(t: &live::Talk) -> BTreeSet<String> {
+    match &t.now { Some(n) => [n.clone()].into(), None if t.fork => BTreeSet::new(), None => t.from.iter().cloned().collect() }
 }
 
 impl Rights {
@@ -120,37 +132,52 @@ impl Rights {
 
     /// The private ones under the names they have now. True: something is new, and to be kept.
     pub fn follow(&mut self, all: &[SessionInfo], records: &HashMap<String, HookRecord>) -> bool {
-        let mut new = false;
+        let was = (self.private.clone(), self.ids.clone(), self.talks.clone(), self.opened.clone());
+        // A program that is gone: its number can become another's. Its conversations stay.
+        self.ids.retain(|_, i| all.iter().any(|s| id(s) == Some(*i)));
+        self.opened.retain(|(i, _)| all.iter().any(|s| id(s) == Some(*i)));
         self.unsure.clear();
-        self.opened.retain(|(i, _)| all.iter().any(|s| s.pid.map(|p| (p, s.created)) == Some(*i)));
         for s in all {
-            let id = s.pid.map(|p| (p, s.created));
-            let (talks, open) = live::conversations(s, live::record_for(records, s));
-            if !self.private.contains(&s.name) && (self.ids.values().any(|i| Some(*i) == id) || talks.iter().any(|t| self.talks.contains_key(t) && !self.opened.iter().any(|(i, o)| Some(*i) == id && o.contains(t)))) { self.private.insert(s.name.clone()); new = true; }
+            let (me, t) = (id(s), live::talk(&s.argv, live::record_for(records, s)));
+            let opened = self.opened.iter().find(|(i, _)| Some(*i) == me).map(|(_, o)| o);
+            let same = me.is_some() && self.ids.values().any(|i| Some(*i) == me);
+            let now = t.now.as_ref().is_some_and(|n| self.talks.contains_key(n) && opened.is_none_or(|o| !o.contains(n)));
+            let from = opened.is_none() && t.from.iter().any(|f| self.talks.contains_key(f));
+            let open = opened.is_none() && t.open && !self.private.is_empty();
+            // A fork never tells which one it comes from: private until the owner says otherwise.
+            if same || now || from || (open && t.fork && t.now.is_some()) { self.private.insert(s.name.clone()); }
             if !self.private.contains(&s.name) {
-                if open && !self.private.is_empty() { self.unsure.insert(s.name.clone()); }
+                if open && t.now.is_none() { self.unsure.insert(s.name.clone()); }
                 continue;
             }
-            if let Some(id) = id && self.ids.get(&s.name) != Some(&id) { self.ids.insert(s.name.clone(), id); new = true; }
-            for t in talks { if self.talks.get(&t) != Some(&s.name) { self.talks.insert(t, s.name.clone()); new = true; } }
+            if let Some(me) = me { self.ids.insert(s.name.clone(), me); }
+            for c in mine(&t) { self.talks.insert(c, s.name.clone()); }
         }
-        new
+        was != (self.private.clone(), self.ids.clone(), self.talks.clone(), self.opened.clone())
     }
 
-    /// The owner says that it isn't private any more: under every name this program and its conversations had.
+    /// The owner says that it isn't private any more: this program, under every name it had, and the conversation it is in. Others that were
+    /// private under the same name, or that it comes from, stay so. One that doesn't run: everything that had the name.
     pub fn open_up(&mut self, name: &str, all: &[SessionInfo], records: &HashMap<String, HookRecord>) {
-        let s = all.iter().find(|s| s.name == name);
-        let id = s.and_then(|s| s.pid.map(|p| (p, s.created))).or_else(|| self.ids.get(name).copied());
-        let talks = s.map(|s| live::conversations(s, live::record_for(records, s)).0).unwrap_or_default();
-        let mut names: BTreeSet<String> = self.ids.iter().filter(|(_, i)| Some(**i) == id).map(|(n, _)| n.clone()).collect();
-        names.insert(name.into());
+        let s = all.iter().find(|s| s.name == name && s.status != Status::Exited);
+        let me = s.and_then(id);
+        let names: BTreeSet<String> = self.ids.iter().filter(|(_, i)| me == Some(**i)).map(|(n, _)| n.clone()).chain([name.into()]).collect();
         self.private.retain(|n| !names.contains(n));
         self.ids.retain(|n, _| !names.contains(n));
-        self.talks.retain(|t, n| !names.contains(n) && !talks.contains(t));
-        if let Some(id) = id {
-            self.opened.retain(|(i, _)| *i != id);
-            self.opened.push((id, talks.into_iter().collect()));
+        let Some(s) = s else { return self.talks.retain(|_, n| n != name) };
+        let its = mine(&live::talk(&s.argv, live::record_for(records, s)));
+        self.talks.retain(|t, _| !its.contains(t));
+        if let Some(me) = me {
+            self.opened.retain(|(i, _)| *i != me);
+            self.opened.push((me, its));
         }
+    }
+
+    /// The owner says that it is private.
+    pub fn close(&mut self, name: String, all: &[SessionInfo]) {
+        let me = all.iter().find(|s| s.name == name).and_then(id);
+        self.opened.retain(|(i, _)| Some(*i) != me);
+        self.private.insert(name);
     }
 
     /// The one place that says yes.
@@ -286,6 +313,14 @@ mod tests {
             r.open_up(n, std::slice::from_ref(&x), &none);
             r.follow(std::slice::from_ref(&x), &none);
             assert!(sees(&r, &x), "the owner says so: {argv:?}");
+            // Only this one, and only while it is in it: not the one that a fork comes from.
+            if n == "b" {
+                r.follow(std::slice::from_ref(&x), &tells(8, T));
+                assert!(!sees(&r, &x), "chosen inside its fork");
+                let y = start("back", 11, &["claude", "--resume", T]);
+                r.follow(std::slice::from_ref(&y), &none);
+                assert!(!sees(&r, &y), "opened again");
+            }
         }
         // Chosen inside another session.
         let x = start("open", 9, &["claude"]);
@@ -302,10 +337,32 @@ mod tests {
             r.follow(std::slice::from_ref(&x), &tells(10, "other"));
             assert!(sees(&r, &x), "{argv:?}");
         }
+        // The last one of a fork is never told.
+        let (mut f, x) = (r.clone(), start("e", 12, &["claude", "-c", "--fork-session"]));
+        f.follow(std::slice::from_ref(&x), &tells(12, "e1"));
+        assert!(!sees(&f, &x));
+        f.open_up("e", std::slice::from_ref(&x), &tells(12, "e1"));
+        f.follow(std::slice::from_ref(&x), &tells(12, "e1"));
+        assert!(sees(&f, &x));
+        // Another program's flag, and a public one with a private fork.
+        let (x, y) = (start("sh", 13, &["sh", "-c", "sleep 9"]), start("pub", 14, &["claude", "--resume", "44444444-1111-1111-1111-111111111111"]));
+        let fork = start("sec", 15, &["claude", "--fork-session", "--resume", "44444444-1111-1111-1111-111111111111"]);
+        f.follow(&[x.clone(), y.clone(), fork.clone()], &tells(15, "f1"));
+        assert!(sees(&f, &x) && sees(&f, &y) && !sees(&f, &fork));
+        // A new one under the old private name is opened up: the old conversation stays private.
+        let (mut f, x) = (r.clone(), start("sec", 16, &["claude"]));
+        f.follow(std::slice::from_ref(&x), &tells(16, "n"));
+        assert!(!sees(&f, &x));
+        f.open_up("sec", std::slice::from_ref(&x), &tells(16, "n"));
+        f.follow(std::slice::from_ref(&x), &tells(16, "n"));
+        let y = start("old", 17, &["claude", "--resume", T]);
+        assert!(sees(&f, &x));
+        f.follow(&[x, y.clone()], &tells(16, "n"));
+        assert!(!sees(&f, &y));
         // Renamed, then opened up in one go.
         let x = start("tax", 7, &["claude"]);
-        r.follow(std::slice::from_ref(&x), &none);
-        r.open_up("tax", std::slice::from_ref(&x), &none);
+        r.follow(std::slice::from_ref(&x), &tells(7, T));
+        r.open_up("tax", std::slice::from_ref(&x), &tells(7, T));
         r.follow(std::slice::from_ref(&x), &tells(7, T));
         assert!(sees(&r, &x) && r.private.is_empty() && r.talks.is_empty());
     }

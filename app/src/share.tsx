@@ -129,7 +129,7 @@ function Mine() {
   const who = r?.guest?.name ?? t.guest.toLowerCase();
   const give = (of: Of, name: string, free: boolean, level: Level) => {
     const one = "session" in of ? of.session.name : null;
-    const go = async (c: Ctl) => (one && r!.private.includes(one) && (await run({ do: "private", name: one, on: false })), run(c));
+    const go = async (c: Ctl) => (one && (r!.private.includes(one) || r!.sessions.some((s) => s.name === one && s.private)) && (await run({ do: "private", name: one, on: false })), run(c));
     if (level === "private") return void run({ do: "private", name: one!, on: true });
     const ctl: Ctl = { do: "give", of, can: GIVES[level] };
     if (free && GIVES[level].includes("write")) return setSure({ title: t.freeTitle(name), text: t.freeText(who), yes: t.shareAnyway, go: () => void go(ctl) });

@@ -57,9 +57,10 @@ pub fn run(json: &str) -> Result<Value> {
     edit.lock()?;
     let mut r = Rights::read(&path).context("what is shared can't be read, so nothing is shared")?;
     let was = r.clone();
+    // No keeper: nothing runs, and nothing is forgotten about what did.
     let there = client::request_existing(&Request::List).map(|l| l.sessions).unwrap_or_default();
     let records = live::read_all(&live::status_dir());
-    r.follow(&there, &records);
+    if !there.is_empty() { r.follow(&there, &records); }
     match what {
         Ctl::State => {}
         Ctl::Renamed { name, to } => {
@@ -72,7 +73,7 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::WishNo { name, what } => change_wishes(|l| for w in l.iter_mut().filter(|w| w.name == name && w.what == what) { w.no = true })?,
         Ctl::Give { of, can } => { let its = match &of { Of::Project { name } => in_project(name), _ => BTreeSet::new() }; r.give(of, can, its) }
         Ctl::Take { of } => r.shares.retain(|s| s.of != of),
-        Ctl::Private { name, on } => { if on { let id = there.iter().find(|s| s.name == name).and_then(|s| s.pid.map(|p| (p, s.created))); r.opened.retain(|(i, _)| Some(*i) != id); r.private.insert(name); } else { r.open_up(&name, &there, &records); } }
+        Ctl::Private { name, on } => { if on { r.close(name, &there); } else { r.open_up(&name, &there, &records); } }
         Ctl::Away { away } => r.away = away,
         Ctl::New { project, on } => { if on { r.new_in.insert(project); } else { r.new_in.remove(&project); } }
         Ctl::Later { project, on: true } => r.know(&project, None),
@@ -94,7 +95,7 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::Refuse => private(&home().join("no"), b"")?,
         Ctl::Forget => { let _ = std::fs::remove_file(home().join("wishes.json")); let _ = std::fs::remove_file(home().join("guest.json")); (r.shares, r.new_in, r.lend, r.full_until, r.limits, r.whose) = Default::default(); }
     }
-    r.follow(&there, &records);
+    if !there.is_empty() { r.follow(&there, &records); }
     if r != was { r.save(&path)?; }
     if r.is_on(now()) { start()?; }
     tell(&r)
@@ -192,7 +193,7 @@ fn tell(r: &Rights) -> Result<Value> {
     let sessions: Vec<Value> = all.iter().filter(|s| s.status != Status::Exited).map(|s| {
         // Said beside "write": what a guest writes there can run without the owner being asked.
         let free = chat::live_screen(&s.name).ok().map(|t| mode::read(&t)).is_none_or(|m| !matches!(m, Some("manual" | "plan")));
-        json!({ "name": s.name, "cwd": s.cwd, "project": prefs.project_of(&s.name, &s.cwd), "free": free, "can": r.of(s, &prefs, now()), "private": r.private.contains(&s.name) })
+        json!({ "name": s.name, "cwd": s.cwd, "project": prefs.project_of(&s.name, &s.cwd), "free": free, "can": r.of(s, &prefs, now()), "private": r.private.contains(&s.name) || r.unsure.contains(&s.name) })
     }).collect();
     // Allowed since, or the session is gone: nothing to answer any more.
     change_wishes(|l| l.retain(|w| all.iter().any(|s| s.name == w.name && !r.of(s, &prefs, now()).contains(&w.what))))?;

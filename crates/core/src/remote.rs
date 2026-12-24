@@ -88,13 +88,25 @@ pub fn renamed(from: &str, to: &str) -> anyhow::Result<()> {
     })
 }
 
-/// The program of a private session has another conversation now: that one is private too, whoever opens it later.
+/// A session's program is in another conversation now, and nobody may be looking: it is private too when the one before was, when it is a
+/// fork of a private one, or when the program is a private session's. `pids`: the hook's ancestors, nearest first.
 #[cfg(unix)]
 pub fn goes_on(pids: &[u32], before: Option<&str>, id: &str) -> anyhow::Result<()> {
+    let read = |p: u32, f: &str| std::fs::read(format!("/proc/{p}/{f}")).unwrap_or_default();
+    // The keeper's own child: a number is used again, and the keeper itself is an ancestor of all of them.
+    let program = pids.windows(2).find(|w| read(w[1], "comm").trim_ascii_end() == b"marigold-keeper").map(|w| w[0]);
+    let argv: Vec<String> = program.map(|p| read(p, "cmdline").split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect()).unwrap_or_default();
+    // "node /…/claude --resume …" is that too.
+    let at = (0..argv.len().min(3)).find(|i| crate::agent::Agent::of(&argv[*i..]) != crate::agent::Agent::Other).unwrap_or(0);
+    let from = crate::live::talk(&argv[at..], None).from;
+    let is = |i: &serde_json::Value| program.is_some() && i[0].as_u64() == program.map(u64::from);
     said(|v| {
-        let whose = before.and_then(|b| v["talks"][b].as_str()).map(String::from).or_else(|| {
-            v["ids"].as_object()?.iter().find(|(_, i)| i[0].as_u64().is_some_and(|p| pids.iter().any(|x| u64::from(*x) == p))).map(|(n, _)| n.clone())
-        });
+        let named = |t: &str| v["talks"][t].as_str().map(String::from);
+        // The owner said about this program that where it comes from doesn't matter.
+        let opened = v["opened"].as_array().is_some_and(|l| l.iter().any(|o| is(&o[0])));
+        let whose = before.and_then(named)
+            .or_else(|| from.iter().filter(|_| !opened).find_map(|t| named(t)))
+            .or_else(|| v["ids"].as_object()?.iter().find(|(_, i)| is(i)).map(|(n, _)| n.clone()));
         let Some(whose) = whose.filter(|_| v["talks"][id].is_null()) else { return false };
         if !v["talks"].is_object() { v["talks"] = serde_json::json!({}); }
         v["talks"][id] = whose.into();

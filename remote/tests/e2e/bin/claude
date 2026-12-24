@@ -3,6 +3,7 @@
 "open plan": a plan in Plannotator, whose answer goes into the chat. "serve": a background command with a web page."""
 import sys, os, json, re, tty, subprocess
 tty.setraw(0); i = sys.argv[sys.argv.index("--resume") + 1] if "--resume" in sys.argv else "99999999-1111-1111-1111-111111111111"
+if "--fork-session" in sys.argv: import uuid; i = str(uuid.uuid4())
 d = os.environ["HOME"] + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()); os.makedirs(d, exist_ok=True); f = open(f"{d}/{i}.jsonl", "a")
 n = 0
 def put(k, c, **more):
