@@ -44,7 +44,7 @@ section { position: relative; }
 .first { height: max(100svh, 640px); max-height: 1100px; overflow: clip; }
 /* With motion, the first screen and the question are one stage (home.js): it stays while the green petals come off, the view flies
    into the yellow one, and the question lies on it. Without, they are two screens, one after the other. */
-.stage .pin { height: 400vh; }
+.stage .pin { height: 300vh; }
 .stage .first, .stage .ask { position: sticky; top: 0; height: 100vh; min-height: 0; max-height: none; }
 .stage .ask { margin-top: -100vh; background: none; z-index: 1; }
 .stage .near { display: none; }
@@ -126,7 +126,7 @@ section { position: relative; }
 .window { padding: 15vh var(--edge) 0; }
 .window h2 { max-width: 10em; }
 .turns { position: relative; max-width: 1360px; margin: 52px auto 0; border-radius: 16px; overflow: clip; box-shadow: 0 0 0 1px var(--line); }
-.turns img { display: block; width: 100%; height: auto; } .turns .calm { position: absolute; inset: 0; opacity: 0; }
+.turns img { display: block; width: 100%; height: auto; } .turns .calm, .turns .open-it { position: absolute; inset: 0; opacity: 0; }
 .window .cap { max-width: 1360px; margin: 14px auto 0; color: var(--soft); font-size: 1rem; }
 .can { max-width: 1360px; margin: 64px auto 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px clamp(24px, 4vw, 64px); }
 .can li { color: var(--soft); text-wrap: pretty; } .can b { display: block; color: var(--ink); font-size: 1.375rem; line-height: 1.3; font-weight: 600; margin-bottom: 4px; }
@@ -144,8 +144,8 @@ section { position: relative; }
 .both figure { margin: 0; } .both img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); } .both figcaption { margin-top: 12px; color: var(--soft); font-size: 1rem; }
 .theirs { grid-column: 2; grid-row: 1 / 3; } .yours { grid-column: 1; max-width: 340px; align-self: end; }
 .talk { padding: 15vh var(--edge) 0; display: grid; justify-items: center; text-align: center; }
-.key { width: min(100%, 58rem); height: clamp(104px, 13vw, 176px); border-radius: 28px; background: var(--paper); box-shadow: 0 10px 0 var(--line); font: 900 clamp(2.25rem, 5vw, 4.25rem)/1 Sansita, Georgia, serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform .1s, box-shadow .1s; padding: 0 16px; }
-.key[data-down] { transform: translateY(8px); box-shadow: 0 2px 0 var(--line); }
+.key { width: min(100%, 58rem); height: clamp(104px, 13vw, 176px); border-radius: 28px; background: var(--paper); box-shadow: 0 10px 0 var(--line); font: 900 clamp(2.25rem, 5vw, 4.25rem)/1 Sansita, Georgia, serif; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform .25s cubic-bezier(.3, .7, .4, 1.5), box-shadow .25s cubic-bezier(.3, .7, .4, 1.5); padding: 0 16px; }
+.key[data-down] { transition-duration: .04s; transition-timing-function: ease-out; transform: translateY(8px); box-shadow: 0 2px 0 var(--line); }
 .heard { min-height: 1.35em; margin: 44px 0 20px; font-size: clamp(1.375rem, 1rem + 1.4vw, 2rem); line-height: 1.35; max-width: 27em; text-wrap: balance; }
 .heard i { font-style: normal; transition: opacity .2s; } .heard i[data-later] { opacity: .22; }
 .fact { font-size: 1.25rem; margin-bottom: 8px; }
@@ -204,12 +204,12 @@ footer :focus-visible, .closed :focus-visible { outline-color: var(--say); }
   .first h1 { top: 74px; right: 12px; font-size: clamp(2.25rem, 12.1vw, 5rem); }
   .first h1 { white-space: nowrap; } .first h1 span + span { display: inline; }
   .about { top: calc(90px + 2 * clamp(2.25rem, 12.1vw, 5rem)); bottom: auto; width: auto; right: var(--edge); max-width: 24rem; }
-  .about .plat { display: none; }
-  .go { margin-top: 14px; }
+    .go { margin-top: 14px; }
   .flower { --w: clamp(560px, 178vw, 1040px); translate: none; width: var(--w); left: auto; right: calc(var(--w) * -.517); top: auto; bottom: -17%; transform: none; }
   .ask { min-height: 0; align-items: start; }
   .wide { display: none; } .tall { display: block; }
   .q { width: auto; margin: 0 34px; translate: none; justify-self: stretch; padding: 96px 0 300px; min-width: 0; } .q > div { width: auto; min-width: 0; } .q h2 { font-size: clamp(3rem, 17vw, 6.5rem); white-space: normal; }
+  .stage .pin { height: 260vh; }
   .stage .ask { align-items: center; } .stage .q { padding: 0; width: min(100% - 68px, 26rem); justify-self: center; }
   .q ol button, .done button { font-size: 1.125rem; min-height: 52px; }
   .closed { grid-template-columns: minmax(0, 1fr); padding-block: 90px 100px; }
@@ -235,3 +235,90 @@ footer :focus-visible, .closed :focus-visible { outline-color: var(--say); }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .p path, .bloom * { transition: none !important; } }
 /* On narrow phones the four fit in one row. */
 @media (max-width: 389px) { .top b :is(svg, img) { display: none; } .top { gap: 14px; font-size: .9375rem; } .top b { font-size: 1rem; gap: 6px; } }
+
+/* The two sites in one: the flower's world, and the clock that waits in it. */
+.t, .go-on { font-variant-numeric: tabular-nums; }
+.since { font: 900 1.3125rem/1.1 Sansita, Georgia, serif; margin-bottom: 14px !important; } .answered .since { visibility: hidden; }
+.q .huge { display: block; font: 900 min(17.5vw, 31svh)/.86 Sansita, Georgia, serif; letter-spacing: -.02em; margin: .02em 0 .1em -.03em; }
+.q h2 { font-size: clamp(3rem, min(7vw, 11.5vh), 7rem); } .q .who { margin-bottom: 4px; }
+.under .go-on { font: 900 46px Sansita, Georgia, serif; }
+.under svg { margin-bottom: 70px; }
+.still { position: fixed; z-index: 8; right: var(--edge); bottom: 24px; display: flex; align-items: center; gap: 18px; padding: 10px 10px 10px 22px; border-radius: 18px; background: var(--needs); box-shadow: 0 0 0 2.5px var(--ink); transition: transform .4s cubic-bezier(.2, .7, .1, 1), visibility .4s; }
+.still.told { background: var(--back); color: var(--say); } .still.told button { background: none; color: var(--say); text-decoration: underline; text-underline-offset: .2em; padding-inline: 12px; } .still { transition: transform .4s cubic-bezier(.2, .7, .1, 1), visibility .4s, background .2s, color .2s; }
+.still button[data-c="0"], .still.told button:not([data-c="0"]), .still.told time { display: none; } .still.told button[data-c="0"] { display: block; } .still button + button { margin-left: -8px; } .still button[data-c="3"] { background: none; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+.still.told :focus-visible { outline-color: var(--say); }
+.still[hidden] { display: flex; visibility: hidden; transform: translateY(180%); }
+.still time { font: 900 1.875rem/1 Sansita, Georgia, serif; } .still button { min-height: 46px; padding: 0 22px; border-radius: 12px; background: var(--ink); color: var(--needs); font-weight: 600; }
+/* what the maker typed: a flower that turns with you, one petal for each */
+.yos { padding: 15vh var(--edge) 0; } .yos ol { list-style: none; margin: 0; padding: 0; } .yos q { quotes: none; font: 900 2.25rem/1.05 Sansita, Georgia, serif; } .yos li { padding: 24px 0; } .yos li p { margin-top: 10px; } .yos li b { color: #4d6126; font-weight: 700; }
+.turning { height: 240vh; padding: 0; }
+.turning .yoin { position: sticky; top: 0; height: 100vh; overflow: visible; overflow-x: clip; }
+.turning h2 { position: absolute; z-index: 1; left: var(--edge); bottom: 100%; max-width: 9em; }
+.turning li { position: absolute; left: var(--edge); width: 36vw; top: 50%; translate: 0 -50%; padding: 0; opacity: 0; visibility: hidden; transition: opacity .25s, visibility .25s; } .turning li.on { opacity: 1; visibility: visible; }
+.turning q { font-size: min(4vw, 7.4vh); display: block; text-wrap: balance; }
+.turning li p { font-size: 1.25rem; margin-top: 22px; } .turning li p span { display: block; } .turning li p b { display: block; font-size: 1.5rem; line-height: 1.25; opacity: 0; transform: translateY(10px); transition: opacity .35s, transform .35s; } .turning li.got p b { opacity: 1; transform: none; }
+.yf { display: none; } .turning .yf { display: block; position: absolute; left: 84vw; top: 50%; width: 88vw; translate: -50% -50%; } .yf svg { width: 100%; height: auto; overflow: visible; }
+.yf .u .a { fill: var(--back); stroke: none; } .yf .u .b, .yf .u .c { display: none; } .yf .p text { font-size: 230px; text-anchor: middle; } .yf .answered .you text { fill: var(--say); }
+/* the second half gets its own ground */
+.both { background: var(--back); box-shadow: 0 0 0 100vmax var(--back); clip-path: inset(0 -100vmax); margin-top: 15vh; padding-block: 14vh; color: var(--say); }
+.both p, .both figcaption { color: #dfe4c9; } .both p b { color: #fff; } .both img { box-shadow: none; }
+.last .took { font-weight: 600; }
+@media (min-width: 861px) { .mine:has(+ .turning) { padding-bottom: max(calc(15vh + 11vw), calc(44vw - 50vh + 40px)); } .turning + .needs { padding-top: max(15vh, calc(44vw - 50vh + 40px)); } }
+/* Until the script moves the petals they stay shut, or the finished flower would flash up before it opens. Without it they open by themselves. */
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  html:not(.on) .flower .p { transform: scale(.1); animation: rescue 0s 4s forwards; } html:not(.on) .flower .p text, html:not(.on) .flower .you { opacity: 0; animation: rescue 0s 4s forwards; }
+  @keyframes rescue { to { transform: none; opacity: 1; } }
+}
+/* first screen: the second way in, and what it runs on */
+.try { display: inline-flex; align-items: center; min-height: 44px; } .about .plat { font-size: 1rem; line-height: 1.4; color: var(--soft); margin-top: 10px; white-space: nowrap; }
+@media (min-width: 861px) and (max-width: 1240px) { .go + .try { display: flex; width: fit-content; margin: 2px 0 0; } .about .plat { margin-top: 0; } }
+/* The window that answers. The pictures are 2720 x 1700; every place on them is a share of that (see shots.mjs: window, calm, asked). */
+.window { padding-bottom: 15vh; }
+.turns { container-type: inline-size; }
+.turns .calm, .turns .open-it { transition: opacity .15s; pointer-events: none; }
+.turns[data-s="calm"] .calm { opacity: 1; transition: none; } .turns[data-s="done"] .calm { opacity: 1; transition: opacity .3s; } .turns[data-s="asked"] .open-it { opacity: 1; transition: none; }
+.list { position: absolute; left: .882%; top: 12%; width: 21.985%; height: 64.235%; overflow: clip; background: #fefefc; } .list[hidden] { display: none; }
+.turns[data-s="calm"] .row { visibility: hidden; } .turns[data-s="done"] .list, .turns[data-s="asked"] .rest { visibility: hidden; } .turns[data-s="asked"] .list { background: none; } .turns[data-s="asked"] .row { box-shadow: 0 0 0 max(1.5px, .15cqw) var(--ink); }
+.list .rest { position: absolute; left: -4.013%; top: -18.681%; width: 454.849%; clip-path: inset(12.1% 0 0); } .turns[data-s="yellow"] .rest { transform: translateY(8.9412%); }
+.row { position: absolute; left: 4.013%; top: .275%; width: 92.642%; height: 11.905%; padding: 0; border-radius: 1.4cqw; background: none; }
+.row::before { content: ""; position: absolute; inset: 0; border-radius: inherit; overflow: clip; } .row::after { content: ""; position: absolute; inset: -8px; }
+.row img { position: absolute; left: -8.664%; top: -159.23%; width: 490.975%; max-width: none; clip-path: inset(12.176% 77.868% 80.176% 1.765% round 1.32cqw); }
+.row time { position: absolute; right: 4.2%; top: 69%; translate: 0 -50%; padding-left: .5cqw; min-width: 1.7cqw; text-align: right; background: var(--needs); font: 400 .945cqw/1.25 Figtree, sans-serif; }
+.row:hover { filter: brightness(.96); } .row:focus-visible { outline-offset: -3px; }
+.card { position: absolute; left: 35.68%; width: 51.55%; bottom: 10.3%; min-height: 35.6%; padding: clamp(12px, 1.75cqw, 24px); border-radius: 1.9cqw 1.9cqw 0 0; background: #fbe6a8; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; opacity: 0; visibility: hidden; transform: translateY(6px); transition: opacity .15s, transform .15s, visibility .15s; }
+.turns[data-s="asked"] .card { opacity: 1; visibility: visible; transform: none; transition: transform .15s; }
+.card h3 { margin: 0; font: 600 clamp(1rem, 1.7cqw, 1.5rem)/1.2 Figtree, sans-serif; } .card h3:focus { outline: none; }
+.card code { background: var(--paper); border-radius: 12px; padding: .7em 1.1em; font: 400 clamp(.8125rem, 1.05cqw, .9375rem)/1.4 var(--mono); }
+.card button { min-height: 44px; border-radius: 12px; background: #e6d49c; padding: 0 16px; text-align: left; font-size: 1rem; display: flex; align-items: center; gap: 14px; } .card button:hover { background: #dcc889; } .card button b { font-weight: 400; } .card button[data-b="1"] { background: var(--needs); font-weight: 600; } .card button[data-b="1"]:hover { background: var(--needs-in); }
+.card > time { display: none; }
+.cap a, .cap button { display: inline-flex; align-items: center; min-height: 44px; } .cap button { background: none; padding: 0; text-decoration: underline; text-underline-offset: .2em; } .now { color: var(--ink); font-weight: 600; } .now button { font-weight: 600; }
+.closed + .both { margin-top: 0; }
+/* the key: what a finger is told, and where the words go */
+.touch { display: none; } @media (hover: none) { .keys { display: none; } .touch { display: inline; } }
+.sent { font-weight: 600; margin: -8px 0 16px; opacity: 0; transition: opacity .2s; } .sent[data-on] { opacity: 1; }
+/* what the line does */
+.then { list-style: none; counter-reset: n; margin: 18px auto 0; padding: 0; width: fit-content; max-width: 40rem; text-align: left; } .then li { counter-increment: n; } .then li::before { content: counter(n) ". "; font-weight: 600; }
+.more { margin: 4px auto 0; } .more a { display: inline-flex; align-items: center; min-height: 44px; margin: 0 10px; }
+.last { height: max(100svh, 860px); max-height: 1240px; } .bloom { max-width: calc((max(min(100svh, 1240px), 860px) - 478px) * 2.12); width: max(92vw, calc((min(100svh, 1240px) - 480px) * 2.12)); }
+@media (max-width: 860px) {
+  .turning { height: 220vh; } .turning .yoin { overflow: clip; }
+  .go { padding-inline: 18px; } .go + .try { margin-left: 10px; }
+  .cap { min-height: 136px; }
+  .list { display: none; } .turns .open-it { display: none; } .turns .calm { transition-duration: .2s; }
+  .card { left: 19.64%; width: 74.3%; bottom: 11%; min-height: 37.6%; border-radius: 4cqw 4cqw 0 0; } .turns:is([data-s="yellow"], [data-s="asked"]) .card { opacity: 1; visibility: visible; transform: none; transition: opacity .15s, transform .15s; }
+  .card button { padding: 0 12px; gap: 10px; } .card code { padding: .6em .8em; }
+  .then { padding: 0 6px; } .last { height: 1010px; max-height: none; } .bloom { width: max(820px, 118vw); max-width: 900px; }
+  .yf .p text { font-size: 185px; } .since { font-size: 1.375rem; margin-bottom: 8px !important; } .q .huge { font-size: min(37vw, 23svh); } .q h2 { font-size: clamp(2.5rem, 14vw, 5rem); }
+  .turning .yf { left: 50%; top: 91vh; width: min(100vh, 225vw); } .turning li { width: auto; right: var(--edge); top: 8vh; translate: none; } .turning q { font-size: min(8.4vw, 4.6vh); } .mine:has(+ .turning) { padding-bottom: calc(110px + 23vw); } .turning li p { margin-top: 12px; font-size: 1.0625rem; } .turning li p b { font-size: 1.1875rem; }
+  .still { left: 14px; right: 14px; bottom: 14px; justify-content: space-between; gap: 10px; padding-left: 16px; } .still span { font-size: 1rem; line-height: 1.25; }
+}
+@media (prefers-reduced-motion: reduce) { .still, .card, .turns .calm, .turns .open-it, .key { transition: none !important; } }
+.probe { position: absolute; top: 0; left: 0; width: 0; height: 100vh; height: 100svh; visibility: hidden; pointer-events: none; }
+@media (max-width: 500px) { .last { height: 1070px; } .about .plat { white-space: normal; max-width: 13rem; } }
+/* A short phone: the flower a bit lower, so that the words stay off it, and what it runs on is left to "It needs". */
+@media (max-width: 500px) and (max-height: 780px) { .flower { bottom: -28%; } .about .plat { display: none; } .go + .try { display: flex; width: fit-content; margin: 2px 0 0; } }
+
+/* One kind of heading for every part, so that it's plain where the next one begins. */
+:is(.window, .talk, .scene, .closed, .both, .yos, .needs) h2, .mine .say { font-size: clamp(2.75rem, 5.4vw, 5.5rem); line-height: .98; }
+.window + .talk { padding-top: 0; } .talk { padding-bottom: 9vh; } .talk h2 { margin-bottom: 40px; }
+@media (max-width: 860px) { :is(.window, .talk, .scene, .closed, .both, .yos, .needs) h2, .mine .say { font-size: clamp(2.5rem, 11.5vw, 4.5rem); } }

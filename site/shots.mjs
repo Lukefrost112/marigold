@@ -49,6 +49,6 @@ try {
   if (!wanted || wanted.includes("card")) {
     const p = await browser.newPage({ viewport: { width: 1200, height: 630 }, colorScheme: "light" });
     await p.goto(new URL("card.html", import.meta.url).href); await p.evaluate(() => document.fonts.ready);
-    await p.screenshot({ path: `${root}site/card.png` });
+    await p.screenshot({ path: `${root}site/card-2.png` });
   }
 } finally { await browser.close(); process.kill(-server.pid); }

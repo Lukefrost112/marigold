@@ -1,4 +1,85 @@
 (() => {
+  const $ = (q, r = document) => r.querySelector(q), all = (q, r = document) => [...r.querySelectorAll(q)];
+  const f = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`, name = document.title, born = Date.now();
+  const ask = $(".ask"), still = $(".still"), last = $(".last"), pin = $(".pin"), note = $(".last .in > p"), line = note.textContent;
+  // The clock: it runs from when you came until you answer.
+  let since = born, took = 0;
+  const tick = () => {
+    const s = Math.floor((Date.now() - since) / 1000);
+    if (!took) { all(".t").forEach((e) => (e.textContent = f(s))); document.title = `(${f(s)}) shopfront needs you`; }
+    all(".go-on").forEach((e) => (e.textContent = f(+e.dataset.s + Math.floor((Date.now() - born) / 1000))));
+  };
+  setInterval(tick, 250); tick();
+  // The note: away while the question itself is in sight, here or in the window, and before the last screen.
+  const turns = $(".turns"), list = $(".list"), row = $(".row"), card = $(".card"), now = $(".now"), words = $("span", still), asks = words.innerHTML, small = matchMedia("(max-width: 860px)"), moves = matchMedia("(prefers-reduced-motion: no-preference)");
+  let told = 0;
+  const place = () => { const y = scrollY, h = innerHeight, w = turns.getBoundingClientRect(); still.hidden = (!!took && !told) || y < pin.offsetTop + pin.offsetHeight - h * .25 || (w.top < h * .6 && w.bottom > h * .5 && !told) || last.getBoundingClientRect().top < h; };
+  const leave = () => { told = setTimeout(() => { if (still.matches(":hover") || still.contains(document.activeElement)) return leave(); told = 0; place(); setTimeout(() => { if (!told) { still.classList.remove("told"); words.innerHTML = asks; } }, 400); }, 2500); };
+
+  // The window. Calm at first; when you have it in front of you the row turns yellow and goes to the top. Press it, and it asks.
+  const lines = { yellow: "Press the yellow one.", asked: "It asks here, with the whole command.", done: "Nothing is yellow, so nothing is waiting." };
+  let state = "calm", runs = [];
+  const set = (s) => {
+    state = turns.dataset.s = s; runs.forEach((a) => a.cancel()); runs = [];
+    now.hidden = s === "calm"; now.textContent = s === "yellow" && small.matches ? lines.asked : lines[s] ?? "";
+    if (s === "done") { const b = document.createElement("button"); b.textContent = "Ask again"; b.onclick = () => { $("[data-again]").click(); setTimeout(() => (small.matches ? $("button", card) : row).focus({ preventScroll: true })); }; now.append(" ", b); }
+    row.tabIndex = s === "yellow" ? 0 : -1;
+  };
+  const wake = () => {
+    set("yellow"); if (small.matches || !moves.matches) return;
+    // It fades in where shopfront stands in the calm list, then rises while the others make room: 152 of the picture's 1700.
+    const ease = "cubic-bezier(.2, 0, 0, 1)", rest = $(".rest", list), rise = { duration: 560, delay: 190, easing: ease, fill: "backwards" };
+    runs = [row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, fill: "backwards" }), row.animate([{ transform: "translateY(773%)" }, { transform: "none" }], rise), rest.animate([{ transform: "none" }, { transform: "translateY(8.9412%)" }], rise)];
+  };
+  list.hidden = card.hidden = false; set(moves.matches ? "calm" : "yellow");
+  const see = () => { if (state !== "calm") return; const r = turns.getBoundingClientRect(), h = innerHeight; if (r.top + r.height * (small.matches ? .5 : .8) < h || r.top < h * .12) { state = "soon"; setTimeout(() => state === "soon" && wake(), 500); } };
+  row.onclick = () => { set("asked"); $("#wants").focus({ preventScroll: true }); };
+  card.onclick = (e) => { const b = e.target.closest("[data-b]"); if (b) { $(`[data-a="${b.dataset.b}"]`).click(); setTimeout(() => $("button", now)?.focus({ preventScroll: true })); } };
+  addEventListener("keydown", (e) => {
+    if (state !== "asked" || e.ctrlKey || e.metaKey || e.altKey) return; const r = card.getBoundingClientRect();
+    if (e.key === "Escape" && card.contains(document.activeElement)) { set("yellow"); row.focus({ preventScroll: true }); }
+    else if (/^[123]$/.test(e.key) && r.top > 0 && r.bottom < innerHeight) $(`[data-b="${e.key}"]`).click();
+  });
+  new MutationObserver(() => {
+    const got = ask.classList.contains("answered"); if (got === !!took) return;
+    if (got) { took = Math.max(1, Math.floor((Date.now() - since) / 1000)); document.title = name; note.textContent = `You kept shopfront waiting for ${f(took)}. Open your Linux (Ubuntu, Debian…) from the Start menu and paste:`; $(".done p").textContent += ` You took ${f(took)}.`; }
+    else { took = 0; since = Date.now(); note.textContent = line; tick(); clearTimeout(told); told = 0; still.classList.remove("told"); words.innerHTML = asks; }
+    const w = turns.getBoundingClientRect(); if (got) set("done"); else if (!moves.matches) set("yellow"); else if (w.top < innerHeight && w.bottom > 0) wake(); else set("calm");
+    place();
+  }).observe(ask, { attributes: true, attributeFilter: ["class"] });
+  // Answered in the note: it says so where the finger is, and goes.
+  still.onclick = (e) => {
+    const c = e.target.closest("button")?.dataset.c; if (!c) return;
+    if (c === "0") { $("[data-again]").click(); return setTimeout(() => $("button", still).focus({ preventScroll: true })); }
+    told = 1; $(`[data-a="${c}"]`).click(); still.classList.add("told");
+    words.textContent = `shopfront ${c === "1" ? "pushes" : "doesn’t push"}. You took ${f(Math.max(1, Math.floor((Date.now() - since) / 1000)))}.`; (e.detail ? document.activeElement : null)?.blur?.(); if (!e.detail) $('[data-c="0"]', still).focus({ preventScroll: true }); leave();
+  };
+  addEventListener("scroll", () => { place(); see(); }, { passive: true }); addEventListener("resize", () => { place(); see(); }); place(); see();
+
+  // What the maker typed: each is a petal, yellow until it got what it asked for.
+  if (!matchMedia("(prefers-reduced-motion: no-preference)").matches) return;
+  const box = $(".yos"), items = all("li", box), n = items.length, wide = matchMedia("(min-width: 861px)");
+  items.forEach((li) => { const q = $("q", li); q.setAttribute("aria-label", q.textContent); q.textContent = q.textContent.replace(/^yo /, ""); });
+  const petal = (i) => `<g transform="rotate(${-30 * i})"><g class="w"><g class="p t${i % 3}${i < n ? " you" : ""}">${$("#pt").innerHTML}<text y="66">yo</text></g></g></g>`;
+  $(".yf").innerHTML = `<svg viewBox="-780 -780 1560 1560"><g class="r"><g class="u">${[...Array(12)].map((_, i) => `<g transform="rotate(${30 * i + 15}) scale(.95)">${$("#pt").innerHTML}</g>`).join("")}</g>${[...Array(12)].map((_, k) => petal((k + 6) % 12)).join("")}</g></svg>`;
+  $(".yf .r").append($(".flower .heart").cloneNode(true)); box.classList.add("turning");
+  const r = $(".yf .r"), petals = all(".yf .w"), order = [...Array(12)].map((_, i) => petals[(i + 6) % 12]);
+  const lay = () => all(".yf .p text").forEach((t) => t.setAttribute("transform", `translate(505 0) rotate(${wide.matches ? 180 : 90})`)); lay(); wide.addEventListener("change", lay);
+  const clamp = (x) => Math.min(1, Math.max(0, x)), soft = (t) => t * t * (3 - 2 * t); let at = 0, was = "";
+  const beat = () => {
+    requestAnimationFrame(beat);
+    const b = box.getBoundingClientRect(); if (b.bottom < -50 || b.top > innerHeight + 50) return;
+    const x = clamp(-b.top / (b.height - innerHeight)) * n, i = Math.min(n - 1, Math.floor(x)), k = x - i, got = k > .34;
+    const to = i + (i < n - 1 ? soft(clamp((k - .74) / .26)) : 0); at += (to - at) * .16;
+    r.setAttribute("transform", `rotate(${((wide.matches ? 180 : 270) + at * 30 + Math.sin(performance.now() / 1400) * .7).toFixed(2)})`);
+    const show = i < n - 1 && k > .87 ? i + 1 : i, now = `${show} ${i} ${got}`; if (now === was) return; was = now;
+    items.forEach((li, j) => { li.classList.toggle("on", j === show); li.classList.toggle("got", j < i || (j === i && got)); });
+    order.forEach((w, j) => w.classList.toggle("answered", j < i || (j === i && got)));
+  };
+  requestAnimationFrame(beat);
+})();
+
+(() => {
   const $ = (q, r = document) => r.querySelector(q), moves = matchMedia("(prefers-reduced-motion: no-preference)");
   const flower = $(".flower"), first = $(".first"), ask = $(".ask"), last = $(".last");
 
@@ -22,6 +103,7 @@
     addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") mouse = { x: e.clientX, y: e.clientY, go: Math.min(1, (mouse?.go ?? 0) + Math.hypot(e.movementX, e.movementY) / 90) }; }, { passive: true });
     const gust = (t, at) => still ? 0 : (Math.sin(t * 1.1 - at * 1.3) + .6 * Math.sin(t * 1.9 + at * 2.1)) * (.75 + .45 * Math.sin(t * .31));
 
+    root.classList.add("on");
     // It opens when the page does.
     const born = performance.now(), fresh = scrollY < 200;
     if (fresh) {
@@ -46,8 +128,10 @@
 
     // ---------- The stage: petals off, into the yellow one, the question.
     const lead = [$(".first h1"), $(".about"), $(".top")], q = $(".q"); let staged = false, shown = 0;
-    const room = () => pin.offsetHeight - innerHeight, stand = .86;
-    const setStage = () => { staged = innerHeight >= (innerWidth > 860 ? 600 : 700); root.classList.toggle("stage", staged); if (!staged) { cam.style.transform = ""; ask.style.opacity = ""; q.style.transform = ""; lead.forEach((e) => (e.style.opacity = e.style.transform = "", e.style.visibility = "")); } };
+    // The height of the stage and not of the screen: on a phone that one changes while you scroll, when the browser's bars come and go.
+    const high = () => first.offsetHeight, room = () => pin.offsetHeight - high(), stand = .86;
+    const probe = document.createElement("div"); probe.className = "probe"; document.body.append(probe); let across = 0;
+    const setStage = () => { if (innerWidth === across && matchMedia("(pointer: coarse)").matches) return; across = innerWidth; staged = (probe.offsetHeight || innerHeight) >= (innerWidth > 860 ? 600 : 620); root.classList.toggle("stage", staged); if (!staged) { cam.style.transform = ""; ask.style.opacity = ""; q.style.transform = ""; lead.forEach((e) => (e.style.opacity = e.style.transform = "", e.style.visibility = "")); } };
     setStage(); addEventListener("resize", setStage);
     const stage = (t, dt) => {
       const to = staged ? clamp((scrollY - pin.offsetTop) / room()) : 0; shown += (to - shown) * Math.min(1, dt * 11); if (Math.abs(to - shown) < .0004) shown = to;
@@ -61,8 +145,8 @@
       big.ring.forEach(({ k, turn }) => { k.style.transform = `rotate(${(turn + gust(t, turn) * .5 + push * .5).toFixed(2)}deg) scale(${(1 - .75 * off).toFixed(3)})`; k.style.opacity = off > .6 ? String((1 - off) / .4) : ""; });
       if (!staged) return;
       // From where the petal is to the middle of the screen, growing until it is the screen. On a phone its tip points up.
-      const svg = flower.getScreenCTM(), wide = innerWidth > innerHeight, th = yellow.turn * Math.PI / 180, R = 480, P = [R * Math.cos(th), R * Math.sin(th)];
-      const Q = [((wide ? .46 : .5) * innerWidth - svg.e) / svg.a, (.5 * innerHeight - svg.f) / svg.a], s = Math.max((wide ? innerHeight : innerWidth) * 1.32, wide ? innerWidth * .64 : innerHeight * 1.25) / 348 / svg.a;
+      const svg = flower.getScreenCTM(), tall = high(), wide = innerWidth > tall, th = yellow.turn * Math.PI / 180, R = 480, P = [R * Math.cos(th), R * Math.sin(th)];
+      const Q = [((wide ? .46 : .5) * innerWidth - svg.e) / svg.a, (.5 * tall - svg.f) / svg.a], s = Math.max((wide ? tall : innerWidth) * 1.32, wide ? innerWidth * .64 : tall * 1.25) / 348 / svg.a;
       const mix = (a, b) => a + (b - a) * fly;
       cam.style.transform = fly ? `translate(${mix(P[0], Q[0]).toFixed(2)}px, ${mix(P[1], Q[1]).toFixed(2)}px) rotate(${(((wide ? 180 : 270) - yellow.turn) * fly).toFixed(3)}deg) scale(${Math.pow(s, fly).toFixed(4)}) translate(${(-P[0]).toFixed(2)}px, ${(-P[1]).toFixed(2)}px)` : "";
       yellow.p.querySelectorAll("text, .c").forEach((e) => (e.style.opacity = fly ? String(1 - part(fly, .1, .45)) : ""));
@@ -106,9 +190,9 @@
       bulbs.forEach((b, i) => { b.style.transform = `scale(${(1 + (still ? 0 : .045 * Math.sin(t * 2.4 + i * 2))).toFixed(4)}) rotate(${(gust(t, i * 2) * 1.6).toFixed(2)}deg)`; });
     };
 
-    // ---------- Calm, until it isn't: the row turns yellow while you look at the window.
-    const turns = $(".turns"), calm = $(".calm");
-    const turn = () => { const r = turns.getBoundingClientRect(); if (!inView(r)) return; const mid = (r.top + Math.min(r.height, innerHeight) / 2) / innerHeight; turns.style.transform = `scale(${(.9 + .1 * soft(part(-r.top, -innerHeight, -innerHeight * .4))).toFixed(4)})`; calm.style.opacity = String(1 - part(-mid, -.72, -.56)); };
+    // ---------- The window comes nearer as you reach it. What happens in it: further up.
+    const turns = $(".turns");
+    const turn = () => { const r = turns.getBoundingClientRect(); if (inView(r)) turns.style.transform = `scale(${(.9 + .1 * soft(part(-r.top, -innerHeight, -innerHeight * .4))).toFixed(4)})`; };
 
     // ---------- The petals beside what it needs, and the last flower.
     const marks = [...document.querySelectorAll(".leaf")].map((el, i) => ({ el, i, s: { x: 0, v: 0 } }));
@@ -151,15 +235,16 @@
 
   // The question. Answered, the petal goes green, here and on the first screen.
   const says = { 1: "shopfront pushes, and works on.", 2: "shopfront pushes, and won’t ask about that again.", 3: "shopfront doesn’t push. Now you can tell Claude what to do instead." };
-  const answer = (n) => { ask.classList.add("answered"); first.classList.add("answered"); $(".done p").textContent = says[n]; $(".done h2").focus({ preventScroll: true }); };
+  // `here`: answered in this place. From elsewhere on the page the focus stays there, or the page would come back to the question.
+  const answer = (n, here) => { ask.classList.add("answered"); first.classList.add("answered"); $(".done p").textContent = says[n]; if (here) $(".done h2").focus({ preventScroll: true }); };
   ask.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.a) return answer(b.dataset.a);
-    ask.classList.remove("answered"); first.classList.remove("answered"); $("[data-a]").focus({ preventScroll: true });
+    if (b.dataset.a) return answer(b.dataset.a, e.isTrusted);
+    ask.classList.remove("answered"); first.classList.remove("answered"); if (e.isTrusted) $("[data-a]").focus({ preventScroll: true });
   });
   addEventListener("keydown", (e) => {
     if (!/^[123]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey || ask.classList.contains("answered")) return;
-    const r = $(".q").getBoundingClientRect(); if ((!root.classList.contains("stage") || ask.hasAttribute("data-here")) && r.top < innerHeight * .6 && r.bottom > innerHeight * .4) answer(e.key);
+    const r = $(".q").getBoundingClientRect(); if ((!root.classList.contains("stage") || ask.hasAttribute("data-here")) && r.top < innerHeight * .6 && r.bottom > innerHeight * .4) answer(e.key, true);
   });
 
   // What runs, runs while somebody looks.
@@ -168,14 +253,14 @@
   // Hold the key: words come out while it is down.
   const key = $(".key"), heard = $(".heard"), words = heard.textContent.split(" "); let t = 0, i = 0;
   heard.replaceChildren(...words.flatMap((w, n) => { const e = document.createElement("i"); e.textContent = w; e.dataset.later = ""; return n ? [" ", e] : [e]; }));
-  const each = [...heard.querySelectorAll("i")], say = () => { if (i < each.length) { delete each[i++].dataset.later; t = setTimeout(say, 190); } };
-  const down = () => { if (key.dataset.down) return; key.dataset.down = 1; i = 0; each.forEach((e) => (e.dataset.later = "")); t = setTimeout(say, 260); };
-  const up = () => { if (!key.dataset.down) return; clearTimeout(t); delete key.dataset.down; };
+  let shown = false; const sent = $(".sent"), each = [...heard.querySelectorAll("i")], say = () => { if (i < each.length) { delete each[i++].dataset.later; t = setTimeout(say, 190); } };
+  let held = false; const down = () => { if (key.dataset.down) return; key.dataset.down = 1; i = 0; each.forEach((e) => (e.dataset.later = "")); t = setTimeout(say, 260); };
+  const up = () => { if (!key.dataset.down) return; clearTimeout(t); delete key.dataset.down; if (i === each.length && !shown) { shown = true; sent.dataset.on = ""; setTimeout(() => { delete sent.dataset.on; shown = false; }, 2000); } };
   // Once by itself, when it comes into view, so that you see what it does.
-  if (moves.matches && "IntersectionObserver" in window) { const eye = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; eye.disconnect(); if (!key.dataset.down) { down(); setTimeout(up, 1900); } }, { threshold: 1 }); eye.observe(heard); } else each.forEach((e) => delete e.dataset.later);
-  key.addEventListener("pointerdown", (e) => { key.setPointerCapture(e.pointerId); down(); }); for (const n of ["pointerup", "pointercancel", "blur"]) key.addEventListener(n, up);
-  const near = () => { const a = document.activeElement, r = key.getBoundingClientRect(); return (a === key || a === document.body || !a) && r.bottom > 0 && r.top < innerHeight; };
-  addEventListener("keydown", (e) => { if (e.key === " " && near()) { e.preventDefault(); if (!e.repeat) down(); } }); addEventListener("keyup", (e) => { if (e.key === " " && key.dataset.down) up(); }); key.addEventListener("contextmenu", (e) => e.preventDefault());
+  if (moves.matches && "IntersectionObserver" in window) { const eye = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; eye.disconnect(); if (!key.dataset.down) { down(); setTimeout(() => held || up(), 1900); } }, { threshold: 1 }); eye.observe(heard); } else each.forEach((e) => delete e.dataset.later);
+  key.addEventListener("pointerdown", (e) => { key.setPointerCapture(e.pointerId); held = true; down(); }); for (const n of ["pointerup", "pointercancel", "blur"]) key.addEventListener(n, () => { held = false; up(); });
+  const near = () => { const a = document.activeElement, r = key.getBoundingClientRect(); return a === key || ((a === document.body || !a) && r.top > innerHeight * .2 && r.bottom < innerHeight * .8); };
+  addEventListener("keydown", (e) => { if (e.key === " " && near()) { e.preventDefault(); if (!e.repeat) { held = true; down(); } } }); addEventListener("keyup", (e) => { if (e.key === " " && key.dataset.down) { held = false; up(); } }); key.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // Copied: it doesn't need you any more, so nothing stays yellow.
   $("[data-copy]").addEventListener("click", async () => {
