@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a guest with a changed program tries, over the internet: attacks.py <marigold-remote> <hostile guest> [marigold] [case]
 The hostile guest: cargo build --example hostile. Without a case: all of them, side by side, and again with a guest who is trusted like the owner. Needs Plannotator."""
-import glob, json, os, queue, shutil, subprocess, sys, tempfile, threading, time
+import base64, glob, json, os, queue, shutil, subprocess, sys, tempfile, threading, time
 ME = os.path.dirname(os.path.abspath(__file__)); R, G = map(os.path.abspath, sys.argv[1:3]); M = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else shutil.which("marigold")
 T = H = env = LOG = None; bad = 0; TRUST = "trusted" in sys.argv[5:]
 
@@ -236,7 +236,23 @@ def passed_on():
     """The other half: what they have their session send to another one is theirs there too, and nothing of the owner's is."""
     return trust(True)
 
-CASES = [ended, removed, plan, private, ports, picture, again, trust, passed_on]
+def files():
+    """What the guest opens in the window: the session's folder; with trust also what the session may read elsewhere, and never what is private."""
+    D, P, X = f"{T}/p/a/proj", f"{T}/p/a/hid", f"{T}/scratch"; cc("proj", D, 1); cc("hid", P, 3); time.sleep(1); ctl(do="private", name="hid", on=True); ctl(do="give", of=one("proj", D), can=["see", "write", "files"]); g = enter()
+    for d in [X, H + "/Pictures", H + "/.ssh"]: os.makedirs(d, exist_ok=True)
+    png = base64.b64decode(PNG); inside, out = D + "/in.png", X + "/k4.png"
+    no = [H + "/Pictures/me.png", P + "/a.png", H + "/.ssh/a.png", X + "/api-token.png", H + "/.config/marigold/remote/a.png"]
+    for f in [inside, out] + no: open(f, "wb").write(png)
+    for a, b in [("link.png", H + "/Pictures/me.png"), ("hid.png", P + "/a.png")]: os.symlink(b, f"{X}/{a}"); no.append(f"{X}/{a}")
+    no += ["/proc/self/environ", "/etc/passwd", X + "/nothing.png"]
+    def opens(f): a, b = g.do("proj", {"file": {"path": f}}), g.do("proj", {"get": {"path": f}}); return "both" if (a["ok"] or {}).get("data") == PNG == (b["ok"] or {}).get("data") else "none" if a["error"] == b["error"] == "that file isn't shared" else f"{a} {b}"
+    ctl(do="trust", on=False); check(opens(inside) == "both" and opens(out) == "none", "without trust: the session's folder and nothing else")
+    ctl(do="trust", on=True, hours=12); check(opens(inside) == "both" and opens(out) == "both", "with it: a picture the session made elsewhere")
+    for f in no: r = opens(f); check(r == "none", f"with it, and still not: {f.replace(T, '')} {'' if r == 'none' else r[:200]}")
+    ctl(do="trust", on=False); check(opens(out) == "none", "and not any more when it ends")
+    return g
+
+CASES = [files, ended, removed, plan, private, ports, picture, again, trust, passed_on]
 if len(sys.argv) > 4:
     home(); g = None
     try: g = next(c for c in CASES if c.__name__ == sys.argv[4])()
@@ -246,7 +262,7 @@ if len(sys.argv) > 4:
         sh(R, "off", ok=False); sh("marigold", "keeper", "stop", ok=False); time.sleep(.5)
         subprocess.run(["pkill", "-f", T + "/g/k"]); shutil.rmtree(T, ignore_errors=True)
     sys.exit(bad > 0)
-ps = [(f"{c.__name__} {how}", subprocess.Popen([sys.executable, __file__, R, G, M, c.__name__, how], stdout=subprocess.PIPE, text=True)) for how in ("", "trusted") for c in CASES if not (how and c in (trust, passed_on))]
+ps = [(f"{c.__name__} {how}", subprocess.Popen([sys.executable, __file__, R, G, M, c.__name__, how], stdout=subprocess.PIPE, text=True)) for how in ("", "trusted") for c in CASES if not (how and c in (files, trust, passed_on))]
 for n, p in ps:
     out = p.communicate()[0]; bad += p.returncode != 0; print(f"--- {n}\n{out}", end="")
 print("done" if not bad else f"{bad} of {len(ps)} broken"); sys.exit(bad > 0)

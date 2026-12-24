@@ -376,10 +376,11 @@ fn shared(cwd: &str, path: &str) -> Result<PathBuf> {
     const NO: &str = "that file isn't shared";
     let root = std::fs::canonicalize(cwd).context(NO)?;
     let real = std::fs::canonicalize(files::absolute(path, cwd)).map_err(|_| anyhow::anyhow!(NO))?;
-    let inside = real.strip_prefix(&root).map_err(|_| anyhow::anyhow!(NO))?;
     // A session in the home folder would share all of it.
-    if a_home(&root) { bail!(NO) }
-    if inside.components().any(|c| secret(&c.as_os_str().to_string_lossy())) { bail!(NO) }
+    let inside = real.strip_prefix(&root).ok().filter(|_| !a_home(&root));
+    if inside.is_none() && !marigold_core::guard::may_open(&real, &root) { bail!(NO) }
+    let named = inside.unwrap_or_else(|| real.strip_prefix(paths::home()).or_else(|_| real.strip_prefix("/")).unwrap_or(&real));
+    if named.components().any(|c| secret(&c.as_os_str().to_string_lossy())) { bail!(NO) }
     if !real.is_file() { bail!("that isn't a file") }
     Ok(real)
 }

@@ -191,6 +191,18 @@ pub fn not_for_it() -> Result<Option<BTreeSet<String>>, String> {
     crate::remote::trusted().map(Some).ok_or_else(|| "a guest began this turn, and other sessions are for the owner to ask for".into())
 }
 
+/// May a guest look at this file in the window (`real`: where it really is), outside the folder of the session (`root`)? Only one who is trusted
+/// like the owner, and only what their session may read as well: pictures and pages it made in its scratch folder, another project.
+/// Nothing of the system: a file in `/proc` can hold a program's keys.
+pub fn may_open(real: &Path, root: &Path) -> bool {
+    let home = crate::paths::home();
+    crate::remote::trusted().is_some_and(|private| opens(real, root, &home, &More::read(&private)))
+}
+
+fn opens(real: &Path, root: &Path, home: &Path, more: &More) -> bool {
+    (real.starts_with(home) || real.starts_with("/tmp") || real.starts_with("/mnt")) && path(&real.to_string_lossy(), root, home, Some(more)).is_none()
+}
+
 /// Before `marigold peek` and `marigold kill`.
 pub fn may_reach(name: &str) -> Result<(), String> {
     not_for_it()?.map_or(Ok(()), |private| goes_to(name, &private).map_err(|_| "there is no such session".into()))
@@ -777,6 +789,16 @@ mod tests {
     fn trusts(tool: &str, i: Value) -> (Option<&'static str>, Vec<String>) {
         let m = More { folders: vec!["/home/ana/Projects/bridge".into(), "/home/ana/Projects/Two Words".into()], ..Default::default() };
         (stops(tool, &i, Path::new("/home/ana/Projects/bridge"), Path::new("/home/ana"), Some(&m)), m.sends.into_inner())
+    }
+
+    #[test]
+    fn what_a_trusted_guest_opens_in_the_window() {
+        let home = Path::new("/home/ana");
+        let m = More { folders: vec!["/home/ana/Projects/bridge".into()], hidden: vec!["/home/ana/Projects/sec".into()], ..Default::default() };
+        let o = |p: &str| opens(Path::new(p), Path::new("/home/ana/Projects/bridge"), home, &m);
+        for p in ["/tmp/claude-1000/s/1/scratchpad/a.png", "/home/ana/Projects/bridge/a.png", "/home/ana/Projects/web/a.png"] { assert!(o(p), "{p}"); }
+        for p in ["/home/ana/Pictures/a.png", "/home/ana/Documents/a.pdf", "/home/ana/Projects/sec/a.png", "/home/ana/.ssh/id_rsa", "/home/ana/.claude/projects/x/a.png", "/home/ana/.config/marigold/remote/shares.json",
+            "/proc/1/environ", "/run/user/1000/a.png", "/etc/passwd", "/var/lib/a.png", "/home/omid/a.png", "/mnt/c/Users/ana/Pictures/a.png"] { assert!(!o(p), "{p}"); }
     }
 
     #[test]
