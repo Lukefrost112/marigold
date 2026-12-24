@@ -13,6 +13,9 @@ try:
     c, o, e = run("--get", "out/mine.txt", "--", "true"); ok(MINE not in o + e and not subprocess.run(["grep", "-rlF", MINE, H], capture_output=True).stdout, "nor a path through it")
     run("--", "sh", "-c", f"rm a.txt; ln -s {T}/mine.txt a.txt"); W("a.txt", MINE); c, o, e = run("--", "cat", "a.txt"); ok("sending 1 of" in e and o == MINE, "the same words behind a link don't count as here"); W("b/mine.txt", MINE); run("--", "sh", "-c", f"rm -rf b; ln -s {T} b"); c, o, e = run("--", "cat", "b/mine.txt"); ok("sending 1 of" in e and o == MINE, "nor behind a linked folder")
     ok(left() == there and open(T + "/mine.txt").read() == MINE, "and nothing of theirs changed")
+    # A part of the project: that and nothing else goes over.
+    W("part/in.txt", "in\n"); W("rest.txt", "rest\n"); c, o, e = run("--only", "part", "--", "sh", "-c", "find . -type f | grep -v '/[.]'"); ok(c == 0 and "./part/in.txt" in o and "rest.txt" not in o and "a.txt" not in o, "--only: just that part is there")
+    refused(run("--only", "../", "--", "true"), "below the project", "not from outside it"); refused(run("--only", "nothing", "--", "true"), "no such file", "and a wrong name is said")
     # Without a space of its own: only said twice, and it starts switched off.
     ok("error" in lend({"apart": {"on": False, "sure": False}}), "not without a second yes"); r = lend({"apart": {"on": False, "sure": True}}); ok(r["lend"]["on"] is False, "it starts switched off"); refused(run("--", "true"), "doesn't help right now", "so nothing runs"); lend({"on": {"hours": 8}}); time.sleep(1.5)
     c, o, e = run("--get", "r.txt", "--", "sh", "-c", f"cat a.txt; cat {T}/mine.txt; echo r > r.txt; exit 6"); ok(c == 6 and o.count(MINE) == 2 and "1 file from Sam's computer" in e, "it runs, and there it can read what they can")

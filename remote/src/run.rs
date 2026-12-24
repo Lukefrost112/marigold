@@ -22,7 +22,7 @@ const PACE: u64 = 50 << 10;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Asked { cwd: PathBuf, command: Vec<String>, get: Vec<String>, by: String, big: bool }
+struct Asked { cwd: PathBuf, command: Vec<String>, get: Vec<String>, by: String, big: bool, #[serde(default)] only: Vec<String> }
 
 /// The line to the guest while they are here, and what their computer says about helping.
 pub static LINE: Mutex<Option<(iroh::endpoint::Connection, Value)>> = Mutex::new(None);
@@ -51,9 +51,17 @@ fn secret(p: &str) -> bool {
         || [".npmrc", ".pypirc", ".netrc", "credentials.toml", ".cargo/credentials"].iter().any(|e| l.ends_with(e)) || l.contains("service-account") || l.ends_with(".ovpn")
 }
 
-/// What would be sent of a project, and what stays here because of its name or what is in it.
-pub fn files(top: &Path) -> Result<(Vec<One>, Vec<String>)> {
-    let all = git(top, &["ls-files", "-z", "-co", "--exclude-standard", "--deduplicate"])?;
+/// What would be sent of a project, or of these files and folders in it, and what stays here because of its name or what is in it.
+pub fn files(top: &Path, only: &[String]) -> Result<(Vec<One>, Vec<String>)> {
+    // As they are written: git would take a star or ":/" for more than that.
+    let paths: Vec<String> = only.iter().map(|p| p.trim_end_matches('/')).map(|p| if frames::plain(p) { Ok(format!(":(literal){p}")) } else { bail!("--only takes a path below the project's folder: {p}") }).collect::<Result<_>>()?;
+    let mut ask = vec!["ls-files", "-z", "-co", "--exclude-standard", "--deduplicate", "--"];
+    for (p, o) in paths.iter().zip(only) {
+        ask.push(p);
+        // A name with a mistake in it would else be missed only when the command fails over there.
+        if git(top, &["ls-files", "-z", "-co", "--exclude-standard", "--", p])?.is_empty() { bail!("--only {o}: git has no such file or folder in this project") }
+    }
+    let all = git(top, &ask)?;
     let (mut go, mut stay) = (Vec::new(), Vec::new());
     for p in all.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         let Ok(p) = std::str::from_utf8(p) else { stay.push(String::from_utf8_lossy(p).into_owned()); continue };
@@ -77,18 +85,19 @@ pub fn files(top: &Path) -> Result<(Vec<One>, Vec<String>)> {
 
 /// In a session's Bash. The exit code is the command's own, or 75.
 pub fn client(args: &[String]) -> Result<i32> {
-    let mut a = Asked { cwd: std::env::current_dir()?, command: vec![], get: vec![], by: std::env::var("MARIGOLD_SESSION").unwrap_or("a terminal".into()), big: false };
+    let mut a = Asked { cwd: std::env::current_dir()?, command: vec![], get: vec![], by: std::env::var("MARIGOLD_SESSION").unwrap_or("a terminal".into()), big: false, only: vec![] };
     let mut i = args.iter();
     while let Some(x) = i.next() {
         match x.as_str() {
             "--get" => a.get.push(i.next().context("--get PATH")?.clone()),
+            "--only" => a.only.push(i.next().context("--only PATH")?.clone()),
             "--big" => a.big = true,
             "--" => { a.command = i.by_ref().cloned().collect(); break }
             _ => { a.command = std::iter::once(x).chain(i.by_ref()).cloned().collect(); break }
         }
     }
     if a.command.is_empty() {
-        println!("marigold-remote run [--get PATH]... [--big] -- COMMAND...\n\nRuns one heavy command (a build, a test) on the computer of the guest who is connected, with this project's files, and shows its\noutput here. It runs in the project's top folder. --get: a file or folder to send back, 20 MB at most. --big: send also when it is much.\nA build that takes minutes is best started in the background.\nExit code: the command's own; 75 when it didn't run or didn't finish. Then ask the person: wait, or run it here?");
+        println!("marigold-remote run [--only PATH]... [--get PATH]... [--big] -- COMMAND...\n\nRuns one heavy command (a build, a test) on the computer of the guest who is connected, with this project's files, and shows its\noutput here. It runs in the project's top folder. --only: send just this file or folder of the project, for one that is too big; name the same\nones each time, as what isn't named is taken away there. --get: a file or folder to send back, 20 MB at most. --big: send also when it is much.\nA build that takes minutes is best started in the background.\nExit code: the command's own; 75 when it didn't run or didn't finish. Then ask the person: wait, or run it here?");
         return Ok(0);
     }
     let ask = |why: &str| { eprintln!("Not run: {why}.\nAsk the person: wait and try again later, or run it here? Don't decide that yourself."); Ok(NOT) };
@@ -152,13 +161,13 @@ fn theirs(who: &str, b: &[u8]) -> Result<End> {
 
 async fn one(a: Asked, out: &Out) -> Result<End> {
     let who = Guest::read().context("no guest is let in")?.name;
-    let (cwd, get) = (a.cwd.clone(), a.get.clone());
+    let (cwd, get, only) = (a.cwd.clone(), a.get.clone(), a.only.clone());
     let (dir, go, stay) = tokio::task::spawn_blocking(move || {
         let dir = top(&cwd)?;
         let r = Rights::read(&home().join("shares.json"))?;
         if !r.is_on(now()) { bail!("sharing is off") }
         if !r.lend.contains(&dir.display().to_string()) { bail!("the owner hasn't allowed this project on the guest's computer (Settings > Remote)") }
-        let (go, stay) = files(&dir)?;
+        let (go, stay) = files(&dir, &only)?;
         Ok((dir, go, stay))
     }).await??;
     for g in &get { if !frames::plain(g.trim_end_matches('/')) { bail!("--get takes a path below the project's folder: {g}") } }
@@ -277,7 +286,7 @@ impl Back {
 /// For the owner's window: a project's files as they would go, before a yes.
 pub fn look(dir: &str) -> Result<Value> {
     let d = top(Path::new(dir))?;
-    let (go, stay) = files(&d)?;
+    let (go, stay) = files(&d, &[])?;
     Ok(json!({ "dir": d.display().to_string(), "files": go.iter().map(|f| &f.p).collect::<Vec<_>>(), "bytes": go.iter().map(|f| f.s).sum::<u64>(), "stay": stay }))
 }
 
@@ -295,12 +304,17 @@ mod tests {
         for (f, t) in [("src/a.rs", "fn a"), (".env", "K"), (".env.local", "K"), ("api-token.txt", "K"), ("x.pem", "K"), ("notes", "-----BEGIN OPENSSH PRIVATE KEY-----"), (".github/ci.yml", "x"), ("skip.log", "x"), (".gitignore", "*.log"), (".npmrc", "K")] { std::fs::write(d.join(f), t).unwrap(); }
         std::os::unix::fs::symlink(&out, d.join("link")).unwrap();
         git(&d, &["init", "-q"]).unwrap();
-        let (go, stay) = files(&top(&d).unwrap()).unwrap();
+        let (go, stay) = files(&top(&d).unwrap(), &[]).unwrap();
         let mut go: Vec<&str> = go.iter().map(|f| f.p.as_str()).collect();
         go.sort();
         assert_eq!(go, [".github/ci.yml", ".gitignore", "src/a.rs"]);
         let mut stay = stay; stay.sort();
         assert_eq!(stay, [".env", ".env.local", ".npmrc", "api-token.txt", "link", "notes", "x.pem"]);
+        // A part of it: only that, by the same rules, and never more than was named.
+        let part = |o: &[&str]| files(&d, &o.iter().map(|p| p.to_string()).collect::<Vec<_>>()).map(|(go, stay)| (go.into_iter().map(|f| f.p).collect::<Vec<_>>(), stay));
+        assert_eq!(part(&["src/"]).unwrap(), (vec!["src/a.rs".to_string()], vec![]));
+        assert_eq!(part(&["src", ".env"]).unwrap(), (vec!["src/a.rs".to_string()], vec![".env".to_string()]));
+        for no in ["../other", "/etc", "", "*", ":/", "sr*", "none", "skip.log"] { assert!(part(&["src", no]).is_err(), "{no}"); }
         std::fs::remove_dir_all(d.parent().unwrap().parent().unwrap().parent().unwrap()).unwrap();
     }
 

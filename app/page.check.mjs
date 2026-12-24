@@ -892,6 +892,8 @@ try {
         await k.evaluate((z) => (document.documentElement.style.zoom = z), size);
         const go = (n) => k.locator(`nav button.row[aria-label^="${n} ("]`).click();
         const seen = () => k.evaluate(() => { const b = document.querySelector("[role=log]"), y = b.getBoundingClientRect().top; const e = [...b.querySelectorAll(".turn")].find((x) => x.getBoundingClientRect().bottom > y); return [e.dataset.key, Math.round(e.getBoundingClientRect().top - y), Math.round(b.scrollHeight - b.scrollTop - b.clientHeight)]; });
+        // A slow computer still scrolls long after the wheel was turned.
+        const still = async () => { let last, same = 0; for (let i = 0; i < 60 && same < 4; i++) { await k.waitForTimeout(100); const now = String(await seen()); same = now === last ? same + 1 : 0; last = now; } };
         await go("footbridge"); await k.getByText("Found it.").waitFor(); await k.waitForTimeout(300);
         // At the end: the news with its line, from its beginning when it is more than fits.
         await go("notes"); await k.getByRole("log", { name: /notes/ }).getByText("Found it.").waitFor();
@@ -903,10 +905,10 @@ try {
         else assert.ok((await seen())[2] < 5, "at the end when it fits");
         await k.screenshot({ path: `shots/new-${much}-${colorScheme}.png` });
         // Scrolled up: the same line at the same place, and nothing moves it.
-        await k.mouse.move(700, 400); await k.mouse.wheel(0, -3000); await k.waitForTimeout(200); await k.mouse.wheel(0, 170); await k.waitForTimeout(400);
+        await k.mouse.move(700, 400); await k.mouse.wheel(0, -3000); await still(); await k.mouse.wheel(0, 170); await still();
         const was = await seen();
         await go("notes"); await k.getByRole("log", { name: /notes/ }).getByText("Found it.").waitFor();
-        await go("footbridge"); await k.waitForTimeout(500);
+        await go("footbridge"); await k.waitForTimeout(300); await still();
         const is = await seen();
         assert.ok(is[0] === was[0] && Math.abs(is[1] - was[1]) <= 2, `the same place: ${was} and ${is}`);
         await k.close();

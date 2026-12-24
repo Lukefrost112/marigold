@@ -3,7 +3,7 @@
 A session of the owner runs one heavy command (a build, a test) on the guest's computer. Off until the guest switches it on.
 
 ## How a job goes
-1. A session runs `marigold-remote run [--get PATH]… [--big] -- COMMAND…` in its own Bash (`run.rs`). So its output is live in the same chat, and it is stopped as any command is.
+1. A session runs `marigold-remote run [--only PATH]… [--get PATH]… [--big] -- COMMAND…` in its own Bash (`run.rs`). So its output is live in the same chat, and it is stopped as any command is.
 2. `serve` looks if there is a guest, if they help, and if the owner allowed this project (Settings > Remote; the files are shown before that yes).
 3. It opens a stream on the line that is there already. The guest's program (`lend.rs`) decides by its own switches: on, this project, charging, nothing full screen, no other job.
    Nothing the owner's side says can change those; it can only ask.
@@ -14,6 +14,8 @@ A session of the owner runs one heavy command (a build, a test) on the guest's c
 ## What goes, what comes back
 - Files under git, or new and not ignored, that are inside the folder. Not: names that usually hold secrets (`.env`, keys, logins), links out of the folder, anything ignored.
   At most 20,000 files and 400 MB; above 20 MB it wants `--big`, as the line does about 50 KB a second.
+- `--only` sends just the files and folders it names, for a project that is too big. The same rules hold for them, and the yes is still for the whole project.
+  The copy there becomes what was sent, so name the same ones each time.
 - Back only what `--get` names: files, 20 MB at most, into `~/marigold-from-guest/<project>/<time>/`, without the right to run. They're somebody else's: look before you use them.
 - A yes for a project is a **copy of it on the guest's computer**. It can't be taken back.
 
