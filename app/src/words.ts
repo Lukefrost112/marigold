@@ -578,7 +578,7 @@ export const t = {
   guestHere: (at: string | null) => (at ? `Here now, in ${its(at)}` : "Here now"),
   guestAway: "Not here",
   guestRemove: "Remove",
-  guestRemoveText: "They are cut off, and need a new yes from you to come back.",
+  guestRemoveText: "They are cut off and lose everything you allowed. To come back they need a new yes from you.",
   awayName: "When a session needs you and they are working in it",
   awayWait: "Wait for me",
   awayGo: "Go on, keep the question",

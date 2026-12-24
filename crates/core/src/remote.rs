@@ -29,11 +29,61 @@ switched on for that. {away} This holds for this message only: one without this 
 /// Their words without what a terminal or the agent would act on.
 pub fn plain(text: &str) -> Option<String> {
     let text: String = crate::hub::sanitize(text).chars().take(LONGEST).collect();
-    (!text.trim().is_empty()).then(|| text.replace('@', "@ "))
+    (!text.trim().is_empty()).then(|| no_pictures(&text.replace('@', "@ ")))
+}
+
+/// Claude Code takes a line that is the path of a picture for the picture, from anywhere on the computer, without a tool and so without a
+/// question. It reads "\\n" there as "n", so what hides behind those counts too. A space before the ending makes it words again.
+#[cfg(unix)]
+fn no_pictures(text: &str) -> String {
+    const ENDS: [&str; 11] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "tif", "tiff", "avif"];
+    let broken = |t: &str| {
+        let mut out = String::with_capacity(t.len() + 8);
+        for (i, c) in t.char_indices() {
+            out.push(c);
+            if c == '.' {
+                let rest: String = t[i + 1..].chars().take_while(|c| c.is_alphanumeric()).take(8).collect::<String>().to_lowercase();
+                if ENDS.contains(&rest.as_str()) { out.push(' '); }
+            }
+        }
+        out
+    };
+    let bare: String = text.chars().filter(|c| *c != '\\').collect();
+    let (a, b) = (broken(text), broken(&bare));
+    // As many without the backslashes as with them: none is hidden, and the text stays as it was written.
+    if a.len() - text.len() == b.len() - bare.len() { a } else { b }
+}
+
+/// Is any of this from a guest?
+pub fn theirs(message: &str) -> bool {
+    message.contains(NOTE.trim_end())
+}
+
+/// A session gets another name: a private one stays private, also while nothing is shared and nobody looks after it.
+#[cfg(unix)]
+pub fn renamed(from: &str, to: &str) -> anyhow::Result<()> {
+    let d = crate::paths::config_dir().join("remote");
+    let p = d.join("shares.json");
+    if !p.is_file() { return Ok(()) }
+    let edit = std::fs::File::create(d.join("edit.lock"))?;
+    edit.lock()?;
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p)?)?;
+    let Some(l) = v["private"].as_array_mut() else { return Ok(()) };
+    if !l.iter().any(|n| n == from) || l.iter().any(|n| n == to) { return Ok(()) }
+    l.push(to.into());
+    let part = d.join("shares.part");
+    let _ = std::fs::remove_file(&part);
+    let mut f = std::os::unix::fs::OpenOptionsExt::mode(std::fs::OpenOptions::new().write(true).create_new(true), 0o600).open(&part)?;
+    std::io::Write::write_all(&mut f, &serde_json::to_vec_pretty(&v)?)?;
+    f.sync_all()?;
+    Ok(std::fs::rename(part, p)?)
 }
 
 /// (who, what they wrote)
 pub fn read(message: &str) -> Option<(String, String)> {
+    // "[Image #1] [Image #2] [Marigold remote: …": so Claude Code writes down a message with pictures.
+    let mut message = message.trim_start();
+    while let Some(rest) = message.strip_prefix("[Image #").and_then(|r| r.split_once(']')).filter(|(n, _)| n.chars().all(|c| c.is_ascii_digit())) { message = rest.1.trim_start(); }
     let (head, text) = message.strip_prefix(NOTE)?.split_once(THEIRS)?;
     Some((head.split(',').next().unwrap_or("").trim().to_string(), text.to_string()))
 }
@@ -62,6 +112,27 @@ mod tests {
         assert!(typed("G", "see @/etc/passwd and @~/x", true).unwrap().ends_with("see @ /etc/passwd and @ ~/x"));
         assert_eq!(typed("G", " \n\t ", false), None);
         assert!(typed("G", &"x".repeat(100_000), false).unwrap().len() < LONGEST + 1500);
+    }
+
+    #[test]
+    fn a_path_of_theirs_is_no_picture() {
+        for t in ["/h/a.png", "'/h/my a.PNG'", r"/h/my\ a.png", r"/h/a.p\ng", r"/h/a\.png", "/h/a.jpeg\n/h/b.webp", "x /h/a.gif y"] {
+            let p = plain(t).unwrap();
+            let l = p.replace('\\', "").to_lowercase();
+            for e in ["png", "jpeg", "webp", "gif"] { assert!(!l.contains(&format!(".{e}")), "{t} -> {p}"); }
+        }
+        assert_eq!(plain(r"C:\src\a.rs and x.pngs, v1.2").unwrap(), r"C:\src\a.rs and x.pngs, v1.2");
+    }
+
+    #[test]
+    fn with_a_picture_it_is_still_theirs() {
+        let m = typed("Sam", "look", false).unwrap();
+        for t in [format!("[Image #1] {m}"), format!("[Image #1] [Image #12]\n{m}")] {
+            assert_eq!(read(&t), Some(("Sam".into(), "look".into())));
+            assert!(theirs(&t));
+        }
+        assert!(theirs(&format!("the owner's\n{m}")) && !theirs("[Image #1] look"));
+        assert_eq!(read("[Image #1] look"), None);
     }
 
     #[test]

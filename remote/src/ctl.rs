@@ -42,7 +42,7 @@ pub enum Ctl {
     /// Let in the one who waits; the key is said again, so nobody else can have come in between.
     Allow { key: String, name: String },
     Refuse,
-    /// Send the guest away for good: next time you are asked again.
+    /// Send the guest away for good: next time you are asked again, and what they could do is gone.
     Forget,
 }
 
@@ -82,7 +82,7 @@ pub fn run(json: &str) -> Result<Value> {
             private(&home().join("guest.json"), &serde_json::to_vec(&Guest { name, key })?)?;
         }
         Ctl::Refuse => private(&home().join("no"), b"")?,
-        Ctl::Forget => { let _ = std::fs::remove_file(home().join("wishes.json")); let _ = std::fs::remove_file(home().join("guest.json")); r.full_until = None; }
+        Ctl::Forget => { let _ = std::fs::remove_file(home().join("wishes.json")); let _ = std::fs::remove_file(home().join("guest.json")); (r.shares, r.new_in, r.lend, r.full_until, r.limits, r.whose) = Default::default(); }
     }
     if let Ok(l) = client::request_existing(&Request::List) { r.follow(&l.sessions); }
     if r != was { r.save(&path)?; }
@@ -119,7 +119,7 @@ pub fn wish(name: &str, what: Can) -> Result<()> {
     edit.lock()?;
     let s = n.may(name, Can::See)?;
     if n.can(s).contains(&what) { bail!("that is allowed already") }
-    if !crate::owner::log(&format!("they ask to be allowed {what:?} in {name:?}")) { bail!("the owner's log can't be written") }
+    if !crate::owner::theirs_log(&format!("they ask to be allowed {what:?} in {name:?}")) { bail!("the owner's log can't be written") }
     change_wishes(|l| if l.len() < 30 && !l.iter().any(|w| w.name == name && w.what == what) { l.push(Wish { name: name.into(), what, no: false }) })
 }
 

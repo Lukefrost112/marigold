@@ -39,6 +39,17 @@ pub fn item(i: &ChatItem, can: &BTreeSet<Can>) -> Option<Value> {
     serde_json::to_value(i).ok()
 }
 
+/// A subagent's chat, by the same rule. What is left out leaves its place, or what comes later would stand in the wrong one.
+pub fn helper(a: Option<marigold_host::desk::AgentChat>, can: &BTreeSet<Can>) -> serde_json::Result<Value> {
+    let Some(a) = a else { return Ok(Value::Null) };
+    let items: Option<Vec<Value>> = a.update.as_ref().map(|u| u.items.iter().map(|i| item(i, can).unwrap_or_else(|| json!({ "kind": "note", "text": "Something between the owner's sessions" }))).collect());
+    let private = hidden(&a.activity);
+    let mut v = serde_json::to_value(a)?;
+    if let Some(i) = items { v["update"]["items"] = i.into(); v["update"]["queue"] = json!([]); }
+    if private { v["activity"] = "".into(); }
+    Ok(v)
+}
+
 /// Talk with other sessions and people.
 fn hidden(tool: &str) -> bool {
     let t = tool.to_ascii_lowercase();

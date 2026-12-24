@@ -34,7 +34,8 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             let p = v["prompt"].as_str().unwrap_or("").trim_start();
             // The owner themselves: from here on it is their turn. Not another session, and nothing that writes itself.
             // The mark stays there, so the next one that waited behind theirs is known again as the guest's.
-            let whose = if crate::remote::read(p).is_some() { "guest" } else if !p.is_empty() && (!p.starts_with(['<', '[']) || p.starts_with("[Image")) { "owner" } else { return None };
+            // Wherever the note stands: an agent puts "[Image #1]" before it, and can join two messages to one.
+            let whose = if crate::remote::theirs(p) { "guest" } else if !p.is_empty() && (!p.starts_with(['<', '[']) || p.starts_with("[Image")) { "owner" } else { return None };
             let m = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists())?;
             let was = std::fs::read(&m).unwrap_or_default();
             let _ = std::fs::write(m, whose);

@@ -135,10 +135,13 @@ impl Rights {
     }
 
     /// The folder a new session of theirs would be in. What is shared of it is what the project gives.
-    pub fn new_folder<'a>(&self, prefs: &'a SessionPrefs, project: &str, now: u64) -> Option<&'a str> {
+    /// Full control alone gives none where they see no session, or where a private one is: its files would come along.
+    pub fn new_folder<'a>(&self, all: &[SessionInfo], prefs: &'a SessionPrefs, project: &str, now: u64) -> Option<&'a str> {
         let shared = self.shares.iter().any(|s| matches!(&s.of, Of::Project { name } if name == project) && s.can.contains(&See) && s.can.contains(&Write));
-        if !self.is_on(now) || !(self.full(now) || shared && self.new_in.contains(project)) { return None }
-        prefs.projects.iter().find(|p| p.name == project)?.folder.as_deref()
+        let folder = prefs.projects.iter().find(|p| p.name == project)?.folder.as_deref()?;
+        let there = || all.iter().filter(|s| s.status != Status::Exited && (prefs.project_of(&s.name, &s.cwd) == Some(project) || Path::new(&s.cwd).starts_with(folder)));
+        let full = || self.full(now) && there().next().is_some() && !there().any(|s| self.private.contains(&s.name));
+        (self.is_on(now) && (shared && self.new_in.contains(project) || full())).then_some(folder)
     }
 
     /// `now`: the sessions a project has.
@@ -250,15 +253,20 @@ mod tests {
     fn new_sessions_only_where_it_was_said() {
         let p = prefs();
         let mut r = Rights { on: true, full_until: Some(100), ..Default::default() };
-        assert_eq!(r.new_folder(&p, "P", 0), Some("/p"), "full control: everywhere there is a folder");
+        let all = [s("x", "/p/x")];
+        assert_eq!(r.new_folder(&all, &p, "P", 0), Some("/p"), "full control: where they see a session");
+        assert_eq!(r.new_folder(&[], &p, "P", 0), None);
+        r.private.insert("y".into());
+        assert_eq!(r.new_folder(&[s("y", "/p/y")], &p, "P", 0), None, "only a private one: they don't know of it");
+        assert_eq!(r.new_folder(&[s("x", "/p/x"), s("y", "/p/y")], &p, "P", 0), None, "its files would come along");
         r.full_until = None;
         r.new_in.insert("P".into());
-        assert_eq!(r.new_folder(&p, "P", 0), None, "nor where they could not write");
+        assert_eq!(r.new_folder(&[], &p, "P", 0), None, "nor where they could not write");
         r.give(Of::Project { name: "P".into() }, [See, Write].into(), ["x".into(), "y".into()].into());
-        assert_eq!(r.new_folder(&p, "P", 0), Some("/p"));
-        assert_eq!(r.new_folder(&p, "Q", 0), None);
+        assert_eq!(r.new_folder(&[], &p, "P", 0), Some("/p"));
+        assert_eq!(r.new_folder(&[], &p, "Q", 0), None);
         r.on = false;
-        assert_eq!(r.new_folder(&p, "P", 0), None);
+        assert_eq!(r.new_folder(&[], &p, "P", 0), None);
     }
 
     #[test]

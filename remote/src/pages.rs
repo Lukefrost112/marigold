@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -23,6 +23,9 @@ pub struct Page {
     pub port: u16,
     /// Plannotator: to be answered. Else whatever a background command serves.
     pub plan: bool,
+    /// Where exactly it listens: another program can have the same port on another address of this computer.
+    #[serde(skip)]
+    at: Option<SocketAddr>,
 }
 
 impl Page {
@@ -61,13 +64,14 @@ fn look(session: u32, jobs: &[u32]) -> Vec<Page> {
         for f in std::fs::read_dir(format!("/proc/{pid}/fd")).into_iter().flatten().flatten() {
             let Ok(to) = std::fs::read_link(f.path()) else { continue };
             let Some(inode) = to.to_str().and_then(|t| t.strip_prefix("socket:[")?.strip_suffix(']')?.parse::<u64>().ok()) else { continue };
-            let Some(&port) = ports.get(&inode) else { continue };
+            let Some(&at) = ports.get(&inode) else { continue };
+            let port = at.port();
             if found.iter().any(|p: &Page| p.port == port) { continue }
             let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
             let tried = tried.get_or_insert_default();
             tried.retain(|(i, _), (t, yes)| ports.contains_key(i) && (*yes || t.elapsed() < Duration::from_secs(8)));
-            let (_, yes) = *tried.entry((inode, port)).or_insert_with(|| (Instant::now(), is_page(port, plan)));
-            if yes { found.push(Page { port, plan }) }
+            let (_, yes) = *tried.entry((inode, port)).or_insert_with(|| (Instant::now(), is_page(at, plan)));
+            if yes { found.push(Page { port, plan, at: Some(at) }) }
         }
     }
     found.sort_by_key(|p| (!p.plan, p.port));
@@ -88,26 +92,34 @@ pub(crate) fn below(of: &[u32]) -> Vec<u32> {
     all
 }
 
-/// Socket → port, of everything that can be reached from this computer itself.
-fn listening() -> HashMap<u64, u16> {
+/// Socket → where to reach it from this computer itself.
+fn listening() -> HashMap<u64, SocketAddr> {
     let mut all = HashMap::new();
     for f in ["/proc/net/tcp", "/proc/net/tcp6"] {
         for l in std::fs::read_to_string(f).unwrap_or_default().lines().skip(1) {
             let w: Vec<&str> = l.split_whitespace().collect();
             if w.get(3) != Some(&"0A") { continue }
-            if let (Some(port), Some(inode)) = (w[1].rsplit_once(':').and_then(|(_, p)| u16::from_str_radix(p, 16).ok()), w.get(9).and_then(|i| i.parse().ok())) { all.insert(inode, port); }
+            if let (Some(at), Some(inode)) = (address(w[1]), w.get(9).and_then(|i| i.parse().ok())) { all.insert(inode, at); }
         }
     }
     all
 }
 
-fn ways(port: u16) -> [SocketAddr; 2] {
-    [(Ipv4Addr::LOCALHOST, port).into(), (Ipv6Addr::LOCALHOST, port).into()]
+/// "0100007F:1F90", as the kernel writes it: words of four bytes, each the wrong way round. Listening everywhere is listening here.
+fn address(s: &str) -> Option<SocketAddr> {
+    let (ip, port) = s.split_once(':')?;
+    let port = u16::from_str_radix(port, 16).ok()?;
+    let mut b = Vec::new();
+    for i in (0..ip.len()).step_by(8) { b.extend(u32::from_str_radix(ip.get(i..i + 8)?, 16).ok()?.to_ne_bytes()); }
+    let ip: IpAddr = match b.len() { 4 => Ipv4Addr::from(<[u8; 4]>::try_from(b).ok()?).into(), 16 => Ipv6Addr::from(<[u8; 16]>::try_from(b).ok()?).to_canonical(), _ => return None };
+    let ip = match ip { IpAddr::V4(a) if a.is_unspecified() => Ipv4Addr::LOCALHOST.into(), IpAddr::V6(a) if a.is_unspecified() => Ipv6Addr::LOCALHOST.into(), a => a };
+    Some((ip, port).into())
 }
 
-fn is_page(port: u16, plan: bool) -> bool {
+fn is_page(at: SocketAddr, plan: bool) -> bool {
+    let port = at.port();
     let ask = || -> std::io::Result<String> {
-        let mut c = ways(port).iter().find_map(|a| TcpStream::connect_timeout(a, Duration::from_millis(300)).ok()).ok_or(std::io::ErrorKind::NotFound)?;
+        let mut c = TcpStream::connect_timeout(&at, Duration::from_millis(300))?;
         c.set_read_timeout(Some(Duration::from_millis(1500)))?;
         // In one piece: a quick server answers the first one and hangs up on the rest.
         let ask = format!("GET {} HTTP/1.1\r\nHost: localhost:{port}\r\nAccept: text/html\r\nConnection: close\r\n\r\n", if plan { "/api/plan" } else { "/" });
@@ -215,12 +227,18 @@ pub async fn serve(guest: String, mut tx: SendStream, mut rx: RecvStream, may: i
     let long: usize = head.get("content-length").map_or(Ok(0), str::parse)?;
     if long > MOST { return say(&mut tx, &mut z, "413 Content Too Large", "").await }
     let upgrade = !page.plan && head.get("upgrade").is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
-    while body.len() < long {
-        let mut b = [0u8; 16 * 1024];
-        let n = rx.read(&mut b).await?.context("ended")?;
-        body.extend(&b[..n]);
-    }
-    if (head.method != "GET" || bare == "/") && !crate::owner::log(&format!("{guest} in {:?}: page {} {bare}", ask.name, head.method)) { return say(&mut tx, &mut z, "503 Service Unavailable", "").await }
+    tokio::time::timeout(Duration::from_secs(150), async {
+        while body.len() < long {
+            let mut b = [0u8; 16 * 1024];
+            let n = rx.read(&mut b).await?.context("ended")?;
+            body.extend(&b[..n]);
+        }
+        Ok::<_, anyhow::Error>(())
+    }).await??;
+    if body.len() > long && !upgrade { bail!("more than was asked") }
+    // It may have come slowly: what was allowed when it began says nothing.
+    if long > 0 && check().await.ok().as_ref() != Some(&page) { return say(&mut tx, &mut z, "410 Gone", "gone").await }
+    if (head.method != "GET" || bare == "/") && !crate::owner::theirs_log(&format!("{guest} in {:?}: page {} {}", ask.name, head.method, bare.chars().take(200).collect::<String>())) { return say(&mut tx, &mut z, "503 Service Unavailable", "").await }
     // What the session does with it is the guest's turn.
     if head.method == "POST" && matches!(bare.as_str(), "/api/approve" | "/api/deny" | "/api/feedback") {
         let name = ask.name.clone();
@@ -230,8 +248,7 @@ pub async fn serve(guest: String, mut tx: SendStream, mut rx: RecvStream, may: i
         match plan_body(&guest, &head.path, &body) { Ok(b) => body = b, Err(_) => return say(&mut tx, &mut z, "400 Bad Request", "").await }
     }
 
-    let mut to = None;
-    for a in ways(page.port) { if let Ok(c) = tokio::net::TcpStream::connect(a).await { to = Some(c); break } }
+    let to = match page.at { Some(a) => tokio::time::timeout(Duration::from_secs(5), tokio::net::TcpStream::connect(a)).await.ok().and_then(|c| c.ok()), None => None };
     let Some(to) = to else { return say(&mut tx, &mut z, "410 Gone", "gone").await };
     let (mut from, mut to) = to.into_split();
     let own = format!("localhost:{}", page.port);
@@ -261,10 +278,11 @@ pub async fn serve(guest: String, mut tx: SendStream, mut rx: RecvStream, may: i
     let mut listens = true;
     loop {
         tokio::select! {
+            biased;
+            _ = again.tick() => if check().await.is_err() { break },
             n = from.read(&mut b) => match n? { 0 => break, n => tx.write_all(&squeeze(&mut z, &b[..n])?).await? },
             // Of a web socket; else nothing more comes but the end, when the page was closed.
             n = rx.read(&mut up), if listens => match n { Ok(Some(n)) if upgrade => to.write_all(&up[..n]).await?, Ok(Some(_)) => bail!("more than was asked"), Ok(None) => listens = false, Err(_) => break },
-            _ = again.tick() => if check().await.is_err() { break },
         }
     }
     let _ = tx.finish();
@@ -328,6 +346,14 @@ mod tests {
     }
 
     #[test]
+    fn where_it_listens() {
+        for (s, a) in [("0100007F:1F90", "127.0.0.1:8080"), ("0200007F:1F90", "127.0.0.2:8080"), ("00000000:0050", "127.0.0.1:80"), ("00000000000000000000000001000000:0050", "[::1]:80"), ("00000000000000000000000000000000:0050", "[::1]:80"), ("0000000000000000FFFF00000200007F:0050", "127.0.0.2:80")] {
+            assert_eq!(address(s), Some(a.parse().unwrap()), "{s}");
+        }
+        for s in ["", "x:1", "0100:0050", "0100007F"] { assert_eq!(address(s), None, "{s}"); }
+    }
+
+    #[test]
     fn only_what_the_sessions_own_processes_serve() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
@@ -335,7 +361,7 @@ mod tests {
         let me = std::process::id();
         // Under the session, but no background command of it.
         assert!(look(me, &[]).iter().all(|p| p.port != port));
-        assert!(look(me, &[me]).contains(&Page { port, plan: false }));
+        assert!(look(me, &[me]).iter().any(|p| p.port == port && !p.plan));
         let other = std::process::Command::new("sleep").arg("5").spawn().unwrap();
         assert!(look(other.id(), &[other.id()]).is_empty());
     }

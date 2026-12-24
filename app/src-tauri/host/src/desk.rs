@@ -489,6 +489,8 @@ pub fn rename(name: &str, to: &str) -> Result<String> {
         bail!(why);
     }
     if to != name {
+        #[cfg(unix)]
+        marigold_core::remote::renamed(name, to)?;
         client::request(&Request::Rename { name: name.into(), to: to.into() })?;
         let _ = edit(|p| p.rename(name, to)); // its place, colour and icon go along
     }

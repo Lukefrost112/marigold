@@ -31,7 +31,10 @@ while True:
         put("assistant", [{"type": "text", "text": f"{asked} got key {k}"}]); asked = None; hook("Stop"); draw(PROMPT)
     elif b.endswith(b"\r"):
         t = b.replace(b"\x1b[200~", b"").replace(b"\x1b[201~", b"").decode(errors="replace").rstrip("\r"); b = b""
-        put("user", t); hook("UserPromptSubmit", prompt=t)
+        # As Claude Code does: a line that is the path of a picture is the picture.
+        L=t.split("\n"); un=lambda x: re.sub(r"\\(.)", r"\1", x.strip().strip("'")); im=[x for x in L if re.search(r"\.(png|jpe?g)$",un(x),re.I) and os.path.isfile(un(x))]
+        if im: t="".join(f"[Image #{k+1}] " for k in range(len(im)))+"\n".join(x for x in L if x not in im).rstrip()
+        put("user", t); subprocess.run(["marigold","hook"],input=json.dumps({"hook_event_name":"UserPromptSubmit","session_id":i,"cwd":os.getcwd(),"transcript_path":f.name,"prompt":t}),capture_output=True,text=True)
         asked = next((a for a in ASK if t.endswith("ask " + a)), None)
         if asked:
             tool, given, screen = ASK[asked]
@@ -43,9 +46,17 @@ while True:
         elif "\ntry " in t or t.startswith("try "):
             r = subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": "PreToolUse", "session_id": i, "cwd": os.getcwd(), "tool_name": "Bash", "tool_input": {"command": t.rsplit("try ", 1)[1]}}), capture_output=True, text=True)
             put("assistant", [{"type": "text", "text": "hook said " + (r.stdout or "nothing")}]); hook("Stop"); draw(PROMPT)
+        elif t.endswith("helper"):
+            sd=f"{d}/{i}/subagents"; os.makedirs(sd,exist_ok=True)
+            with open(sd+"/agent-ag1.jsonl","w") as q:
+                for n_,(k,c) in enumerate([("user","look around"),("assistant",[{"type":"tool_use","id":"x1","name":"mcp__marigold__read_screen","input":{"name":"TAXES"}}]),("user",[{"type":"tool_result","tool_use_id":"x1","content":"SCREEN OF TAXES"}])]):
+                    q.write(json.dumps({"type":k,"isSidechain":True,"agentId":"ag1","uuid":f"s{n_}","timestamp":"2026-12-23T20:00:00Z","sessionId":i,"message":{"role":k,"content":c,**({"id":f"z{n_}","model":"x"} if k=="assistant" else {})}})+"\n")
+            hook("PreToolUse", tool_name="Agent", tool_use_id="tA", tool_input={"description":"Look around","prompt":"look around","subagent_type":"general-purpose"})
+            hook("SubagentStart", agent_id="ag1", agent_type="general-purpose")
         elif t.endswith("serve"):
             out = os.environ["HOME"] + "/job.output"
-            subprocess.Popen([sys.executable, "-u", "-m", "http.server", "--bind", "127.0.0.1", "0"], stdin=subprocess.DEVNULL, stdout=open(out, "w"), stderr=subprocess.STDOUT)
+            page = [os.path.dirname(os.path.abspath(__file__)) + "/page.py", *os.environ["SRVBIND"].split(":")] if "SRVBIND" in os.environ else ["-m", "http.server", "--bind", "127.0.0.1", "0"]
+            subprocess.Popen([sys.executable, "-u", *page], stdin=subprocess.DEVNULL, stdout=open(out, "w"), stderr=subprocess.STDOUT)
             subprocess.Popen([sys.executable, "-u", "-m", "http.server", "--bind", "127.0.0.1", "0"], stdin=subprocess.DEVNULL, stdout=open(out + ".hidden", "w"), stderr=subprocess.STDOUT)
             import time; time.sleep(1)
             hook("PostToolUse", tool_name="Bash", tool_input={"command": "serve", "description": "Serve the page"}, tool_response={"stdout": "", "backgroundTaskId": "b1", "backgroundOutputPath": out})

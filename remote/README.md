@@ -24,4 +24,4 @@ but a note is not a wall. In a session that runs things without asking you, a gu
 you decide. Share only with somebody you would let sit at your keyboard.
 
 `DESIGN.md` says how it is put together. Tests: `cargo test --lib`; `tests/e2e/run.py` does both sides over the internet with made-up sessions, and
-`tests/e2e/window.py` works the real Windows window as a guest.
+`tests/e2e/window.py` works the real Windows window as a guest. `tests/e2e/attacks.py` is a guest who breaks the rules.

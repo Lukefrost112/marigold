@@ -35,3 +35,6 @@ about half a minute): each ends all that the job started, also what it put in th
 
 ## Tests
 `tests/e2e/helper.py` (one computer, two homes, jobs that misbehave), `helper-line.py` (the line falls silent), `helper-window.py` (two real windows, through `wsl.exe`).
+
+**What the package proxy can't see.** It lets a connection through by the host's name and address. Behind that address can be a server that also serves other sites, and what is asked for inside the encrypted connection is not visible to
+it. So a job that means harm might reach such a site from your address. It has no files of yours to send there. With no network at all no build could fetch its packages.

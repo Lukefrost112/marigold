@@ -26,8 +26,8 @@ is under a background command: a session's tool servers can have pages about eve
 written again, with the note and without the mode the page would set ("accept edits"). The door answers only to its own name (`page.marigold.localhost`),
 so another web site can't answer a plan. What never changes (`immutable`) is kept at the guest: 1.3 MB is half a minute through a relay.
 
-**New sessions and starting again**: always Claude in Manual, whatever the owner's settings say. New ones only in a project where the owner said so, by itself
-(full control doesn't include it), six an hour, and with the guest's name in front, so a taken name says nothing.
+**New sessions and starting again**: always Claude in Manual, whatever the owner's settings say. New ones only in a project where the owner said so,
+and, while full control lasts, where the guest sees a session and no private one is (its files would come along); six an hour, and with the guest's name in front, so a taken name says nothing.
 
 Not there: a terminal, the mode, and limits.
 - **A guest's turn** (`crates/core/src/guard.rs`): what a guest writes marks the session's program (`turn/<pid>`), and its `PreToolUse` hook then denies the known
@@ -36,6 +36,16 @@ Not there: a terminal, the mode, and limits.
   session is told that it isn't decided. Never a yes. One without a "No" waits.
 - **Projects** share the sessions they had when it was said (`Share::knew`); later ones only with the switch. Private ones are followed through a rename (`Rights::follow`).
 - **Every command has a rule**: `app/src/remote.test.ts` fails when the window learns one that a guest's side says nothing about.
+
+## Since 0.1.31: what a review found
+A second pair of eyes attacked 0.1.30 with a changed guest. `tests/e2e/attacks.py` does the same again (`examples/hostile.rs` is that guest). What follows from it:
+- **One gate, for this guest, at the last moment** (`Now::of`, `act`). What reaches a session waits for its turn first and asks for the rights after that. A page's request asks again once its body is there.
+- **Ending doesn't depend on the guest** (`hello`): beside the conversation, something looks twice a second whether they are still let in. A guest who stops reading holds up only their own messages.
+- **Whose words these are fails towards the guest** (`remote::theirs`): the note counts wherever it stands. Claude Code writes "[Image #1]" before a message with a picture.
+- **A path of a picture is broken up** in what a guest writes (`no_pictures`): Claude Code attaches such a line by itself, from anywhere, with no tool and no question.
+- **The log** takes 1000 characters a line and 200 lines a minute from a guest, and keeps ten files. What doesn't fit isn't done.
+- **Remove** takes everything away that was allowed, for the same key too. **A private session** keeps that through a new name while nothing is shared (`remote::renamed`).
+- **A page** is reached on the exact address its program listens on.
 
 ## The guest's computer runs a job
 A part of its own: [HELPER.md](HELPER.md). A guest's turn may ask for it (`marigold-remote run`), as it only reaches the guest's own computer with files the owner let go there.
