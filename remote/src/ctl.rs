@@ -187,6 +187,12 @@ fn state() -> State {
 
 /// By itself, and not a child of whoever asked: it goes on when the window is closed.
 pub fn start() -> Result<()> {
+    // One that is ending holds the lock a little longer, and has taken its state away: it isn't the one that goes on.
+    for _ in 0..160 {
+        if !runs() { break }
+        if home().join("state.json").exists() { return Ok(()) }
+        std::thread::sleep(Duration::from_millis(25));
+    }
     if runs() { return Ok(()); }
     use std::os::unix::process::CommandExt;
     let null = std::process::Stdio::null;

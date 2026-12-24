@@ -89,6 +89,9 @@ try:
     time.sleep(0.5); ok(not ctl(do="state")["state"]["online"], "and the program has ended")
     g.say({"do": {"id": 999, "name": "readonly", "what": {"say": {"text": "LATER"}}}}); g.until(lambda v: "no connection" in v.get("text", ""), "said that it wasn't sent"); passed += 1
     ctl(do="private", name="proj", on=False); ctl(do="on"); g.until(line("on"), "comes back by itself, without words", 60); passed += 1
+    # Off and at once on again: the program from before is still ending, and must not be taken for the one that goes on.
+    for wait in (.45, .7, 1): ctl(do="off"); time.sleep(wait); ctl(do="on"); time.sleep(3); ok(subprocess.run(["pgrep", "-f", f"^{R} serve"], capture_output=True, text=True).stdout.split() and any(f"HOME={H}" in open(f"/proc/{p}/environ").read().split("\0") for p in subprocess.run(["pgrep", "-f", f"^{R} serve"], capture_output=True, text=True).stdout.split()), f"off and on again after {wait} s: it runs")
+    g.until(line("on"), "and the guest is back", 60); passed += 1
     ok("LATER" not in "".join(g.all[-6:]), "nothing is sent later")
     ctl(do="forget"); g.until(lambda v: v.get("line") in ("off", "wait") and v, "sent away"); passed += 1
     print(f"\n{passed} checks passed")
