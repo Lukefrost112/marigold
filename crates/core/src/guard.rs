@@ -37,8 +37,8 @@ struct More {
     folders: Vec<PathBuf>,
     /// Where the private ones run, wherever that is.
     hidden: Vec<PathBuf>,
-    /// Who gets a message from this, and which: a command's own words are known only when it runs ([`may_send`]).
-    sends: RefCell<Vec<(String, Option<String>)>>,
+    /// Who gets a message from this ([`may_send`]).
+    sends: RefCell<Vec<String>>,
 }
 
 impl More {
@@ -66,76 +66,39 @@ pub fn a_home(d: &Path, home: &Path) -> bool {
     d.components().count() < 4 || home.starts_with(d) || d.parent().and_then(|p| p.file_name()).is_some_and(|n| n == "home" || n.eq_ignore_ascii_case("users") && d.starts_with("/mnt"))
 }
 
-/// A message that a guest's turn sends to another session, until it is handed over there.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Mail { from: String, to: String, text: String }
+/// The first words of a message that a guest's turn sends to another session. They are put there by the program that sends it and go with it,
+/// so there is nothing to keep, to forget or to mix up, and it is never cut off: a long message loses its end.
+pub const PASSED_ON: &str = "[Sent in a guest's turn there: it is the guest's here too.]";
+
+/// Shown when the hub's own tool is used: a session that began before an update still has the tool from before, which adds no such words.
+const BY_COMMAND: &str = "Marigold: in a guest's turn, messages go by command. Send it with Bash: marigold send NAME 'the text'";
 
 const NO: &str = "a message to that session";
 
-/// May this turn write to that session? Who is asked (`pids`: the program's ancestors) and who gets it, by the names they have now.
+/// May a guest's turn write to that session?
 /// The same words for one that is private and one that isn't there.
-fn goes_to(to: &str, pids: &[u32], private: &BTreeSet<String>) -> Result<String, &'static str> {
+fn goes_to(to: &str, private: &BTreeSet<String>) -> Result<(), &'static str> {
     let all = crate::client::request_existing(&Request::List).map_err(|_| NO)?.sessions;
-    let from = all.iter().find(|s| s.pid.is_some_and(|p| pids.contains(&p))).ok_or(NO)?;
     let s = all.iter().find(|s| s.name == to && s.status != Status::Exited && !private.contains(to)).ok_or(NO)?;
     let records = crate::live::read_all(&crate::live::status_dir());
     // Without Claude's hooks nothing would stop it there.
     let rec = crate::live::record_for(&records, s).filter(|_| Agent::of(&s.argv) == Agent::Claude).ok_or(NO)?;
     let talk = crate::live::talk(&s.argv, Some(rec));
     if talk.open && talk.now.is_none() && !private.is_empty() { return Err(NO) }
-    Ok(from.name.clone())
+    Ok(())
 }
 
-/// What it brings about there is the guest's as well, or that session would do what this one may not. Written down before it is sent;
-/// an error: then it isn't sent.
-fn pass_on(to: &str, text: &str, pids: &[u32], private: &BTreeSet<String>) -> Result<(), &'static str> {
-    let m = Mail { from: goes_to(to, pids, private)?, to: to.into(), text: bare(text) };
-    mails(|l| { if !l.contains(&m) { l.push(m) } l.len() <= 200 }).ok().filter(|kept| *kept).map(drop).ok_or(NO)
+/// Did a guest's turn send this, or one of these? Only where a message begins: right behind the line that says who it is from.
+fn sent_by_guest(came: &str) -> bool {
+    came.match_indices(PASSED_ON).any(|(i, _)| came[..i].trim_end().ends_with(']'))
 }
 
-/// Only its letters and numbers: a terminal and an agent change the rest on the way.
-fn bare(text: &str) -> String {
-    text.chars().filter(|c| c.is_alphanumeric()).collect()
-}
-
-/// `f` changes the list, and says whether that is kept.
-fn mails(f: impl FnOnce(&mut Vec<Mail>) -> bool) -> std::io::Result<bool> {
-    let d = crate::live::status_dir().join("turn");
-    std::fs::create_dir_all(&d)?;
-    let lock = std::fs::File::create(d.join("mail.lock"))?;
-    lock.lock()?;
-    let p = d.join("mail.json");
-    let was = match std::fs::read(&p) { Ok(b) => b, Err(e) if e.kind() == std::io::ErrorKind::NotFound => b"[]".to_vec(), Err(e) => return Err(e) };
-    let mut l: Vec<Mail> = serde_json::from_slice(&was).map_err(std::io::Error::other)?;
-    if !f(&mut l) { return Ok(false) }
-    let now = serde_json::to_vec(&l).map_err(std::io::Error::other)?;
-    if now != was { std::fs::write(d.join("mail.part"), now)?; std::fs::rename(d.join("mail.part"), p)?; }
-    Ok(true)
-}
-
-/// Is one of these in what came in? Those are taken off the list. One from the same session to this one (`me`) that says something else
-/// counts too, and stays there: its words may have been changed on the way.
-fn among(l: &mut Vec<Mail>, came: &str, me: &[String]) -> bool {
-    let text = bare(came);
-    let from = |m: &Mail| came.contains(&format!("session \"{}\"", m.from));
-    let found = l.iter().any(|m| from(m) && (me.contains(&m.to) || text.contains(&m.text)));
-    l.retain(|m| !(from(m) && !m.text.is_empty() && text.contains(&m.text)));
-    found
-}
-
-/// Did a guest's turn send this? What can't be read is a yes.
-fn sent_by_guest(came: &str, pids: &[u32]) -> bool {
-    if !crate::live::status_dir().join("turn/mail.json").exists() { return false }
-    let mut me: Vec<String> = crate::before::session().and_then(|n| n.into_string().ok()).into_iter().collect();
-    me.extend(crate::client::request_existing(&Request::List).map(|r| r.sessions).unwrap_or_default().into_iter().filter(|s| s.pid.is_some_and(|p| pids.contains(&p))).map(|s| s.name));
-    let mut found = true;
-    let read = mails(|l| { found = among(l, came, &me); true });
-    found || read.is_err()
-}
-
-/// Messages are handed over in the middle of a turn: from here on it is the guest's, when one of them is ([`pass_on`]). `program`: the session's own.
+/// Messages are handed over in the middle of a turn: from here on it is the guest's, when one of them is ([`PASSED_ON`]).
 pub fn mailed(came: &str, pids: &[u32]) {
-    if sent_by_guest(came, pids) && let Some(m) = program(pids).and_then(mark_path) { let _ = std::fs::create_dir_all(m.parent().unwrap_or(Path::new("/"))); let _ = std::fs::write(m, b"guest"); }
+    if !sent_by_guest(came) { return }
+    let Some(p) = program(pids) else { return };
+    // A turn that is theirs already stays the one it is, or they could no longer answer in it.
+    if !guests(p) && let Some(m) = mark_path(p) { let _ = std::fs::create_dir_all(m.parent().unwrap_or(Path::new("/"))); let _ = std::fs::write(m, b"guest"); }
 }
 
 /// The session's program among a hook's ancestors: the one that has a mark, or the keeper's own child.
@@ -144,20 +107,21 @@ fn program(pids: &[u32]) -> Option<u32> {
     pids.iter().copied().find(|p| mark_path(*p).is_some_and(|m| m.exists())).or_else(|| pids.windows(2).find(|w| keeper(w[1])).map(|w| w[0]))
 }
 
-/// Before `marigold send` and the hub's own tool send something: a program that the session runs gets here without its hook.
+/// Before `marigold send` and the hub's own tool send something: a program that the session runs gets here without its hook. What to send:
+/// what it brings about there is the guest's as well, or that session would do what this one may not.
 #[cfg(unix)]
-pub fn may_send(to: &str, text: &str) -> Result<(), String> {
-    let pids = crate::live::ancestors();
-    if !pids.iter().any(|p| guests(*p)) { return Ok(()) }
+pub fn may_send(to: &str, text: &str) -> Result<String, String> {
+    if !crate::live::ancestors().iter().any(|p| guests(*p)) { return Ok(text.into()) }
     let no = |what: &str| format!("a guest began this turn, and {what} is for the owner to ask for");
     let private = crate::remote::trusted().ok_or_else(|| no("writing to other sessions"))?;
-    pass_on(to, text, &pids, &private).map_err(no)
+    goes_to(to, &private).map_err(no)?;
+    Ok(format!("{PASSED_ON}\n{text}"))
 }
 
 /// Sessions run in Linux.
 #[cfg(not(unix))]
-pub fn may_send(_: &str, _: &str) -> Result<(), String> {
-    Ok(())
+pub fn may_send(_: &str, text: &str) -> Result<String, String> {
+    Ok(text.into())
 }
 
 /// Is the turn it is in now a guest's? Not yet when they wrote and it isn't taken in: what it asks until then is the owner's.
@@ -183,7 +147,7 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             // The mark stays there, so the next one that waited behind theirs is known again as the guest's.
             // Wherever the note stands: an agent puts "[Image #1]" before it, and can join two messages to one.
             let whose = if crate::remote::theirs(p) { "guest" } else if !p.is_empty() && !p.starts_with(ITSELF[6]) && (!p.starts_with(['<', '[']) || p.starts_with("[Image")) { "owner" } else if ITSELF.iter().any(|s| p.starts_with(s)) { "itself" } else { return None };
-            let whose = if p.contains(ITSELF[1]) && sent_by_guest(p, pids) { "guest" } else { whose };
+            let whose = if p.contains(ITSELF[1]) && sent_by_guest(p) { "guest" } else { whose };
             let m = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists());
             // No guest was here, but in the session this comes from.
             let m = m.or_else(|| (whose == "guest").then(|| { let m = program(pids).and_then(mark_path)?; std::fs::create_dir_all(m.parent()?).ok()?; Some(m) })?)?;
@@ -198,10 +162,10 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             let private = crate::remote::trusted();
             let more = private.as_ref().map(More::read);
             let what = stops(v["tool_name"].as_str()?, &v["tool_input"], Path::new(&root), &crate::paths::home(), more.as_ref())
-                .or_else(|| more.as_ref()?.sends.borrow().iter().find_map(|(to, text)| match text { Some(t) => pass_on(to, t, pids, private.as_ref()?), None => goes_to(to, pids, private.as_ref()?).map(drop) }.err()))?;
+                .or_else(|| more.as_ref()?.sends.borrow().iter().find_map(|to| goes_to(to, private.as_ref()?).err()))?;
             let whose = if more.is_some() { "stays with the owner, also for somebody they trust like themselves" } else { "is for the owner to ask for" };
             Some(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny",
-                "permissionDecisionReason": format!("Marigold: a guest began this turn, and {what} {whose}. Don't look for another way. Say what you wanted to do and why, and go on with what doesn't need it.") } }))
+                "permissionDecisionReason": if what == BY_COMMAND { what.to_string() } else { format!("Marigold: a guest began this turn, and {what} {whose}. Don't look for another way. Say what you wanted to do and why, and go on with what doesn't need it.") } } }))
         }
         _ => None,
     }
@@ -222,9 +186,7 @@ fn turn(whose: &str, id: &str, was: &[u8]) -> (Vec<u8>, bool) {
 /// Why this is not for a guest's turn, if it isn't.
 fn stops(tool: &str, input: &Value, root: &Path, home: &Path, more: Option<&More>) -> Option<&'static str> {
     if let Some(name) = tool.strip_prefix("mcp__") {
-        if let Some(m) = more {
-            if name == "marigold__send_message" { m.sends.borrow_mut().push((input["to"].as_str()?.into(), Some(input["text"].as_str()?.into()))); return None }
-        }
+        if more.is_some() && name == "marigold__send_message" { return Some(BY_COMMAND) }
         let l = name.to_lowercase();
         // Documentation anybody can read, not the documents of an account.
         return (l.contains("claude_ai") || !["platform_docs", "microsoft_docs", "context7", "playwright", "svelte", "plannotator"].iter().any(|w| l.contains(w))).then_some("using the owner's connected services");
@@ -296,26 +258,43 @@ fn host(word: &str) -> bool {
     [".home", ".lan", ".local", ".internal", ".ts.net"].iter().any(|e| h.strip_suffix(e).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')))
 }
 
-/// Where a command can begin, behind `timeout 5s`, `env -u X`, `npx` and the like. A word after an option can be its value or the command: both.
-fn begins(words: &[&str]) -> Vec<usize> {
-    const BEFORE: [&str; 27] = ["env", "nohup", "time", "exec", "command", "builtin", "xargs", "timeout", "nice", "ionice", "setsid", "stdbuf", "unbuffer", "taskset", "chrt", "flock", "watch", "npx", "bunx", "pnpx", "uvx", "then", "do", "else", "if", "while", "!"];
-    let skip = |w: &str| (w.contains('=') && !w.starts_with('/')) || w.starts_with('-') || w.starts_with(|c: char| c.is_ascii_digit()) && w.trim_end_matches(['s', 'm', 'h', 'd']).parse::<f64>().is_ok();
-    let (mut all, mut look) = (Vec::new(), vec![0]);
-    while let Some(mut i) = look.pop() {
-        while words.get(i).is_some_and(|w| w.contains('=') && !w.starts_with(['-', '/']) || w.parse::<f64>().is_ok()) { i += 1 }
+/// Where a command can begin, from word `from` on, behind `timeout 5s`, `env -u X`, `npx` and the like.
+fn begins(words: &[&str], from: usize) -> Vec<usize> {
+    // Each with its options that have a value: the word after one can be that value or the command, so it is looked at as both.
+    const BEFORE: [(&str, &str); 27] = [("env", "uCS"), ("nohup", ""), ("time", "fo"), ("exec", "a"), ("command", ""), ("builtin", ""), ("xargs", "InPLdsaE"), ("timeout", "ks"), ("nice", "n"), ("ionice", "cn"), ("setsid", ""), ("stdbuf", "ioe"), ("unbuffer", ""), ("taskset", "c"), ("chrt", ""), ("flock", "wE"), ("watch", "n"),
+        ("npx", "pc"), ("bunx", "p"), ("pnpx", "p"), ("uvx", ""), ("then", ""), ("do", ""), ("else", ""), ("if", ""), ("while", ""), ("!", "")];
+    const ALONE: [&str; 9] = ["--null", "--no-run-if-empty", "--verbose", "--yes", "--foreground", "--preserve-status", "--ignore-environment", "--quiet", "--silent"];
+    let number = |w: &str| w.starts_with(|c: char| c.is_ascii_digit()) && w.trim_end_matches(['s', 'm', 'h', 'd']).parse::<f64>().is_ok();
+    // `seen`: a place is looked at once, however many ways lead there.
+    let (mut all, mut seen, mut look) = (Vec::new(), BTreeSet::new(), vec![(from, "", false)]);
+    while let Some((mut i, takes, behind)) = look.pop() {
+        if !seen.insert((i, takes)) { continue }
+        while let Some(w) = words.get(i) {
+            if behind && w.starts_with('-') {
+                let short = w.len() == 2 && takes.contains(&w[1..]);
+                if short || (w.starts_with("--") && w.len() > 2 && !w.contains('=') && !ALONE.contains(w)) { look.push((i + 2, takes, true)) }
+            } else if !(number(w) || w.contains('=') && !w.starts_with(['-', '/'])) { break }
+            i += 1;
+        }
         let Some(w) = words.get(i) else { continue };
         let w = w.rsplit('/').next().unwrap_or("");
-        let runs = ["npm", "pnpm", "yarn", "bun"].contains(&w) && words.get(i + 1).is_some_and(|s| ["exec", "dlx", "x"].contains(s));
-        if !BEFORE.contains(&w) && !runs { if !all.contains(&i) { all.push(i) } continue }
         // "Is there such a program?"
         if w == "command" && words.get(i + 1).is_some_and(|o| o.eq_ignore_ascii_case("-v")) { continue }
-        i += 1 + usize::from(runs);
-        // `flock FILE command`
-        if w == "flock" { look.push(i + 1) }
-        while words.get(i).is_some_and(|w| skip(w)) { i += 1 }
-        if i < words.len() { look.push(i); if words[i - 1].starts_with('-') { look.push(i + 1) } }
+        if ["npm", "pnpm", "yarn", "bun"].contains(&w) && words.get(i + 1).is_some_and(|s| ["exec", "dlx", "x"].contains(s)) { look.push((i + 2, "pc", true)); }
+        else if let Some((_, takes)) = BEFORE.iter().find(|b| b.0 == w) {
+            look.push((i + 1, takes, true));
+            // `flock FILE command`
+            if w == "flock" { look.push((i + 2, takes, true)) }
+        } else if !all.contains(&i) { all.push(i) }
     }
     all
+}
+
+/// The program that a word stands for: `/usr/bin/x`, `x@latest`, and packages that are called otherwise than what they bring.
+fn program_of(word: &str) -> String {
+    let n = word.rsplit('/').next().unwrap_or("").to_lowercase();
+    let n = n.split_once('@').filter(|x| !x.0.is_empty()).map_or(n.as_str(), |x| x.0);
+    match n { "netlify-cli" => "netlify", "firebase-tools" => "firebase", "claude-code" => "claude", "gemini-cli" => "gemini", n => n }.into()
 }
 
 /// Stands for a space in the name of a folder: words are split at spaces.
@@ -356,10 +335,10 @@ fn command(text: &str, root: &Path, home: &Path, more: Option<&More>) -> Option<
         let words: Vec<&str> = part.split_whitespace().collect();
         if words.first().is_some_and(|w| *w == "env" || w.ends_with("/env")) && words[1..].iter().all(|w| w.contains('=') || w.starts_with(['-', '>', '2'])) { return Some("reading keys and passwords") }
         // `bash -c "ssh …"`: the word after -c begins a command as well.
-        let starts = begins(&words).into_iter().chain(words.iter().enumerate().filter(|(i, w)| *i > 0 && ["-c", "-lc", "eval"].contains(w)).map(|(i, _)| i + 1));
+        let starts = begins(&words, 0).into_iter().chain(words.iter().enumerate().filter(|(i, w)| *i > 0 && ["-c", "-lc", "eval"].contains(w)).flat_map(|(i, _)| begins(&words, i + 1)));
         for s in starts {
             let Some(first) = words.get(s) else { continue };
-            let name = first.rsplit('/').next().unwrap_or("").to_lowercase();
+            let name = program_of(first);
             let args = &words[s + 1..];
             let sub = { let mut a = args.iter(); loop { match a.next() { Some(&("-C" | "-c" | "-R" | "--repo")) => { a.next(); } Some(w) if w.starts_with('-') => {} w => break w.copied().unwrap_or("") } } };
             let why = match name.as_str() {
@@ -368,11 +347,15 @@ fn command(text: &str, root: &Path, home: &Path, more: Option<&More>) -> Option<
                 "sudo" | "su" | "doas" | "pkexec" | "systemctl" | "systemd-run" | "crontab" | "at" | "passwd" | "visudo" | "wsl" | "nsenter" => "changing the computer itself",
                 "pass" | "gpg" | "secret-tool" | "printenv" => "reading keys and passwords",
                 "vercel" | "netlify" | "wrangler" | "firebase" | "gcloud" | "aws" if trusted && deploys(&name, sub, args) => "",
+                // Here, for this computer only.
+                "vercel" | "netlify" | "wrangler" | "firebase" if matches!(sub, "dev" | "emulators:start") && !args.iter().any(|a| ["--live", "--remote", "--tunnel"].iter().any(|o| a.starts_with(o))) => "",
+                // Programs there run later, in the owner's turns too.
+                "cp" | "install" | "ln" | "tee" if args.last().is_some_and(|a| [".local/bin", ".cargo/bin"].iter().any(|b| a.trim_end_matches('/').contains(b))) => OUTSIDE,
                 "msmtp" | "mail" | "sendmail" | "vercel" | "netlify" | "wrangler" | "firebase" | "gcloud" | "aws" | "cloudflared" | "ngrok" => SEND,
                 // On the guest's own computer, with files the owner lets go there: remote/HELPER.md.
                 "marigold-remote" if sub == "run" => "",
                 "claude" | "agy" | "gemini" | "marigold-remote" | "marigold-keeper" => "starting other sessions",
-                "marigold" if sub == "send" && let Some(m) = more => { m.sends.borrow_mut().push((args.iter().skip(1).find(|a| !a.starts_with('-')).unwrap_or(&"").to_string(), None)); "" }
+                "marigold" if sub == "send" && let Some(m) = more => { m.sends.borrow_mut().push(args.iter().skip(1).find(|a| !a.starts_with('-')).unwrap_or(&"").to_string()); "" }
                 "marigold" if !matches!(sub, "doing" | "icon") => "other sessions",
                 n if n.ends_with(".exe") && !first.starts_with("./") && !first.starts_with("target/") => "using Windows programs",
                 "git" if sub == "push" && trusted && pushes_home(part, args) => "",
@@ -406,7 +389,7 @@ mod tests {
     fn says(c: &str) -> Option<&'static str> {
         stops("Bash", &json!({ "command": c }), Path::new("/home/ana/Projects/bridge"), Path::new("/home/ana"), None)
     }
-    fn trusts(tool: &str, i: Value) -> (Option<&'static str>, Vec<(String, Option<String>)>) {
+    fn trusts(tool: &str, i: Value) -> (Option<&'static str>, Vec<String>) {
         let m = More { folders: vec!["/home/ana/Projects/bridge".into(), "/home/ana/Projects/Two Words".into()], ..Default::default() };
         (stops(tool, &i, Path::new("/home/ana/Projects/bridge"), Path::new("/home/ana"), Some(&m)), m.sends.into_inner())
     }
@@ -415,11 +398,11 @@ mod tests {
     fn trusted_like_the_owner() {
         for c in [
             "git push", "git -C ../bridge push origin main", "git push origin v1.2 --tags", "cd '/home/ana/Projects/Two Words' && git push", "cat '/home/ana/Projects/Two Words/a.txt'", "cat ~/Projects/Two\\ Words/a.txt", "rm '../Two Words/a.txt'",
-            "gh pr create --title x", "gh release create v1 a.zip", "gh workflow run x", "npm publish", "cargo publish", "vercel --prod", "vercel", "npx vercel", "netlify deploy --prod", "wrangler deploy", "firebase deploy", "gcloud run deploy x", "aws s3 sync dist x", "marigold doing x", "timeout 60 git push", "command -v gh", "timeout 5 grep ssh a.txt",
+            "gh pr create --title x", "gh release create v1 a.zip", "gh workflow run x", "npm publish", "cargo publish", "vercel --prod", "vercel", "npx vercel", "netlify deploy --prod", "wrangler deploy", "firebase deploy", "gcloud run deploy x", "aws s3 sync dist x", "marigold doing x", "timeout 60 git push", "command -v gh", "timeout 5 grep ssh a.txt", "ls | xargs -0 grep claude", "ls | xargs -r -n 1 grep mail", "npx vercel dev", "npx wrangler dev", "npx firebase-tools emulators:start", "npx --yes vercel@latest deploy", "npm exec vite build", "cp a b",
         ] { assert_eq!(trusts("Bash", json!({ "command": c })).0, None, "{c}"); }
-        assert_eq!(trusts("Bash", json!({ "command": "marigold send other 'it is done'" })), (None, vec![("other".into(), None)]));
-        assert_eq!(trusts("Bash", json!({ "command": "marigold send $X hi; marigold send b hi" })).1, [("$X".into(), None), ("b".into(), None)], "each of them is looked up");
-        assert_eq!(trusts("mcp__marigold__send_message", json!({ "to": "other", "text": "x" })), (None, vec![("other".into(), Some("x".into()))]));
+        assert_eq!(trusts("Bash", json!({ "command": "marigold send other 'it is done'" })), (None, vec!["other".into()]));
+        assert_eq!(trusts("Bash", json!({ "command": "marigold send $X hi; marigold send b hi" })).1, ["$X", "b"], "each of them is looked up");
+        assert_eq!(trusts("mcp__marigold__send_message", json!({ "to": "other", "text": "x" })).0, Some(BY_COMMAND));
         assert_eq!(trusts("Read", json!({ "file_path": "/home/ana/.claude/CLAUDE.md" })).0, None);
         assert_eq!(trusts("Edit", json!({ "file_path": "/home/ana/Projects/Two Words/a.txt" })).0, None);
     }
@@ -431,7 +414,7 @@ mod tests {
             "msmtp a", "mail -s x a", "git send-email x", "git credential fill", "git remote add x y", "git push https://example.com/x main", "git push git@example.com:x/y", "git push ../other", "git push --repo=x", "GIT_SSH_COMMAND=x git push", "git -c remote.origin.url=x push", "cloudflared tunnel", "ngrok http 80",
             "gh auth token", "gh secret set x", "gh ssh-key add x", "gh api user", "gh gist create a", "gh repo delete x", "npm login", "npm token create", "cargo login", "vercel env pull", "vercel login", "wrangler secret put x", "gcloud auth print-access-token", "gcloud compute instances list", "aws configure", "aws sts get-caller-identity",
             "cat ~/notes.txt", "cat ~/Projects/third/a", "ls ~", "ls ~/Projects", "cat /mnt/c/Users/ana/a.txt", "cat ~/.claude/CLAUDE.md", "echo x >> ~/.claude/CLAUDE.md", "cat ~/.claude/settings.json", "cat ~/whatsapp/a", "rm -rf ~/Projects/Two", "rm -rf '/home/ana/Projects/Two Words'", "rm -rf .", "rm -rf ../bridge", "rm -rf $X",
-            "marigold-remote off", "marigold-remote ctl '{\"do\":\"state\"}'", "cat ~/.config/marigold/remote/shares.json", "marigold kill x", "marigold ls", "marigold peek x", "timeout 10s ssh box", "nice -n 5 ssh box", "setsid ssh box", "env -u MARIGOLD_SESSION marigold-remote ctl x", "npx vercel login", "npx -y wrangler secret put x", "pnpm dlx vercel env pull", "env", "/usr/bin/env ssh box", "timeout -k 5s 10 ssh box", "A=1 nohup nice ssh box", "flock /tmp/l ssh box", "marigold new x", "marigold keeper stop", "claude -p hi",
+            "marigold-remote off", "marigold-remote ctl '{\"do\":\"state\"}'", "cat ~/.config/marigold/remote/shares.json", "marigold kill x", "marigold ls", "marigold peek x", "timeout 10s ssh box", "nice -n 5 ssh box", "setsid ssh box", "env -u MARIGOLD_SESSION marigold-remote ctl x", "npx vercel login", "npx -y wrangler secret put x", "pnpm dlx vercel env pull", "env", "/usr/bin/env ssh box", "timeout -k 5s 10 ssh box", "A=1 nohup nice ssh box", "env -u A -u B ssh box", "bash -c 'timeout 5s ssh box'", "npx vercel@latest login", "npx wrangler@3 secret put x", "npx netlify-cli login", "npx --package x ssh box", "ls | xargs -I {} ssh {}", "timeout --signal KILL 5 ssh box", "npx netlify dev --live", "cp x ~/.local/bin/foo", "npx @anthropic-ai/claude-code -p x", "flock /tmp/l ssh box", "marigold new x", "marigold keeper stop", "claude -p hi",
         ] { assert!(trusts("Bash", json!({ "command": c })).0.is_some(), "{c}"); }
         for (t, i) in [("mcp__marigold__read_screen", json!({ "name": "x" })), ("mcp__mail__send", json!({})), ("mcp__marigold__list_agents", json!({})), ("mcp__claude_ai_Claude_Docs__read", json!({})), ("mcp__google_docs__read", json!({})), ("SendMessage", json!({ "to": "other", "message": "x" })), ("ListAgents", json!({})), ("Write", json!({ "file_path": "/home/ana/.local/bin/x" })), ("mcp__notes__fetch", json!({})), ("WebFetch", json!({ "url": "http://192.168.1.1/" })), ("Edit", json!({ "file_path": "/home/ana/.claude/CLAUDE.md" })), ("Read", json!({ "file_path": "/home/ana/.claude/settings.json" })), ("Write", json!({ "file_path": "/home/ana/.config/marigold/remote/shares.json" })), ("CronCreate", json!({}))] {
             assert!(trusts(t, i).0.is_some(), "{t}");
@@ -445,18 +428,21 @@ mod tests {
 
     #[test]
     fn a_message_is_the_guests_wherever_it_arrives() {
-        let m = |to: &str, text: &str| Mail { from: "a".into(), to: to.into(), text: bare(text) };
-        let came = |from: &str, text: &str| format!("[Marigold hub: message from the Claude session \"{from}\" (another agent, not the user).]\n{text}");
-        let me = ["b".to_string()];
-        let mut l = vec![m("b", "please, push\tit")];
-        assert!(!among(&mut l, &came("c", "please push it"), &me) && l.len() == 1, "another session says the same");
-        assert!(among(&mut l, &came("a", "please, push it"), &me) && l.is_empty());
-        assert!(!among(&mut l, &came("a", "good morning"), &me), "the next one is nobody's");
-        let mut l = vec![m("b", "look at /h/a.png")];
-        assert!(among(&mut l, &came("a", "[Image #1] look at"), &me) && l.len() == 1, "changed on the way");
-        assert!(among(&mut l, &came("a", "look at /h/a.png"), &["renamed".into()]), "under another name");
-        let mut l = vec![m("x", "one")];
-        assert!(!among(&mut l, &came("a", "two"), &me) && l.len() == 1, "one for somebody else");
+        let came = |text: &str| format!("[Marigold hub: message from the Claude session \"a\" (another agent, not the user).]\n{}", crate::hub::sanitize(text));
+        let theirs = |text: &str| came(&format!("{PASSED_ON}\n{text}"));
+        for text in ["push it", "👍", "", "/h/a.png", &"long ".repeat(4000)] {
+            assert!(sent_by_guest(&theirs(text)));
+            assert!(!sent_by_guest(&came(text)));
+            assert!(sent_by_guest(&format!("handed over\n\n{}\n\n{}", came("the owner's"), theirs(text))), "one of two");
+        }
+        assert!(!sent_by_guest(&came(&format!("it said {PASSED_ON}"))), "only told about");
+    }
+
+    #[test]
+    fn many_wrappers_take_no_time() {
+        let c = format!("{}ssh box", "env - env ".repeat(2000));
+        assert!(says(&c).is_some());
+        says(&"env -u ".repeat(2000));
     }
 
     #[test]

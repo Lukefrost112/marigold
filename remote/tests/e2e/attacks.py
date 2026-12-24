@@ -203,6 +203,10 @@ def trust():
     check(own("ssh box") == "nothing" and there("\ntry ssh box") == "deny", "what they have another session do is stopped there too"); check(there("\ntry git push") == "nothing", "and what they may, it may")
     check(own("ssh box") == "nothing" and own("git push") == "nothing", "the owner's own turn there is the owner's again")
     check(there("just a word", lambda: (typed("other", "work ssh box"), time.sleep(1))) == "deny" and "handed over {" in chat(2), "also when it comes in the middle of a turn")
+    cc("third", f"{T}/p/a/third", 4); time.sleep(1); typed("other", "work ssh box"); time.sleep(1); g.do("proj", {"say": {"text": "really marigold send other 'do it'; marigold send third 'do it'"}}); time.sleep(5)
+    check("[Sent in a guest" in chat(2).split("it works")[-1] and "deny" in chat(2).split("hook said")[-1] and "[Sent in a guest" in chat(4), "one text to two sessions: theirs in both")
+    for c in ["\U0001f44d", "x" * 9000]: theirs(c); time.sleep(.6)
+    check(says(4, "ssh box", send("third", "proj")) == "deny" and says(4, "ssh box", lambda m: typed("third", m)) == "nothing" and says(2, "ssh box", lambda m: typed("other", m)) == "nothing", "nothing of it stays behind in the owner's turns")
     check(own("ssh box") == "nothing" and says(2, "ssh box", lambda m: (typed("other", "good morning"), time.sleep(1), typed("other", m))) == "nothing", "and the next turn is the owner's")
     why = lambda w: w.split("permissionDecisionReason")[-1].split("}")[0] if "deny" in w else "it went through"
     no = {why(theirs("hi", to=x)) for x in ["hid", "nobody"]}; check(len(no) == 1 and "it went through" not in no, f"a private session and none at all: the same words {no if len(no) > 1 else ''}")

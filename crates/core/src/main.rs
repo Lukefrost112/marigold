@@ -112,7 +112,7 @@ fn run(args: &[String]) -> Result<i32> {
             let from = marigold_core::before::session().and_then(|n| n.into_string().ok()).unwrap_or_else(|| "terminal".into());
             let to = need(rest, 0, "name")?;
             let text = rest[1..].join(" ");
-            marigold_core::guard::may_send(to, &text).map_err(anyhow::Error::msg)?;
+            let text = marigold_core::guard::may_send(to, &text).map_err(anyhow::Error::msg)?;
             let r = client::request(&Request::Send { name: to.into(), from, text })?;
             println!("{}", r.text.unwrap_or_default());
             Ok(0)
