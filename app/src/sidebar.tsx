@@ -7,7 +7,7 @@ import { drop, type Section } from "./arrange";
 import { Face, ProjectHead, useArrange } from "./projects";
 import { AgainCard } from "./first";
 import { t } from "./words";
-import { since, statusLine } from "./logic";
+import { since, statusLine, quiet } from "./logic";
 import type { Change, Project, Row, Sessions, Which } from "./types";
 import { count, ICON, running, said, size } from "./work";
 import { Glide, useFinished, useUnseen } from "./motion";
@@ -127,10 +127,10 @@ function Session({ row, part, mark, finished, fresh, hint, folded, on, now, onSe
     >
       <Face row={row} />
       {folded && runs > 0 && <b className="badge" aria-hidden>{runs}</b>}
-      {folded ? <State status={row.status} finished={finished} /> : (
+      {folded ? <State status={row.status} failed={row.failed} still={!!quiet(row, now)} finished={finished} /> : (
         <span className="words">
           <span className="name cut" dir="auto">{row.name}</span>
-          <small><State status={row.status} finished={finished} /><span className="line" dir="auto" title={line}>{(row.status === "waiting" && /^Run (.+)\?$/s.exec(line)?.[1]) || line || t.ready}</span>{hint ? <kbd dir="ltr">{hint}</kbd> : <time>{since(row.since_ms, now)}</time>}</small>
+          <small><State status={row.status} failed={row.failed} still={!!quiet(row, now)} finished={finished} /><span className="line" dir="auto" title={line}>{(row.status === "waiting" && /^Run (.+)\?$/s.exec(line)?.[1]) || line || t.ready}</span>{hint ? <kbd dir="ltr">{hint}</kbd> : <time>{since(row.since_ms, now)}</time>}</small>
         </span>
       )}
     </button>

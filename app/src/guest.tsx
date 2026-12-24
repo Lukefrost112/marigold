@@ -7,7 +7,7 @@ import { Ask, Conversation, Problem, Queue } from "./chat";
 import { Composer } from "./composer";
 import { arrived, stillOnWay, useOnWay } from "./drafts";
 import { settle } from "./focus";
-import { applyUpdate, baseName, outputs, since, statusLine } from "./logic";
+import { applyUpdate, baseName, outputs, since, statusLine, quiet } from "./logic";
 import { Open } from "./markdown";
 import { Leaving, Opens, useCalm } from "./motion";
 import { Face } from "./projects";
@@ -115,7 +115,7 @@ export function GuestApp() {
                 <Face row={r} />
                 <span className="words">
                   <span className="name cut" dir="auto">{r.name}</span>
-                  <small><State status={r.status} /><span className="line" dir="auto">{statusLine(r) || t.ready}</span><time>{since(r.since_ms, now)}</time></small>
+                  <small><State status={r.status} failed={r.failed} still={!!quiet(r, now)} /><span className="line" dir="auto">{statusLine(r) || t.ready}</span><time>{since(r.since_ms, now)}</time></small>
                 </span>
               </button>
             )) : null}
@@ -139,7 +139,7 @@ export function GuestApp() {
                     {!canFiles && <IconButton label={t.notAllowed(t.files)} className="opacity-45" i={Files01Icon} disabled={!connected} onClick={() => setWish({ what: "files", asked: false })} />}
                     {canFiles && (files.length > 0 || side) && <IconButton label={t.files} i={Files01Icon} aria-pressed={!!side} onClick={() => setSide(side ? null : (made[0] ?? files[0]!))} />}
                   </header>
-                  {items?.length === 0 ? <Middle title={t.nothingSaid} /> : <Boundary of={items} fallback={<Middle title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} sent={onWay.find((w) => !w.queued)?.at} jump={null} running={undefined} /></Boundary>}
+                  {items?.length === 0 ? <Middle title={t.nothingSaid} /> : <Boundary of={items} fallback={<Middle title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} sent={onWay.find((w) => !w.queued)?.at} jump={null} running={undefined} own /></Boundary>}
                   <div className="dock">
                     <Opens>{!connected && <p role="status" className="strip"><Dots />{t.brokeOff}</p>}</Opens>
                     <Opens>{error && <Problem onClose={() => setError(null)}>{error}</Problem>}</Opens>

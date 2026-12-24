@@ -1,14 +1,14 @@
 import { expect, test, vi } from "vitest";
 vi.mock("./bridge", () => ({ bridge: {} }));
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-import { applyUpdate, asked, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl } from "./logic";
+import { applyUpdate, asked, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine } from "./logic";
 import orbit from "./orbit.svg?raw";
 import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
 import { ICONS } from "./icons";
 import { asCommand, began, came, ended, leave, goingIn as goingOf, menuKeys, suggest, went } from "./commands";
 import { stillOnWay, withPaths, type OnWay } from "./drafts";
-import type { Item, Row, ToolItem } from "./types";
+import type { Flow, Helper, Item, Row, ToolItem } from "./types";
 import { lively, VERBS, verb } from "./verbs";
 
 const tool = (name: string, summary = ""): ToolItem => ({ kind: "tool", id: name + summary, name, summary, detail: { text: "", cut: false }, files: [], made: null, result: null });
@@ -297,4 +297,43 @@ test("each picture of the orbit has an empty edge, so none shows a sliver of the
     const at = Number(x) % 24, r = Number(width) / 2;
     expect(Math.min(at - r, 24 - at - r)).toBeGreaterThan(1.2);
   }
+});
+
+const one = (r: Partial<Row>): Row => ({ name: "a", cwd: "/home/me/a", agent: "claude", status: "working", activity: "Thinking…", note: "", tool: null, since_ms: 1, agents: 0, work: { helpers: [], flows: [], jobs: [] }, ...r });
+const MIN = 60_000;
+test("a session whose turn ended by an error says so, before what it was doing", () => {
+  expect(statusLine(one({ status: "idle", failed: true, note: "rate_limit", doing: "Fixing the plot" }))).toBe("Stopped with an error: rate limit");
+  expect(statusLine(one({ status: "idle", failed: true }))).toBe("Stopped with an error");
+  expect(statusLine(one({ status: "idle", note: "Done." }))).toBe("Done.");
+  expect(statusLine(one({ failed: true, doing: "Fixing the plot", since_ms: Date.now() }))).toBe("Fixing the plot");
+});
+test("nothing new for a while: later for a tool, and never while something under it runs", () => {
+  expect([quiet(one({}), 4 * MIN), quiet(one({}), 4 * MIN + 2)]).toEqual([null, "step"]);
+  expect([quiet(one({ activity: "Run the tests" }), 9 * MIN), quiet(one({ activity: "Run the tests" }), 11 * MIN)]).toEqual([null, "tool"]);
+  // What its screen shows has no time, a guest who may not see it gets no activity, and Gemini doesn't tell of every step.
+  for (const r of [{ since_ms: null }, { activity: "" }, { agent: "gemini" as const }, { status: "idle" as const }]) expect(quiet(one(r), 60 * MIN)).toBe(null);
+  const runs = { started: 0, ended: null };
+  expect(quiet(one({ work: { helpers: [runs as Helper], flows: [], jobs: [] } }), 60 * MIN)).toBe(null);
+  expect(quiet(one({ work: { helpers: [], flows: [runs as Flow], jobs: [] } }), 60 * MIN)).toBe(null);
+});
+test("the part of a line that changed, when it is still the same line", () => {
+  expect(middle("for i in 0..n {", "for &i in &free {")).toEqual({ old: [4, 13], now: [4, 15] });
+  expect(middle("let a = 1;", "return b(c, d)")).toBe(null);
+  expect(middle("    a", "    b")).toBe(null);
+  const l = (s: string) => ({ sign: s[0] as "+" | "-" | " ", text: s.slice(1) });
+  expect(middles([" x", "-let n = 1;", "-let m = 2;", "+let n = 3;", "+let m = 4;", " y"].map(l))).toEqual([undefined, [8, 9], [8, 9], [8, 9], [8, 9], undefined]);
+  expect(middles(["-let n = 1;", "+let n = 3;", "+let m = 4;"].map(l))).toEqual([undefined, undefined, undefined]);
+});
+test("since your last message: not a guest's, nor another agent's", () => {
+  const you = (from: string | null): Item => ({ kind: "you", text: "x", cut: false, from });
+  expect(sinceYours([reply("a"), you(null), reply("b"), you("guest:Sam"), reply("c")])).toEqual([reply("b"), you("guest:Sam"), reply("c")]);
+  expect(sinceYours([reply("a")])).toEqual([reply("a")]);
+});
+test("finding words in a message", () => {
+  const cut = (text: string, typed: string) => places(text, typed).map(([a, b]) => text.slice(a, b));
+  expect(cut("The support. No SUPPORT here", "support")).toEqual(["support", "SUPPORT"]);
+  expect(cut("Café 😀 cafe", "cafe")).toEqual(["Café", "cafe"]);
+  expect(cut("في المكتبة", "مكتبه")).toEqual(["مكتبة"]);
+  expect([places("abc", " "), places("abc", "x")]).toEqual([[], []]);
+  expect(readable("## Why\n**Bold** and `code` in [the plot](https://a.b/bold)")).toBe("Why\nBold and code in [the plot");
 });

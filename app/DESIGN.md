@@ -28,6 +28,8 @@ Six looks were built with the same data and two people picked this one, "Soft", 
   with other words, so those are never copied.
 - **What you open stays where it is**, also at the end of a chat: the page follows new text, never what you unfolded. And up is up from the first
   pixel: a gentle finger must get away from an answer that is still being written.
+- **A state is told as it is:** a turn that ended by an error is a red triangle and says why, never the tick. After four minutes without
+  a step (ten in one tool) the dots stand still: "No new step for a while". Never "stuck": nobody knows that.
 - **Motion:** what moves has a job: see "Motion" below.
 - **Parts:** Radix (menus, tooltips) for behaviour, cmdk (Ctrl+K), react-resizable-panels, xterm.js. The sample used HeroUI;
   the app has the look without it, because its own tested parts already do that work.
@@ -66,6 +68,10 @@ A fade takes two thirds of its size's time, leaving takes three fifths. No other
 old messages, a list one after the other, and anything only because it could. The lap of light round the message box is gone for that reason.
 
 - **What asks for it decides**, not what it is: the same row glides when it was moved and is simply there when you come to it.
+- **Closed while it still comes in, it turns round where it is** (24 Dec): the drawer, dialogs and the shade under them are transitions,
+  like `.opens` and `.cover`. Radix waits only for a CSS animation before it takes something away, so on their way out they also run
+  `stay`, which moves nothing. Menus still have an animation each way: they are too short to be caught half-way. `page.check.mjs`, part `turning`.
+- **Back in a session, nothing moves:** you are where you were. What came meanwhile has a line, "New", over it.
 - **Focus goes back at once** when something closes. What is closing is `inert`, and that doesn't count as having the focus (`focus.ts`).
 - **Windows' "Animation effects" off:** nothing travels, grows or turns; the dots fade.
 - **Look at it:** `film.plan.mjs` stops each motion at four moments; `--k: 6` on `<html>` makes everything six times slower.

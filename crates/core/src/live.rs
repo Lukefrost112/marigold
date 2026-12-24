@@ -800,6 +800,12 @@ pub fn tool_activity(tool: &str, detail: &str, from_description: bool) -> String
     }
 }
 
+const FAILED: &str = "Stopped with an error";
+/// Its last turn ended by an error, not because it was done or you stopped it. Only after [`apply`]: a screen can't tell.
+pub fn failed(s: &SessionInfo) -> bool {
+    s.live && s.status == Status::Idle && s.activity == FAILED
+}
+
 /// The status a session shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Derived {
@@ -878,7 +884,7 @@ pub fn derive(rec: Option<&HookRecord>, info: &SessionInfo, now: u64) -> Derived
             d
         }
         "StopFailure" => {
-            let mut d = from_hook(Status::Idle, "Stopped with an error".into());
+            let mut d = from_hook(Status::Idle, FAILED.into());
             d.note = r.detail.clone();
             d
         }
@@ -1083,6 +1089,20 @@ mod tests {
 
     fn rec(v: Value) -> HookRecord {
         record_from_hook(&v, None, 1_000_000).expect("record")
+    }
+
+    #[test]
+    fn an_error_at_the_end_of_a_turn_is_told_from_done_and_stopped() {
+        let after = |v: Value| {
+            let mut all = [info(Status::Idle, "", 1)];
+            let records = HashMap::from([("beam".to_string(), hook(rec(v)))]);
+            apply(&mut all, &records, 1_000_000 + 500);
+            (failed(&all[0]), all[0].note.clone())
+        };
+        assert_eq!(after(json!({"hook_event_name": "StopFailure", "error": "rate_limit"})), (true, "rate_limit".into()));
+        assert_eq!(after(json!({"hook_event_name": "Stop", "last_assistant_message": "Done."})), (false, "Done.".into()));
+        assert!(!after(json!({"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "is_interrupt": true})).0);
+        assert!(!failed(&info(Status::Idle, FAILED, 1)), "words on a screen are no proof");
     }
 
     #[test]

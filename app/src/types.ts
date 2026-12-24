@@ -7,6 +7,8 @@ export interface Row {
   cwd: string;
   agent: Agent;
   status: Status;
+  /** At its prompt because of an error, which `note` names. */
+  failed?: boolean;
   activity: string;
   note: string;
   /** What it is doing, in its own few words (`marigold doing`). */

@@ -883,6 +883,129 @@ try {
       assert.equal(await k.getByRole("region", { name: "Beside the chat" }).count(), 0, "nothing opens by itself for it");
       await k.close();
     }],
+    ["place", async () => {
+      // Where you were in a chat is where you come back to; what came meanwhile has a line over it.
+      for (const [size, much] of [["0.9", 24], ["1", 1]]) {
+        const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+        k.on("pageerror", (e) => problems.push(String(e)));
+        await k.goto(`${at}?away=${much}`);
+        await k.evaluate((z) => (document.documentElement.style.zoom = z), size);
+        const go = (n) => k.locator(`nav button.row[aria-label^="${n} ("]`).click();
+        const seen = () => k.evaluate(() => { const b = document.querySelector("[role=log]"), y = b.getBoundingClientRect().top; const e = [...b.querySelectorAll(".turn")].find((x) => x.getBoundingClientRect().bottom > y); return [e.dataset.key, Math.round(e.getBoundingClientRect().top - y), Math.round(b.scrollHeight - b.scrollTop - b.clientHeight)]; });
+        await go("footbridge"); await k.getByText("Found it.").waitFor(); await k.waitForTimeout(300);
+        // At the end: the news with its line, from its beginning when it is more than fits.
+        await go("notes"); await k.getByRole("log", { name: /notes/ }).getByText("Found it.").waitFor();
+        await go("footbridge"); await k.getByText("Written while you were away.").waitFor(); await k.waitForTimeout(300);
+        const line = k.getByRole("separator").filter({ hasText: "New" });
+        assert.equal(await line.count(), 1);
+        const y = await line.evaluate((e) => e.getBoundingClientRect().top - document.querySelector("[role=log]").getBoundingClientRect().top);
+        if (much > 1) { assert.ok(y > 40 && y < 110, `the line is near the top: ${y}`); await k.getByRole("button", { name: "Latest" }).waitFor(); }
+        else assert.ok((await seen())[2] < 5, "at the end when it fits");
+        await k.screenshot({ path: `shots/new-${much}-${colorScheme}.png` });
+        // Scrolled up: the same line at the same place, and nothing moves it.
+        await k.mouse.move(700, 400); await k.mouse.wheel(0, -3000); await k.waitForTimeout(200); await k.mouse.wheel(0, 170); await k.waitForTimeout(400);
+        const was = await seen();
+        await go("notes"); await k.getByRole("log", { name: /notes/ }).getByText("Found it.").waitFor();
+        await go("footbridge"); await k.waitForTimeout(500);
+        const is = await seen();
+        assert.ok(is[0] === was[0] && Math.abs(is[1] - was[1]) <= 2, `the same place: ${was} and ${is}`);
+        await k.close();
+      }
+    }],
+    ["finding", async () => {
+      const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      k.on("pageerror", (e) => problems.push(String(e)));
+      k.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+      await k.goto(at);
+      await k.evaluate(() => (document.documentElement.style.zoom = "0.9"));
+      await k.locator('nav button.row[aria-label^="footbridge ("]').click(); await k.getByText("Found it.").waitFor();
+      const many = Array.from({ length: 200 }, (_, i) => (i % 40 === 7 ? { kind: "you", text: `Is the **Midspan** right in run ${i}?`, cut: false, from: null } : { kind: "reply", text: i % 40 === 9 ? `The mid**span** of run ${i} is right.` : `Step ${i}\n\nwith a second line`, cut: false }));
+      await k.evaluate((items) => window.say.chat({ session: "footbridge", update: { from: 0, items, earlier: true } }), many);
+      await k.getByText("Step 199").waitFor();
+      await k.getByRole("textbox", { name: "Message footbridge" }).fill("half a thought");
+      await k.keyboard.press("Control+f");
+      const field = k.getByRole("textbox", { name: "Find in the messages" });
+      await field.fill("midspan");
+      const says = k.getByRole("search").getByRole("status");
+      // The last one, from the end of the chat; round to the first, which isn't drawn yet.
+      await k.waitForFunction(() => document.querySelector("[role=search] [role=status]").textContent === "10 of 10");
+      await k.getByText("Earlier messages aren't searched").waitFor();
+      await field.press("Enter"); await k.waitForTimeout(300);
+      assert.equal(await says.textContent(), "1 of 10");
+      const marked = () => k.evaluate(() => { const r = [...(CSS.highlights.get("find-now") ?? [])][0], q = r?.getBoundingClientRect(), b = document.querySelector("[role=log]").getBoundingClientRect(); return [r?.toString(), !!q && q.top > b.top && q.bottom < b.bottom, CSS.highlights.get("find")?.size ?? 0]; });
+      let m = await marked();
+      assert.deepEqual(m.slice(0, 2), ["Midspan", true], "marked, and to be seen"); assert.ok(m[2] >= 1);
+      await field.press("Enter"); await k.waitForTimeout(300);
+      m = await marked();
+      assert.deepEqual([await says.textContent(), ...m.slice(0, 2)], ["2 of 10", "midspan", true], "also where a part of it is bold");
+      await k.screenshot({ path: `shots/find-${colorScheme}.png` });
+      await field.press("Shift+Enter"); assert.equal(await says.textContent(), "1 of 10");
+      await field.fill("nowhere to be found"); await k.getByText("Not found").waitFor();
+      await field.fill("run 47"); await k.waitForTimeout(300);
+      const y = await k.evaluate(() => document.querySelector("[role=log]").scrollTop);
+      await field.press("Escape");
+      assert.equal(await k.getByRole("search").count(), 0);
+      assert.deepEqual(await k.evaluate(() => [document.querySelector("[role=log]").scrollTop, CSS.highlights.size, document.activeElement.getAttribute("role")]), [y, 0, "log"], "you stay where you are");
+      assert.equal(await k.getByRole("textbox", { name: "Message footbridge" }).inputValue(), "half a thought");
+      await k.close();
+    }],
+    ["states", async () => {
+      // An error is not a tick; nothing new for a while has its own words.
+      const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      k.on("pageerror", (e) => problems.push(String(e)));
+      await k.goto(at); await k.locator("nav button.row").first().waitFor();
+      await k.evaluate(() => { document.documentElement.style.zoom = "0.9"; const o = { work: { helpers: [], flows: [{ id: "f", name: "check", summary: "", started: 1, ended: Date.now(), outcome: "failed", phases: [] }], jobs: [] } }; window.say.sessions({ rows: window.say.rows.map((r) => r.name === "notes" ? { ...r, failed: true, note: "rate_limit" } : r.name === "footbridge" ? { ...r, ...o, activity: "Thinking…", since_ms: Date.now() - 300_000 } : r) }); });
+      const row = (n) => k.locator(`nav button.row[aria-label^="${n} ("]`);
+      await row("notes").getByText("Stopped with an error: rate limit").waitFor();
+      assert.equal(await row("notes").locator("[data-failed]").count(), 1);
+      await row("footbridge").getByText("No new step for a while").waitFor();
+      await row("footbridge").click();
+      await k.locator(".talk").getByText("No new step for a while").waitFor();
+      assert.equal(await k.locator(".talk .dots[data-still] i").evaluate((e) => getComputedStyle(e).animationName), "none");
+      await k.screenshot({ path: `shots/states-${colorScheme}.png` });
+      // What it just did comes first, and in a line that changed the part that is new.
+      await k.keyboard.press("Control+.");
+      const side = k.getByRole("region", { name: "Beside the chat" });
+      await side.getByRole("button", { name: /Show another file/ }).click(); await k.getByRole("menuitem", { name: "All changes" }).click();
+      const files = side.getByRole("region", { name: "Changed files" });
+      await files.getByText("&i in &free", { exact: true }).waitFor();
+      assert.equal(await side.getByRole("button", { name: "Since your last message" }).getAttribute("aria-pressed"), "true");
+      assert.equal(await files.getByRole("button", { name: "solver.rs" }).count(), 0);
+      assert.deepEqual(await files.locator("mark").allTextContents(), ["i in 0..n", "&i in &free"]);
+      await k.screenshot({ path: `shots/lately-${colorScheme}.png` });
+      await side.getByRole("button", { name: "Whole conversation" }).click();
+      await files.getByRole("button", { name: "solver.rs" }).waitFor();
+      await k.close();
+    }],
+    ["turning", async () => {
+      // Closed while it still comes in: it turns round where it is, and never moves on into the window first.
+      const k = await browser.newPage({ colorScheme, viewport: { width: 1280, height: 820 } });
+      k.on("pageerror", (e) => problems.push(String(e)));
+      await k.goto(at); await k.locator("nav button.row").first().waitFor();
+      await k.evaluate(() => document.documentElement.style.setProperty("--k", "3"));
+      const film = (what) => k.evaluate((what) => new Promise((done) => {
+        const at = [], t0 = performance.now();
+        let closed = 0;
+        const look = () => {
+          const e = document.querySelector(what), t = performance.now() - t0;
+          if (e) at.push([closed ? 1 : 0, e.getBoundingClientRect().left, Number(getComputedStyle(e).opacity)]);
+          if (e && !closed && t > 150) { closed = 1; document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }
+          if ((closed && !e) || t > 5000) return done(at);
+          requestAnimationFrame(look);
+        };
+        look();
+      }), what);
+      await k.locator("nav .sub").first().click();
+      const drawer = await film(".drawer");
+      const [came, went] = [drawer.filter((x) => !x[0]), drawer.filter((x) => x[0])];
+      assert.ok(came.length > 2 && went.length > 2, `seen both ways: ${came.length}, ${went.length}`);
+      assert.ok(came.at(-1)[1] > 560, "it was still on its way");
+      went.slice(1).forEach((x, i) => assert.ok(x[1] >= went[i][1] - 0.5, `it goes only outwards: ${went.map((y) => Math.round(y[1]))}`));
+      await k.keyboard.press("Control+,");
+      const dialog = (await film(".dialog")).filter((x) => x[0]);
+      dialog.slice(1).forEach((x, i) => assert.ok(x[2] <= dialog[i][2] + 0.02, "it only fades"));
+      await k.close();
+    }],
     ["chat", async () => {
     const page = await browser.newPage({ colorScheme, viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1.5 });
     page.on("pageerror", (e) => problems.push(String(e)));

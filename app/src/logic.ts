@@ -93,9 +93,23 @@ export function initials(name: string): string {
 
 export const shortPath = (p: string) => p.replace(/^\/home\/[^/]+/, "~");
 
+const MIN = 60_000;
+/** It works, but nothing has come from it for longer than is usual: "step" while it thinks, "tool" while one runs. In 82,000 waits of
+ *  real sessions a half per cent of the first were over 4 minutes, and 15 of 26,000 tools over 10. Only for Claude, whose hooks tell
+ *  of every step; what its subagents do doesn't reach this clock, so not while some run. */
+export function quiet(r: Row, now: number): "step" | "tool" | null {
+  if (r.status !== "working" || r.agent !== "claude" || !r.since_ms || !r.activity) return null;
+  if (r.work.helpers.some((h) => h.ended === null) || r.work.flows.some((f) => f.ended === null)) return null;
+  const thinks = /^Thinking\b/.test(r.activity), gone = now - r.since_ms;
+  return thinks ? (gone > 4 * MIN ? "step" : null) : gone > 10 * MIN ? "tool" : null;
+}
+
 export function statusLine(r: Row): string {
   if (r.status === "waiting") return r.activity || words.needsYou;
   if (r.status === "exited") return words.exited;
+  if (r.failed && r.status === "idle") return words.errored(r.note);
+  const still = quiet(r, Date.now());
+  if (still) return still === "step" ? words.quiet : words.stillAt(r.activity);
   // Its own words say more than the command that runs right now: that one is in the chat.
   if (r.doing) return r.doing;
   if (r.status === "working") return lively(r.activity, r.name, r.since_ms, Date.now());
@@ -254,6 +268,35 @@ export function changed(text: string, cut: boolean): Line[] {
   return [...old.slice(0, head).map(as(" ")), ...old.slice(head, old.length - tail).map(as("-")), ...now.slice(head, now.length - tail).map(as("+")), ...old.slice(old.length - tail).map(as(" "))];
 }
 
+/** The part of a line that is another one now, when a line was changed and not replaced: at least a fifth of both is as it was. */
+export function middle(old: string, now: string): { old: [number, number]; now: [number, number] } | null {
+  const most = Math.min(old.length, now.length), long = Math.max(old.length, now.length);
+  if (long >= 500 || old === now) return null;
+  let head = 0;
+  while (head < most && old[head] === now[head]) head++;
+  let tail = 0;
+  while (tail < most - head && old.at(-1 - tail) === now.at(-1 - tail)) tail++;
+  const same = old.slice(0, head).trim().length + old.slice(old.length - tail).trim().length;
+  return same * 5 < Math.max(old.trim().length, now.trim().length) ? null : { old: [head, old.length - tail], now: [head, now.length - tail] };
+}
+/** For each line which part of it changed: as many lines out as came in stand for each other, one by one. */
+export function middles(lines: Line[]): ([number, number] | undefined)[] {
+  const out: ([number, number] | undefined)[] = lines.map(() => undefined);
+  for (let i = 0; i < lines.length; ) {
+    const run = (sign: string, from: number) => { let n = from; while (lines[n]?.sign === sign) n++; return n - from; };
+    const del = run("-", i), add = run("+", i + del);
+    if (del && del === add) for (let k = i; k < i + del; k++) {
+      const m = middle(lines[k]!.text, lines[k + del]!.text);
+      if (m) (out[k] = m.old), (out[k + del] = m.now);
+    }
+    i += del + add || 1;
+  }
+  return out;
+}
+
+/** What came after your own last message: not a guest's, nor another agent's. */
+export const sinceYours = (items: Item[]): Item[] => items.slice(items.findLastIndex((i) => i.kind === "you" && !i.from) + 1);
+
 export interface Change { path: string; edits: { lines: Line[]; cut: boolean }[]; add: number; del: number }
 /** What was changed in each file of this conversation; the file changed last comes first. */
 export function changes(items: Item[]): Change[] {
@@ -274,6 +317,27 @@ export function changes(items: Item[]): Change[] {
 
 /** As people type it in a search: no marks over the letters, and the Arabic letters that are often swapped are one. */
 const plain = (s: string) => s.normalize("NFKD").replace(/[\p{M}\u200e-\u200f\u2066-\u2069]/gu, "").replace(/ى/g, "ي").replace(/ة/g, "ه").toLowerCase();
+
+/** Where `typed` is in `text`, by the same letters as in every other search. */
+export function places(text: string, typed: string): [number, number][] {
+  const look = plain(typed.trim());
+  if (!look || !plain(text).includes(look)) return [];
+  let all = "";
+  const from: number[] = [];
+  let at = 0;
+  for (const c of text) {
+    const p = plain(c);
+    for (let i = 0; i < p.length; i++) from.push(at);
+    all += p;
+    at += c.length;
+  }
+  from.push(at);
+  const out: [number, number][] = [];
+  for (let i = all.indexOf(look); i >= 0; i = all.indexOf(look, i + look.length)) out.push([from[i]!, from[i + look.length]!]);
+  return out;
+}
+/** What of a message can be read on the page, near enough to count in: without the signs of Markdown and the addresses of links. */
+export const readable = (md: string): string => md.replace(/\]\([^)\n]*\)/g, "").replace(/^ *```.*$/gm, "").replace(/\*\*|`|^#+ /gm, "");
 
 /** Does what was typed find this? Each word has to be in it as it is: 1 at the start of its name, less anywhere else. */
 export function found(typed: string, [name = "", ...more]: string[]): number {

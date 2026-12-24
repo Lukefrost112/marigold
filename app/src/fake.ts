@@ -186,7 +186,7 @@ export const fake: Bridge = {
     setTimeout(() => {
       onMode?.({ session: name, mode: r.status === "waiting" ? null : (modes[name] ??= "auto") });
       if (have) {
-        const from = lengths[name] ?? 0, news: Item[] = location.search.includes("away") ? [{ kind: "reply", text: "Written while you were away.", cut: false }] : [];
+        const from = lengths[name] ?? 0, away = Number(new URLSearchParams(location.search).get("away") ?? -1), news: Item[] = away < 0 ? [] : Array.from({ length: away || 1 }, (_, i) => ({ kind: "reply", text: i ? `Part ${i + 1} of it.\n\nWith the numbers for **span ${i + 1}** below.` : "Written while you were away.", cut: false }));
         onChat?.({ session: name, generation: g, first: true, stamp: [1, have[1] + 1], missing: false, update: { from, items: news, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: 0 } });
         onQuestion?.({ session: name, question: r.status === "waiting" ? question : name === "research" && location.search.includes("ticks") ? TICKS(ticked) : null });
         return onMenu?.({ session: name, menu: null });

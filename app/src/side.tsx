@@ -7,7 +7,7 @@ import { bridge } from "./bridge";
 import { isGuest } from "./remote";
 import { t } from "./words";
 import { Markdown } from "./markdown";
-import { baseName, fileKind, parts, shortPath, type Change, type Line } from "./logic";
+import { baseName, fileKind, middles, parts, shortPath, type Change, type Line } from "./logic";
 import type { FileKind, Output, Shown } from "./types";
 import { Boundary, Button, cn, Icon, IconButton } from "./ui";
 
@@ -38,18 +38,25 @@ const MOST = 300;
 
 /** Changed lines, with a sign as well as a colour. */
 export function Lines({ lines, cut }: { lines: Line[]; cut: boolean }) {
+  const mids = useMemo(() => middles(lines), [lines]);
   return (
     <div className="lines" dir="ltr">
-      {lines.slice(0, MOST).map((l, i) => <div key={i} data-sign={l.sign}><i>{l.sign}</i>{l.text || " "}</div>)}
+      {lines.slice(0, MOST).map((l, i) => { const m = mids[i]; return <div key={i} data-sign={l.sign}><i>{l.sign}</i>{m && m[1] > m[0] ? <span>{l.text.slice(0, m[0])}<mark>{l.text.slice(...m)}</mark>{l.text.slice(m[1])}</span> : l.text || " "}</div>; })}
       {(cut || lines.length > MOST) && <div><i /><bdi>{t.moreInFile}</bdi></div>}
     </div>
   );
 }
 
 /** Every edit Claude made in this conversation, file by file. */
-function Changes({ list, onFile }: { list: Change[]; onFile: (path: string) => void }) {
+function Changes({ list: all, lately, onFile }: { list: Change[]; lately: Change[]; onFile: (path: string) => void }) {
+  // What it just did, when it did something; what you chose stays while this is open.
+  const [chosen, choose] = useState<boolean | null>(null);
+  const last = chosen ?? lately.length > 0;
+  const list = last ? lately : all;
   return (
-    <div className="scroller h-full overflow-auto pb-2" tabIndex={0} role="region" aria-label={t.changedFiles}>
+    <div className="flex h-full flex-col">
+    {all.length > 0 && <div role="group" aria-label={t.view} className="which">{([[true, t.changesLately], [false, t.changesAll]] as const).map(([is, name]) => <Button key={name} aria-pressed={last === is} onClick={() => choose(is)}>{name}</Button>)}</div>}
+    <div className="scroller min-h-0 flex-1 overflow-auto pb-2" tabIndex={0} role="region" aria-label={t.changedFiles}>
       {list.length === 0 && <p className="px-6 py-2 text-dim">{t.noChanges}</p>}
       {list.map((c) => (
         <section key={c.path} className="changed">
@@ -60,6 +67,7 @@ function Changes({ list, onFile }: { list: Change[]; onFile: (path: string) => v
           {c.edits.map((e, i) => e.lines.length > 0 ? <Lines key={i} lines={e.lines} cut={e.cut} /> : <small key={i} className="block px-6 pb-3">{t.notByLine}</small>)}
         </section>
       ))}
+    </div>
     </div>
   );
 }
@@ -156,10 +164,10 @@ function Nothing({ title, path, url }: { title: string; path?: string; url?: str
 
 /** One file, or every change Claude made in this conversation. */
 export type View = Output | "changes";
-interface SideProps { now: View; cwd: string; made: Output[]; files: Output[]; changes: Change[]; onPick: (o: View) => void; onClose: () => void; onKey: (key: string) => void; onError: (e: string) => void }
+interface SideProps { now: View; cwd: string; made: Output[]; files: Output[]; changes: Change[]; /** Those since your last message. */ lately?: Change[]; onPick: (o: View) => void; onClose: () => void; onKey: (key: string) => void; onError: (e: string) => void }
 
 /** The panel beside the chat: a file or artifact kept up to date while it is open, or the changes. */
-export function Side({ now, cwd, made, files, changes, onPick, onClose, onKey, onError }: SideProps) {
+export function Side({ now, cwd, made, files, changes, lately = [], onPick, onClose, onKey, onError }: SideProps) {
   const title = now === "changes" ? t.filesChanged(changes.length) : now.title;
   const menu = (
     <DropdownMenu.Root>
@@ -188,7 +196,7 @@ export function Side({ now, cwd, made, files, changes, onPick, onClose, onKey, o
       {now === "changes" ? (
         <>
           <header>{menu}<span className="flex-1" />{close}</header>
-          <div className="min-h-0 flex-1"><Changes list={changes} onFile={(path) => onPick([...made, ...files].find((o) => o.path === path) ?? { path, title: baseName(path), url: null, made: false })} /></div>
+          <div className="min-h-0 flex-1"><Changes list={changes} lately={lately} onFile={(path) => onPick([...made, ...files].find((o) => o.path === path) ?? { path, title: baseName(path), url: null, made: false })} /></div>
         </>
       ) : <FileView key={now.path} now={now} cwd={cwd} menu={menu} close={close} onKey={onKey} onError={onError} />}
     </section>

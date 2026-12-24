@@ -5,7 +5,7 @@ import { bridge } from "./bridge";
 import { Composer } from "./composer";
 import { t } from "./words";
 import { ordered } from "./arrange";
-import { since, statusLine } from "./logic";
+import { since, statusLine, quiet } from "./logic";
 import { Dots, Icon, State } from "./ui";
 import { done, setVoiceNames, useVoice, useVoiceEvents, voice } from "./voice";
 
@@ -43,7 +43,7 @@ function Shown() {
   return (
     <div className="barframe flex h-full flex-col justify-center gap-2 bg-panel px-3" data-busy={heard.kind === "listening" || heard.kind === "writing" || row.status === "working" || undefined}>
       <div className="flex items-center gap-2 ps-3" data-tauri-drag-region>
-        <State status={row.status} />
+        <State status={row.status} failed={row.failed} still={!!quiet(row, Date.now())} />
         <label className="relative flex min-w-0 items-center gap-1 rounded-lg px-1 font-semibold hover:bg-lift has-focus-visible:outline-2">
           <span className="cut" dir="auto">{row.name}</span><Icon i={ArrowDown01Icon} size={16} />
           <select aria-label={t.barSession} value={row.name} className="absolute inset-0 w-full bg-panel text-text opacity-0" onChange={(e) => (setName(e.target.value), localStorage.setItem("bar", e.target.value), setError(null))}>

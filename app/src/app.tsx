@@ -8,7 +8,7 @@ import { began, came, ended, leave, slow, useGoing } from "./commands";
 import { MenuCard } from "./menu";
 import { Ask, Conversation, Problem, Queue } from "./chat";
 import { Composer } from "./composer";
-import { applyUpdate, baseName, changes as allChanges, fileKind, found, madeBy, modelName, outputs, pressed, shortPath, statusLine } from "./logic";
+import { applyUpdate, baseName, changes as allChanges, fileKind, found, madeBy, modelName, outputs, pressed, shortPath, sinceYours, statusLine, quiet } from "./logic";
 import { ordered, sections, step } from "./arrange";
 import { Arrange, Face, ProjectDialog } from "./projects";
 import { onward, settle } from "./focus";
@@ -32,7 +32,7 @@ import type { Act } from "./actions";
 import type { Change, ChatEvent, Found, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
 import { IconButton, Boundary, Button, Icon, State, Tip } from "./ui";
 
-interface Chat { session: string; missing: boolean; items: Item[]; earlier: boolean; queue: string[]; wordless: number; model: string | null; stamp: Stamp | null }
+interface Chat { session: string; missing: boolean; items: Item[]; earlier: boolean; queue: string[]; wordless: number; model: string | null; stamp: Stamp | null; /** From this one of `items` on it came while you were in another session. */ news?: number }
 
 function useNow(): number {
   const [now, set] = useState(Date.now);
@@ -218,9 +218,12 @@ export function App() {
     const old = kept.current.get(e.session), had = old?.items ?? [], from = e.update?.from ?? 0;
     // A part of something this window has not got: ask for all of it.
     if (from > had.length) return kept.current.delete(e.session), void (e.session === watching.current && setLost((n) => n + 1));
+    // What came while you were in another session begins here.
+    const grew = e.update ? from + e.update.items.length > had.length : false;
+    const news = e.first ? (had.length && grew ? had.length : undefined) : old?.news;
     const now: Chat = e.missing || !e.update
       ? { session: e.session, missing: e.missing, items: [], earlier: false, queue: [], wordless: 0, model: null, stamp: null }
-      : { session: e.session, missing: false, items: e.update.items.length || from < had.length ? applyUpdate(had, e.update) : had, earlier: e.update.earlier, queue: e.update.queue ?? [], wordless: e.update.wordless ?? 0, model: e.update.model ?? old?.model ?? null, stamp: e.stamp ?? old?.stamp ?? null };
+      : { session: e.session, missing: false, items: e.update.items.length || from < had.length ? applyUpdate(had, e.update) : had, earlier: e.update.earlier, queue: e.update.queue ?? [], wordless: e.update.wordless ?? 0, model: e.update.model ?? old?.model ?? null, stamp: e.stamp ?? old?.stamp ?? null, news };
     kept.current.delete(e.session); // the last one looked at stands last
     kept.current.set(e.session, now);
     if (kept.current.size > 12) kept.current.delete(kept.current.keys().next().value!);
@@ -282,7 +285,13 @@ export function App() {
     setJump(null);
     let live = true;
     void turnTo(name, had?.stamp ?? null, () => live);
-    return () => ((live = false), void leave(name));
+    return () => {
+      live = false;
+      void leave(name);
+      // Seen now.
+      const c = kept.current.get(name);
+      if (c?.news !== undefined) kept.current.set(name, { ...c, news: undefined });
+    };
   }, [name, turnTo]);
   useEffect(() => void (lost && watching.current && turnTo(watching.current, null, () => true)), [lost, turnTo]);
 
@@ -313,8 +322,11 @@ export function App() {
     return all;
   }, [said, state, onWay, busy]);
   useEffect(() => void (said && name && arrived(name, said, chat?.queue ?? [])), [name, said, chat, onWay.length && now]);
+  // Among what is on its way it stands elsewhere, but it is the same thing.
+  const news = chat?.news !== undefined && said ? items!.indexOf(said[chat.news]!) : -1;
   const { made, files } = useMemo(() => outputs(items ?? []), [items]);
   const edits = useMemo(() => (side || (wide && overview) ? allChanges(items ?? []) : []), [items, side, wide, overview]);
+  const lately = useMemo(() => (side === "changes" ? allChanges(sinceYours(items ?? [])) : []), [items, side]);
   const cwd = row?.cwd ?? "/";
   const first: View | undefined = made[0] ?? (files.length ? "changes" : undefined);
   const open = useMemo(() => {
@@ -431,7 +443,7 @@ export function App() {
   const sendQueued = queued.length + wordless > 0 && row!.status === "working" && !locked ? () => (setError(null), void bridge.sendNow(row!.name, "").catch((e) => setError(String(e)))) : undefined;
   const beside = row && (terminal
     ? <TerminalPanel row={row} folders={folders} tab={tab} setTab={pickTab} grab={grab} onClose={toggleTerminal} />
-    : side && <Side now={side} cwd={cwd} made={made} files={files} changes={edits} onPick={setSide} onClose={hideSide} onKey={shortcut} onError={setError} />);
+    : side && <Side now={side} cwd={cwd} made={made} files={files} changes={edits} lately={lately} onPick={setSide} onClose={hideSide} onKey={shortcut} onError={setError} />);
   const covered = !!beside && !room;
   const showOverview = wide && overview && !beside;
   useMovesOver(pane, `${!!beside && room} ${showOverview}`);
@@ -452,7 +464,7 @@ export function App() {
       <div className="room">
         <Sidebar data={data} selected={selected} folded={folded} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={(p) => setSettings(p ?? "general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
         {!folded && <Edge onWidth={setListWidth} />}
-        <Leaving of={agentView && rows.some((r) => r.name === agentView.session) ? agentView : null}>{(a, open) => {
+        <Leaving turns of={agentView && rows.some((r) => r.name === agentView.session) ? agentView : null}>{(a, open) => {
           const of = rows.find((r) => r.name === a.session);
           return of && <Details open={open} session={of} which={a.which} now={now} onOpen={(which) => setAgentView({ session: a.session, which, from: a.which })} onBack={a.from && (() => setAgentView({ session: a.session, which: a.from! }))} onClose={() => setAgentView(null)} />;
         }}</Leaving>
@@ -497,7 +509,7 @@ export function App() {
                         {row.agent === "other" && <Button className="soft mt-4" onClick={() => (pickTab("claude", false), setSide(null), setTerminal(() => true))}>{t.showScreen}</Button>}
                       </Empty>
                     ) : (
-                      <Boundary of={items} fallback={<Empty title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} running={running} sent={onWay.find((w) => !w.queued)?.at} jump={jump} /></Boundary>
+                      <Boundary of={items} fallback={<Empty title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} running={running} sent={onWay.find((w) => !w.queued)?.at} jump={jump} news={news} own /></Boundary>
                     )}
                     <div className="dock">
                       <Opens>{error && <Problem onClose={() => (setError(null), settle())}>{error}</Problem>}</Opens>
@@ -627,7 +639,7 @@ function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onO
         <Command.Group heading={t.sessions}>
           {rows.map((r, i) => (
             <Command.Item key={r.name} value={`session ${r.name}`} keywords={[r.name, r.cwd]} onSelect={run(() => onSelect(r.name))}>
-              <State status={r.status} />
+              <State status={r.status} failed={r.failed} still={!!quiet(r, Date.now())} />
               <span className="cut max-w-[55%] flex-none" dir="auto">{r.name}</span>
               <small className="cut flex-1" dir="auto">{statusLine(r)}</small>
               {i < 9 && <small><kbd dir="ltr">Ctrl+{i + 1}</kbd></small>}

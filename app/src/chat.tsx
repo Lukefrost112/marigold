@@ -1,14 +1,15 @@
 import { Alert02Icon, ArrowDown02Icon, ArrowRight01Icon, BotIcon, CommandLineIcon, File01Icon, LayoutRightIcon, PencilEdit02Icon, PuzzleIcon, Search01Icon } from "@hugeicons/core-free-icons";
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bridge } from "./bridge";
 import { t } from "./words";
-import { asked, bareCommand, baseName, blocks, cards, changed, commandIn, fileKind, group, modelName, pressed, since, toolsLine, toolWords, type Block } from "./logic";
+import { asked, bareCommand, baseName, blocks, cards, changed, commandIn, fileKind, group, modelName, pressed, quiet, since, toolsLine, toolWords, type Block } from "./logic";
 import { CopyButton, Markdown, Open } from "./markdown";
 import { coloured, FILE_ICON, Lines } from "./side";
 import type { Item, Output, Question, Row, ToolItem } from "./types";
 import { focusChat, sinceOnward } from "./focus";
-import { appear, glide, Opens, Presence, resize, still } from "./motion";
+import { appear, glide, Opens, Presence, resize, still, zoom } from "./motion";
 import { lively } from "./verbs";
+import { Find, ranges, type Hit } from "./find";
 import { Button, cn, Dots, Icon, IconButton } from "./ui";
 
 const KINDS: Record<ReturnType<typeof group>, typeof ArrowRight01Icon> = { bash: CommandLineIcon, edit: PencilEdit02Icon, read: File01Icon, search: Search01Icon, agent: BotIcon, other: PuzzleIcon };
@@ -220,8 +221,11 @@ function gap(b: Block, before: Block | undefined): string {
 const FIRST = 16;
 const PAGE = 80;
 
+/** Where you were in each chat when you went to another one. */
+const spots = new Map<string, { count: number; end: boolean; key: string; off: number }>();
+
 /** `running`: a command is on its way since then, and Claude's status doesn't say so yet. `jump`: go to this one of `items`. */
-export function Conversation({ items, loading, earlier, row, now, running, sent, jump }: { items: Item[]; loading: boolean; earlier: boolean; row: Row; now: number; running?: number; /** You sent something, and Claude hasn't begun. */ sent?: number; jump?: { item: number } | null }) {
+export function Conversation({ items, loading, earlier, row, now, running, sent, jump, news = -1, own }: { items: Item[]; loading: boolean; earlier: boolean; row: Row; now: number; running?: number; /** You sent something, and Claude hasn't begun. */ sent?: number; jump?: { item: number } | null; /** What came while you were elsewhere begins with this one of `items`. */ news?: number; /** The session's own chat: it keeps your place, and can be searched. */ own?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -240,31 +244,40 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
   const [away, setAway] = useState(false);
   const [drawn, setDrawn] = useState(FIRST);
   const list = useMemo(() => blocks(items), [items]);
+  // What comes at the end takes nothing away at the beginning while somebody reads there.
+  const [long, setLong] = useState(list.length);
+  if (long !== list.length) {
+    if (!loading && !stick.current && list.length > long) setDrawn((n) => n + list.length - long);
+    setLong(list.length);
+  }
   const from = Math.max(0, list.length - drawn);
+  const fresh = news < 0 ? undefined : list.find((b) => Number(b.key.slice(1)) >= news)?.key;
   // It notes where it went: its own way down must not look like a person's, who comes back to the end.
   const bottom = () => {
     const el = box.current;
     if (el) (el.scrollTo({ top: el.scrollHeight }), (at.current = el.scrollTop));
   };
   // What comes while you watch: the page moves up for it, and it is there. What was here before you came doesn't arrive.
-  const seen = useRef<{ last: string | undefined } | null>(null);
+  const seen = useRef<{ last: string | undefined; fresh: string | undefined } | null>(null);
   useLayoutEffect(() => {
     if (loading) return;
     const el = inner.current!, before = seen.current, last = list.at(-1)?.key;
-    seen.current = { last };
+    seen.current = { last, fresh };
+    // It came while you were elsewhere: it is there.
+    if (fresh !== before?.fresh) return;
     const by = before ? list.length - list.findIndex((b) => b.key === before.last) - 1 : 0;
     // More than a few at once is another chat (after /clear, or a long wait), not news.
     if (!before || before.last === undefined || last === before.last || by < 1 || by > 4 || !stick.current || still()) return;
     const on = parseFloat(getComputedStyle(el).translate.split(" ")[1] ?? "0") || 0;
     // What is new is drawn before it is measured: with the height guessed for it, the page went down first and then up.
-    const fresh = [...el.querySelectorAll<HTMLElement>(":scope > .turn")].slice(-by);
-    for (const t of fresh) t.style.contentVisibility = "visible";
+    const come = [...el.querySelectorAll<HTMLElement>(":scope > .turn")].slice(-by);
+    for (const t of come) t.style.contentVisibility = "visible";
     // As far as the page really moves: a short chat stays where it is.
     const top = box.current!.scrollTop;
     bottom();
     const moved = box.current!.scrollTop - top, from = Math.min(on + Math.max(0, moved), 200);
     if (from > 1) glide(el, 0, from);
-    for (const t of fresh) appear(t);
+    for (const t of come) appear(t);
   }, [list, loading]);
   // Follow the end while the reader is at it; never pull them back down.
   useEffect(() => {
@@ -301,25 +314,78 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
     if (height.current) box.current!.scrollTop = box.current!.scrollHeight - height.current;
     height.current = 0;
   }, [drawn]);
-  const to = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    const i = jump ? list.findIndex((b) => b.key === `i${jump.item}`) : -1;
-    if (i < 0) return;
+  /** Go to this piece. `off`: so far under the upper edge; else its beginning is there. `hit`: to the place that was looked for in it. */
+  const to = useRef<{ key: string; off?: number; line?: boolean; hit?: Hit } | null>(null);
+  const goTo = (go: NonNullable<typeof to.current>): boolean => {
+    const i = list.findIndex((b) => b.key === go.key);
+    if (i < 0) return false;
     stick.current = false;
-    to.current = list[i]!.key;
+    to.current = go;
     if (i < from) setDrawn(list.length - i + 10);
-  }, [jump]);
+    return true;
+  };
+  useLayoutEffect(() => void (jump && goTo({ key: `i${jump.item}` })), [jump]);
+  // Back in a chat: where you were in it. One that is shorter now is another one (/clear).
+  const count = useRef(items.length);
+  if (!loading) count.current = items.length;
+  const came = useRef(false);
   useLayoutEffect(() => {
-    const el = to.current && inner.current!.querySelector<HTMLElement>(`:scope > [data-key="${to.current}"]`);
+    if (loading || came.current) return;
+    came.current = true;
+    const spot = own && spots.get(row.name);
+    if (spot && !spot.end && items.length >= spot.count) goTo({ key: spot.key, off: spot.off });
+  }, [loading]);
+  useLayoutEffect(() => {
+    if (!own) return;
+    const el = box.current!, all = inner.current!;
+    return () => {
+      if (!came.current) return;
+      const edge = el.getBoundingClientRect().top;
+      const first = [...all.querySelectorAll<HTMLElement>(":scope > .turn")].map((x) => [x, x.getBoundingClientRect()] as const).find(([, r]) => r.bottom > edge);
+      if (first) spots.set(row.name, { count: count.current, end: stick.current, key: first[0].dataset.key!, off: (first[1].top - edge) / zoom() });
+    };
+  }, []);
+  // You were at the end, and more came than fits: from where it begins.
+  useLayoutEffect(() => {
+    if (!fresh || !stick.current) return;
+    const line = inner.current!.querySelector(":scope > .new-here");
+    if (!line || inner.current!.getBoundingClientRect().bottom - line.getBoundingClientRect().top > box.current!.getBoundingClientRect().height) goTo({ key: fresh, off: 80, line: true });
+    else bottom();
+  }, [fresh]);
+  useLayoutEffect(() => {
+    const go = to.current, el = go && inner.current!.querySelector<HTMLElement>(`:scope > [data-key="${go.key}"]`);
     if (!el) return;
     to.current = null;
+    const mark = go.line ? el.previousElementSibling! : el;
+    const place = () => {
+      const frame = box.current?.getBoundingClientRect();
+      if (!frame || to.current) return;
+      if (go.off === undefined && !go.hit) return el.scrollIntoView();
+      let at = mark.getBoundingClientRect().top, off = go.off ?? 0;
+      if (go.hit) {
+        const all = ranges(el, go.hit.typed), r = all[Math.min(go.hit.nth, all.length - 1)]?.getBoundingClientRect();
+        // In the part of a long message that is folded away.
+        const fold = el.querySelector(".folded");
+        if (r && fold && r.bottom > fold.getBoundingClientRect().bottom) el.querySelector<HTMLElement>("button[aria-expanded=false]")?.click();
+        // Seen already: nothing moves.
+        if (r && r.top > frame.top + 60 && r.bottom < frame.bottom - 40) return;
+        if (r) (at = r.top), (off = frame.height / zoom() / 3);
+      }
+      box.current!.scrollTop += (at - frame.top) / zoom() - off;
+    };
     // What is off screen has a guessed height until it is drawn: look again when it has been.
-    el.scrollIntoView();
-    requestAnimationFrame(() => (el.scrollIntoView(), requestAnimationFrame(() => (el.scrollIntoView(), setAway(true)))));
-    if (!still()) el.querySelector(".you")?.animate([{ boxShadow: "0 0 0 2px var(--focus)" }, { boxShadow: "0 0 0 2px var(--focus)", offset: 0.5 }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1200 });
+    place();
+    requestAnimationFrame(() => (place(), requestAnimationFrame(() => {
+      place();
+      const b = box.current;
+      if (b) setAway(b.scrollHeight - b.scrollTop - b.clientHeight >= 60);
+    })));
+    if (!still() && go.off === undefined && !go.hit) el.querySelector(".you")?.animate([{ boxShadow: "0 0 0 2px var(--focus)" }, { boxShadow: "0 0 0 2px var(--focus)", offset: 0.5 }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1200 });
   });
+  const calm = quiet(row, now);
   return (
     <div className="relative min-h-0 flex-1">
+      {own && <Find list={list} drawn={drawn} box={box} inner={inner} earlier={earlier} onGo={goTo} />}
       <div
         ref={box}
         role="log"
@@ -349,15 +415,16 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
           <div ref={top} />
           {loading && <Loading />}
           {earlier && from === 0 && <small className="mb-6 block text-center">{t.earlier(t.agents[row.agent])}</small>}
-          {list.slice(from).map((b, i) => (
-            <div key={b.key} data-key={b.key} className={cn("turn", gap(b, list[from + i - 1]))}>{b.kind === "tools" ? <Tools tools={b.tools} /> : b.item.kind === "advice" ? <Advised item={b.item} now={now} /> : <Turn item={b.item} />}</div>
+          {list.slice(from).map((b, i) => (<Fragment key={b.key}>
+            {b.key === fresh && <div className="new-here" role="separator">{t.newHere}</div>}
+            <div data-key={b.key} className={cn("turn", gap(b, list[from + i - 1]))}>{b.kind === "tools" ? <Tools tools={b.tools} /> : b.item.kind === "advice" ? <Advised item={b.item} now={now} /> : <Turn item={b.item} />}</div></Fragment>
           ))}
           {/* There from the moment you send; it opens and closes, so the chat above it moves and doesn't jump. */}
           <Opens>{(row.status === "working" || running || sent) && (
             <div className="flex min-w-0 items-center gap-2.5 pt-5 text-dim" role="status">
-              <Dots />
+              <Dots still={!!calm} />
               {/* The word changes for the eye only: it isn't read out each time. */}
-              {running ? <span className="cut">{t.running}</span> : <Doing text={lively(row.status === "working" ? row.activity : "", row.name, row.status === "working" ? row.since_ms : sent ?? null, now)} said={(row.status === "working" && row.activity) || t.working} />}
+              {running ? <span className="cut">{t.running}</span> : calm ? <span className="cut" dir="auto">{calm === "step" ? t.quiet : t.stillAt(row.activity)}</span> : <Doing text={lively(row.status === "working" ? row.activity : "", row.name, row.status === "working" ? row.since_ms : sent ?? null, now)} said={(row.status === "working" && row.activity) || t.working} />}
               <small className="flex-none tabular-nums" aria-hidden>{since(running ?? (row.status === "working" ? row.since_ms : sent) ?? null, now)}</small>
             </div>
           )}</Opens>

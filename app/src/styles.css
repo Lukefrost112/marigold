@@ -154,6 +154,7 @@
   .row[data-s="waiting"][aria-current] { box-shadow: inset 0 0 0 2px var(--row-text); }
   .row[data-s="waiting"] small { color: inherit; }
   .row[data-s="waiting"] .state { color: var(--row-icon); }
+  .state[data-failed] { color: var(--danger); }
   .state { display: grid; place-items: center; flex: none; width: 24px; color: var(--dim); }
   /* Folded: a strip of initials, with the state under them. */
   nav.pane[data-folded] { width: 64px; }
@@ -322,6 +323,17 @@
   .lines i { width: 40px; flex: none; text-align: center; font-style: normal; color: var(--dim); user-select: none; }
   .lines [data-sign="+"] { background: var(--add); }
   .lines [data-sign="-"] { background: var(--del); }
+  .lines mark { color: inherit; border-radius: 3px; background: color-mix(in srgb, var(--code-word) 28%, transparent); }
+  .lines [data-sign="-"] mark { background: color-mix(in srgb, var(--danger) 28%, transparent); }
+  .which { display: flex; gap: 4px; padding: 0 20px 8px; }
+  /* What came while you were in another session. */
+  .new-here { display: flex; align-items: center; gap: 12px; margin-block: 28px -4px; font-size: 13px; line-height: 20px; color: var(--dim); }
+  .new-here::before, .new-here::after { content: ""; flex: 1; height: 1px; background: var(--outline-strong); }
+  .find-here { position: absolute; top: 8px; inset-inline-end: 20px; z-index: 5; width: min(320px, 100% - 40px); padding: 4px 4px 4px 16px; border-radius: 18px; background: var(--panel); box-shadow: var(--lifted), 0 0 0 1px var(--outline-strong); }
+  .find-here > div { display: flex; align-items: center; }
+  .find-here input { flex: 1; min-width: 0; background: none; outline: none; color: var(--text); }
+  .find-here small { flex: none; padding-inline: 8px 4px; font-variant-numeric: tabular-nums; }
+  .find-here > small { display: block; padding: 0 0 8px; }
   .changed { content-visibility: auto; contain-intrinsic-size: auto 200px; }
   .changed header { display: flex; align-items: baseline; gap: 12px; padding: 12px 24px 8px; }
   .changed header button { flex: 0 1 auto; }
@@ -354,6 +366,9 @@
 .dots { display: block; width: 24px; height: 12px; flex: none; overflow: hidden; }
 .dots i { display: block; width: 9600%; height: 100%; background: currentColor; mask: url("./orbit.svg") 0 0 / 100% 100% no-repeat; }
 .row small .dots, .queue header .dots { width: 16px; height: 8px; }
+/* Nothing has come from it for a while. */
+.dots[data-still] { opacity: 0.4; }
+.dots[data-still] i { animation: none !important; }
 @media (prefers-reduced-motion: no-preference) {
   .dots i { animation: orbit 3.2s steps(96) infinite; }
 }
@@ -401,15 +416,20 @@
   .grows { transform-origin: var(--radix-popper-transform-origin); animation: grow var(--s) var(--spring), show calc(var(--s) * 0.67) var(--spring); }
   .grows[data-state="closed"] { animation: hide calc(var(--s) * 0.6) var(--spring) forwards; pointer-events: none; }
   .tip[data-state="delayed-open"] { animation: show calc(var(--s) * 0.67) var(--spring); }
-  .dialog { animation: grow var(--m) var(--spring), show calc(var(--m) * 0.67) var(--spring); }
-  .dialog[data-state="closed"] { animation: hide calc(var(--m) * 0.6) var(--spring) forwards; pointer-events: none; }
-  .shade { animation: show var(--m) var(--spring); }
-  .shade[data-state="closed"] { animation: hide calc(var(--m) * 0.6) var(--spring) forwards; pointer-events: none; }
-  .drawer { animation: slide var(--l) var(--spring); }
-  .drawer[data-state="closed"] { animation: slid calc(var(--l) * 0.6) var(--spring) forwards; pointer-events: none; }
-  .shade:has(+ .drawer) { animation-duration: var(--l); }
-  .shade[data-state="closed"]:has(+ .drawer) { animation-duration: calc(var(--l) * 0.6); }
-  .shade:has(+ .find) { animation: none; }
+  /* These turn round half-way too, so they are transitions. Radix waits only for an animation before it takes them away: "stay" moves
+     nothing and lasts as long. */
+  .dialog { transition: scale var(--m) var(--spring), opacity calc(var(--m) * 0.67) var(--spring); }
+  .dialog[data-state="closed"] { scale: 0.96; opacity: 0; transition-duration: calc(var(--m) * 0.6); animation: stay calc(var(--m) * 0.6) forwards; pointer-events: none; }
+  @starting-style { .dialog[data-state="open"] { scale: 0.96; opacity: 0; } }
+  .shade { --t: var(--m); transition: opacity var(--t) var(--spring); }
+  .shade:has(+ .drawer) { --t: var(--l); }
+  .shade[data-state="closed"] { opacity: 0; transition-duration: calc(var(--t) * 0.6); animation: stay calc(var(--t) * 0.6) forwards; pointer-events: none; }
+  @starting-style { .shade[data-state="open"] { opacity: 0; } }
+  .drawer { transition: translate var(--l) var(--spring); }
+  .drawer[data-state="closed"] { translate: calc(100% + 12px); transition-duration: calc(var(--l) * 0.6); animation: stay calc(var(--l) * 0.6) forwards; pointer-events: none; }
+  @starting-style { .drawer[data-state="open"] { translate: calc(100% + 12px); } }
+  .shade:has(+ .find) { transition: none; animation: none; }
+  @starting-style { .shade[data-state="open"]:has(+ .find) { opacity: 1; } }
   /* Beside the chat: it comes while the chat moves over, with it (app.tsx). */
   .aside { animation: aside var(--l) var(--spring), show calc(var(--l) * 0.67) var(--spring); }
   .enter { animation: show calc(var(--m) * 0.67) var(--spring); }
@@ -421,9 +441,10 @@
   .btn, .go, .stop, .fold > svg, .part-head svg, .running-line > svg, .limit .bar > i, .phases b { transition: none; }
   :is(.dialog, .drawer, .shade, .cover) { animation: show 0.12s ease-out; }
 }
+::highlight(find) { background: color-mix(in srgb, var(--focus) 35%, transparent); }
+::highlight(find-now) { background: var(--focus); color: var(--panel); }
 @keyframes aside { from { translate: 48px 0; } }
-@keyframes slide { from { translate: calc(100% + 12px) 0; } }
-@keyframes slid { to { translate: calc(100% + 12px) 0; } }
+@keyframes stay { to { --stay: 1; } }
 @keyframes grow { from { scale: 0.96; } }
 @keyframes show { from { opacity: 0; } }
 @keyframes hide { to { opacity: 0; } }

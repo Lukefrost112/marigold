@@ -92,7 +92,7 @@ function Runs({ work, now, onOpen }: { work: Work; now: number; onOpen: Open }) 
   return (
     <Glide order={[...live.flows, ...live.helpers, ...live.jobs].map((x) => x.id).join() + !count(over)}>
       {count(live) > 0 && <ul className="runs">{lines(live)}</ul>}
-      {count(over) > 0 && <button type="button" aria-expanded={all} className="fold" data-glide="over" onClick={() => setAll(!all)}><Icon i={ArrowRight01Icon} size={16} /><small>{t.justFinished(count(over))}</small></button>}
+      {count(over) > 0 && <button type="button" aria-expanded={all} className="fold" data-glide="over" onClick={() => setAll(!all)}><Icon i={ArrowRight01Icon} size={16} /><small>{t.justFinished(count(over), over.flows.filter((f) => f.outcome === "failed").length)}</small></button>}
       <Opens>{all && count(over) > 0 && <ul className="runs">{lines(over)}</ul>}</Opens>
     </Glide>
   );

@@ -224,9 +224,9 @@ export function useLasting(so: boolean, ms: number, key: unknown) {
 
 /** Something that is on the page only while it's asked for, and still needs a way out: `of` stays what it was until that has ended.
     Give `open` to the dialog in it. */
-export function Leaving<T>({ of, children }: { of: T | null; children: (of: T, open: boolean) => ReactNode }) {
+export function Leaving<T>({ of, turns, children }: { of: T | null; /** Asked for again while it goes, it is the same one and turns round. Not for one that keeps what was typed in it. */ turns?: boolean; children: (of: T, open: boolean) => ReactNode }) {
   const [kept, keep] = useState({ of, on: of !== null, n: 0 });
-  if (of !== null ? of !== kept.of || !kept.on : kept.on) keep(of !== null ? { of, on: true, n: kept.on ? kept.n : kept.n + 1 } : { ...kept, on: false });
+  if (of !== null ? of !== kept.of || !kept.on : kept.on) keep(of !== null ? { of, on: true, n: kept.on || (turns && kept.of !== null) ? kept.n : kept.n + 1 } : { ...kept, on: false });
   useLayoutEffect(() => {
     if (kept.on || kept.of === null) return;
     const t = setTimeout(() => keep((k) => (k.on ? k : { ...k, of: null })), 400);

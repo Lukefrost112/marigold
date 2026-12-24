@@ -41,6 +41,8 @@ struct Row {
     cwd: String,
     agent: Agent,
     status: Status,
+    /// At its prompt because of an error; `note` says which.
+    failed: bool,
     activity: String,
     note: String,
     /// What it is doing, in its own words.
@@ -94,6 +96,7 @@ fn row(s: &SessionInfo, p: &SessionPrefs) -> Row {
         cwd: s.cwd.clone(),
         agent: Agent::of(&s.argv),
         status: work::shown_status(s),
+        failed: live::failed(s),
         activity: s.activity.clone(),
         note: s.note.clone(),
         doing: s.doing.clone(),
@@ -122,7 +125,17 @@ fn show_list(app: &AppHandle, db: &mut Shared, error: Option<String>, can_type: 
     }
 }
 
-/// How many wait for you stands in the window's title, so also in the taskbar and in Alt+Tab. One that begins to wait while
+/// The number on the taskbar button: one of the ten pictures side by side in badge.png (scripts/badge.mjs), 1 to 9 and "9+".
+#[cfg(windows)]
+fn badge(n: usize) -> Option<tauri::image::Image<'static>> {
+    const SIDE: usize = 32;
+    let all = tauri::image::Image::from_bytes(include_bytes!("../icons/badge.png")).ok()?;
+    let (row, at) = (all.width() as usize * 4, n.checked_sub(1)?.min(9) * SIDE * 4);
+    let one = all.rgba().chunks_exact(row).flat_map(|line| line[at..at + SIDE * 4].to_vec()).collect();
+    Some(tauri::image::Image::new_owned(one, SIDE as u32, SIDE as u32))
+}
+
+/// How many wait for you stands in the window's title and on its taskbar button, so also in Alt+Tab. One that begins to wait while
 /// you are in another program makes the taskbar button flash: no sound, and nothing in the way.
 fn ask_for_you(app: &AppHandle, before: Option<&Sessions>, now: &Sessions) {
     let waits = |s: &Sessions| s.rows.iter().filter(|r| r.status == Status::Waiting).map(|r| r.name.clone()).collect::<Vec<_>>();
@@ -133,6 +146,8 @@ fn ask_for_you(app: &AppHandle, before: Option<&Sessions>, now: &Sessions) {
         [one] => format!("{one} needs you · Marigold"),
         more => format!("{} sessions need you · Marigold", more.len()),
     });
+    #[cfg(windows)]
+    let _ = w.set_overlay_icon(badge(is.len()));
     // Not for those that waited already when it was opened.
     let new = was.is_some_and(|was| is.iter().any(|n| !was.contains(n)));
     if new && !test_run() && !w.is_focused().unwrap_or(true) {
