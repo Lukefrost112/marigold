@@ -47,7 +47,7 @@ A second pair of eyes attacked 0.1.30 with a changed guest. `tests/e2e/attacks.p
 - **Remove** takes everything away that was allowed, for the same key too. **A private session** keeps that through a new name while nothing is shared (`remote::renamed`).
 - **Private is the conversation**, not only the name and the program (`Rights::talks`, `live::talk`): ended and opened again under another name, a fork, what comes after `/clear` (`remote::goes_on`, said by the hook), and one chosen inside a shared session. One that goes on with "the last one" isn't there for the guest until its hook says which that is. A session started with what a private one said ("ask another agent") is private. The owner's "not private" counts for that program and the conversation it is in (`Rights::opened`), never for an older one that had the same name, nor for the one a fork comes from.
 - **What comes by itself** (a command that ended, another session's message) is the guest's once a guest wrote in that program, until the owner writes again.
-- **Not covered:** without Marigold's hooks, `/clear` and `/resume` inside a session aren't seen.
+- **Not covered:** without Marigold's hooks, `/clear` and `/resume` inside a session aren't seen. Nor is a fork of a private conversation started by hand through a shell (`sh -c "claude --fork-session …"`), nor a new conversation under a private name that began after Linux started anew and ended before anybody opened the share page, when it is opened under another name. Private sessions that ended before 0.1.33 are private by name only.
 - **A page** is reached on the exact address its program listens on.
 
 ## The guest's computer runs a job
