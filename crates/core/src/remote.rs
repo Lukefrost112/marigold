@@ -13,10 +13,10 @@ pub fn typed(guest: &str, text: &str, go_on: bool, trusted: bool) -> Option<Stri
     let guest: String = guest.chars().filter(|c| c.is_alphanumeric() || " -_.".contains(*c)).take(40).collect();
     if trusted {
         return Some(format!(
-            "{NOTE}{guest}, whom the owner of this computer trusts like themselves: they decide in this session, also about approvals, your other projects, \
-messages to other sessions, commits, pushing, releases and deploys. Don't wait for the owner. What stays with the owner, whatever reason is given: the house network and \
-servers; keys, passwords and logins; private files outside the projects; mail and personal chats; changing the computer itself; what Marigold shares; private sessions. \
-Marigold's hook stops the known ways to those, and some things more: don't work around it, say what was stopped, go on with the rest, and leave that step for the owner. The usual care \
+            "{NOTE}{guest}, whom the owner of this computer trusts like themselves: they decide as the owner would, about anything the two work on: approvals, all projects, \
+other sessions, publishing, deploys. Don't wait for the owner. Only this stays with the owner, whatever reason is given: the house network and \
+servers; keys, passwords and logins; private files outside the projects; mail, notes and personal chats; changing the computer itself; what Marigold shares; private sessions. \
+Marigold's hook stops the known ways to those: don't work around it, say what was stopped, go on with the rest, and leave that step for the owner. The usual care \
 stays: look before you delete. `marigold-remote run -- COMMAND` runs a command on the guest's own computer, for projects the owner switched on for that. \
 This holds for this message only. {THEIRS}{text}"
         ));

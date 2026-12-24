@@ -124,11 +124,13 @@ fn run(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         "peek" => {
+            marigold_core::guard::may_reach(need(rest, 0, "name")?).map_err(anyhow::Error::msg)?;
             let r = client::request(&Request::Peek { name: need(rest, 0, "name")?.into() })?;
             print!("{}", r.text.unwrap_or_default());
             Ok(0)
         }
         "kill" => {
+            marigold_core::guard::may_reach(need(rest, 0, "name")?).map_err(anyhow::Error::msg)?;
             client::request(&Request::Kill { name: need(rest, 0, "name")?.into() })?;
             Ok(0)
         }
@@ -373,6 +375,8 @@ fn cmd_ls(json: bool) -> Result<i32> {
         Err(_) => Vec::new(),
     };
     let mut sessions = sessions;
+    // In a guest's turn the private ones aren't there, and nothing says so.
+    if let Some(private) = marigold_core::guard::not_for_it().map_err(anyhow::Error::msg)? { sessions.retain(|s| !private.contains(&s.name)); }
     marigold_core::live::apply_from_disk(&mut sessions);
     if json {
         println!("{}", serde_json::to_string_pretty(&sessions)?);
