@@ -101,7 +101,7 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
     sendNow: (name, text) => act(name, { say: { ...(text ? said(text) : { text: "", pics: [] }), now: true } }),
     arrange: no, menuChoose: no, menuKey: no, menuClose: no, startSession: no, renameSession: no, stopSession: no, restartSession: no,
     removeSession: no, restoreSessions: no, letGo: no, askSend: no, openTerminal: no, termOpen: no, termInput: no, termResize: no, termDrawn: no, termClose: no, expandFolder: no, folders: no, browse: no, suggestName: no, skills: no, screen: no, setHooks: no, setSkill: no, setPlugin: no, makeFolder: no,
-    askPlan: () => Promise.resolve(null), made: () => Promise.resolve([]), past: () => Promise.resolve([]),
+    askPlan: () => Promise.resolve(null), made: () => Promise.resolve([]), talks: () => Promise.resolve(null), past: () => Promise.resolve([]),
     interrupt: (name) => act(name, { interrupt: {} }),
     answer: (name, q, i) => act(name, { answer: { text: q.text, key: q.choices[i]!.key, label: q.choices[i]!.label } }),
     answerText: (name, q, answer) => (answer === null ? no() : act(name, { answer_text: { text: q.text, answer } })),

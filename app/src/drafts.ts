@@ -1,3 +1,4 @@
+import { play } from "./sounds";
 import { useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
 import { asCommand, isGeminis, went } from "./commands";
@@ -121,6 +122,7 @@ export async function sendDraft(name: string, now = false, agent: Agent = "other
   const back = command ? went(name, command.input, command.shell, working) : () => setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== way.id));
   // It leaves the box as it comes into the chat, in one picture. If it doesn't get there it is back, before what was typed since.
   setDraft(name, "");
+  void play("sent");
   for (const p of going) removePic(name, p.path);
   const again = () => {
     back();

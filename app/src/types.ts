@@ -114,6 +114,9 @@ export interface Output { path: string; title: string; url: string | null; made:
 /** One of those, from any session (crates/core/src/made.rs). `title`: empty when only its file's name says it. */
 export interface Found extends Output { session: string; at: number }
 
+/** One message from a session to another (crates/core/src/talks.rs). `cut`: only its beginning was kept. */
+export interface Talk { at: number; from: string; to: string; text: string; cut: boolean; state: "arrived" | "waits" | "too_late" | "gone" | "too_many" | "lost" }
+
 /** What an agent may do without asking (crates/core/src/mode.rs). */
 export type Mode = "manual" | "edits" | "plan" | "auto" | "bypass" | "dontask";
 /** The mode it is in now; `found` false: the session doesn't have the one that was asked for. */

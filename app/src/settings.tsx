@@ -2,6 +2,7 @@ import { Cancel01Icon, RefreshIcon, Search01Icon, Settings02Icon, SparklesIcon, 
 import { Dialog, Switch } from "radix-ui";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
+import { play } from "./sounds";
 import { setHooks, useSetup } from "./first";
 import { RemotePage } from "./share";
 import { t } from "./words";
@@ -13,13 +14,13 @@ import { Button, Icon, IconButton, cn, searchFirst } from "./ui";
 // General settings: kept in this window (localStorage), applied at once. No Save button.
 // ---------------------------------------------------------------------------
 
-export interface Prefs { theme: "system" | "light" | "dark"; size: 90 | 100 | 110 | 125; limits: boolean; updates: boolean }
+export interface Prefs { theme: "system" | "light" | "dark"; size: 90 | 100 | 110 | 125; limits: boolean; updates: boolean; sounds: boolean }
 const KEY = "marigold-prefs";
 // What it was called before 0.1.4: moved once.
 const OLD = "omni-prefs", old = localStorage.getItem(OLD);
 if (old && !localStorage.getItem(KEY)) localStorage.setItem(KEY, old);
 localStorage.removeItem(OLD);
-const DEFAULT: Prefs = { theme: "system", size: 100, limits: true, updates: true };
+const DEFAULT: Prefs = { theme: "system", size: 100, limits: true, updates: true, sounds: true };
 let prefs: Prefs = (() => {
   try {
     return { ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
@@ -107,6 +108,7 @@ function General() {
       <h3 className="label px-1">{t.looks}</h3>
       <Choice label={t.theme} value={p.theme} options={[["system", t.themeSystem], ["light", t.themeLight], ["dark", t.themeDark]]} onChange={(theme) => setPrefs({ theme })} />
       <Choice label={t.size} value={p.size} options={[[90, "90%"], [100, "100%"], [110, "110%"], [125, "125%"]]} onChange={(size) => setPrefs({ size })} />
+      <Toggle label={t.sounds} hint={t.soundsHint} on={p.sounds} onChange={(sounds) => (setPrefs({ sounds }), void play("sent"))} />
       <h3 className="label mt-4 px-1">{t.sidebar}</h3>
       <Toggle label={t.limitsName} hint={has.limits ? t.limitsHint : setup && !setup.claude && setup.gemini ? t.limitsHowGemini : t.limitsHow} on={p.limits} onChange={(limits) => setPrefs({ limits })} />
       {setup && <><h3 className="label mt-4 px-1">{t.claudeCode}</h3><Toggle label={t.hooksName} hint={failed ?? t.hooksHint} on={setup.hooks} onChange={(on) => (setFailed(null), void setHooks(on).catch((e) => setFailed(String(e))))} /></>}

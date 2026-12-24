@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which, Update } from "./types";
+import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which, Update, Talk } from "./types";
 import { isGuest, overTheLine, type Ctl, type Glance, type Remote, type Wire } from "./remote";
 
 /** Everything the page asks of the program behind it. */
@@ -59,6 +59,8 @@ export interface Bridge {
   openTerminal(name: string): Promise<void>;
   /** What every session made and changed, the newest first. */
   made(): Promise<Found[]>;
+  /** What the sessions said to each other, the newest last, and its stamp; null when that is still `have`. */
+  talks(have: string | null): Promise<[string, Talk[]] | null>;
   /** What is in a folder, or in the nearest one above it that is there. */
   browse(folder: string): Promise<Listing>;
   /** A new folder; its full path. */
@@ -188,6 +190,7 @@ const tauri: Bridge = {
   past: () => invoke("past"),
   openTerminal: (name) => invoke("open_terminal", { name }),
   made: () => invoke("made"),
+  talks: (have) => invoke("talks", { have }),
   browse: (folder) => invoke("browse", { folder }),
   makeFolder: (path) => invoke("make_folder", { path }),
   suggestName: (folder) => invoke("suggest_name", { folder }),

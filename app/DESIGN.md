@@ -232,6 +232,18 @@ What came out, and holds from here on:
   and code, and needs the width; a bubble round all of it would mark nothing.
 - **What goes away with the focus in it gives it back** ("Latest" once left the keys nowhere).
 
+## Between sessions (24 Dec)
+
+Akram: "like a group chat with mentions to each session so i can see the info moving about". A row above the sessions, there once one has
+written to another; it opens in the place of the chat (`talks.tsx`).
+
+- **One chat for all**, the newest last. Who wrote stands over it, whom it was for is the @name, in the colour of that session; both lead to it.
+- **Only read.** What you want to say to a session belongs in its own chat, where it counts as yours.
+- **What did not arrive says so**, in grey, never in yellow: the sessions settle it between them.
+- The log keeps 160 characters of a message; the hook of the sender keeps the rest (`crates/core/src/talks.rs`). What no hook saw ends in "…";
+  why is said on hover, because it holds for nearly all from before 0.1.41.
+- **A guest never sees it**: sessions that aren't shared write there too.
+
 New screen or action: add its task to `walk.plan.mjs` first. `page.check.mjs`, part `ux`, holds the rest down.
 
 ## Inside a subagent, workflow or command (21 Dec)

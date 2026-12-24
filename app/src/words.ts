@@ -292,6 +292,26 @@ export const t = {
   madeHere: "Made in this chat",
   filesHere: "Made and changed in this session",
   filesThere: "Made and changed in other sessions",
+
+  // What the sessions say to each other (talks.tsx)
+  talks: "Between sessions",
+  talksAbout: "What your sessions write to each other",
+  toWhom: (from: string, to: string) => `${its(from)} to ${its(to)}`,
+  everyone: "All sessions",
+  talksOf: (who: string | null) => `Whose messages: ${who ? its(who) : "all sessions"}`,
+  goToSession: (name: string) => `Go to ${its(name)}`,
+  talkOf: (name: string) => `From ${its(name)}`,
+  earlierTalks: "Show earlier messages",
+  newTalks: "New messages",
+  allText: "Show all",
+  lessText: "Show less",
+  talkCut: "Only the beginning was kept",
+  fates: { waits: "Waits until it is free", too_late: "Not delivered: it stayed busy", gone: "Not delivered: the session had ended", too_many: "Not sent: too many messages in ten minutes", lost: "Not delivered" },
+  clock: (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+  day: (ms: number) => {
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86_400_000);
+    return days === 0 ? "Today" : days === 1 ? "Yesterday" : new Date(ms).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  },
   lookingThere: "Looking in the other sessions…",
   notThere: "Could not look in the other sessions",
   thisSession: (name: string) => `This session, ${its(name)}`,
@@ -424,6 +444,8 @@ export const t = {
   themeDark: "Dark",
   size: "Size",
   sidebar: "Sidebar",
+  sounds: "Sounds",
+  soundsHint: "When you send, and when a session finishes, needs you or stops with an error",
   limitsName: "Limits",
   limitsHint: "How much of the week is used",
   limitsHow: "Nothing to show yet. For Claude, in Linux: marigold setup --limits",

@@ -1,14 +1,15 @@
 import { expect, test, vi } from "vitest";
 vi.mock("./bridge", () => ({ bridge: {} }));
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-import { applyUpdate, asked, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine } from "./logic";
+import { applyUpdate, asked, grouped, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine } from "./logic";
 import orbit from "./orbit.svg?raw";
 import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
 import { ICONS } from "./icons";
 import { asCommand, began, came, ended, leave, goingIn as goingOf, menuKeys, suggest, went } from "./commands";
 import { stillOnWay, withPaths, type OnWay } from "./drafts";
-import type { Flow, Helper, Item, Row, ToolItem } from "./types";
+import type { Flow, Helper, Item, Row, Talk, ToolItem } from "./types";
+import { follow, type Sound } from "./sounds";
 import { lively, VERBS, verb } from "./verbs";
 
 const tool = (name: string, summary = ""): ToolItem => ({ kind: "tool", id: name + summary, name, summary, detail: { text: "", cut: false }, files: [], made: null, result: null });
@@ -336,4 +337,24 @@ test("finding words in a message", () => {
   expect(cut("في المكتبة", "مكتبه")).toEqual(["مكتبة"]);
   expect([places("abc", " "), places("abc", "x")]).toEqual([[], []]);
   expect(readable("## Why\n**Bold** and `code` in [the plot](https://a.b/bold)")).toBe("Why\nBold and code in [the plot");
+});
+test("messages between sessions: by day, and together what one wrote in a row", () => {
+  const m = (at: Date, from: string): Talk => ({ at: +at, from, to: "x", text: "", cut: false, state: "arrived" });
+  const all = [m(new Date(2026, 0, 1, 23, 58), "a"), m(new Date(2026, 0, 2, 0, 1), "a"), m(new Date(2026, 0, 2, 0, 5), "a"), m(new Date(2026, 0, 2, 0, 6), "b"), m(new Date(2026, 0, 2, 0, 20), "b")];
+  expect(grouped(all).map((d) => d.runs.map((r) => r.from + r.all.length))).toEqual([["a1"], ["a2", "b1", "b1"]]);
+});
+test("a sound for what is new, one at a time", () => {
+  vi.useFakeTimers();
+  const heard: Sound[] = [], hear = follow((s) => heard.push(s), (name) => name === "seen");
+  const r = (name: string, status: Row["status"], more: Partial<Row> = {}): Row => one({ name, status, note: "Done", ...more });
+  const look = (...rows: Row[]) => (hear({ rows, projects: [], error: null } as never), vi.advanceTimersByTime(100));
+  const then = () => (vi.advanceTimersByTime(2000), heard.splice(0));
+  look(r("a", "waiting"), r("b", "idle")); expect(then()).toEqual([]); // so it was when the window opened
+  look(r("a", "working"), r("b", "working"), r("seen", "working")); expect(then()).toEqual([]);
+  look(r("a", "waiting"), r("b", "idle"), r("seen", "idle")); expect(then()).toEqual(["needs"]);
+  look(r("a", "working"), r("b", "working"), r("seen", "working")); look(r("a", "working"), r("b", "idle"), r("seen", "idle")); expect(then()).toEqual(["finished"]);
+  look(r("a", "working"), r("b", "working"), r("seen", "working")); look(r("a", "idle"), r("b", "working"), r("seen", "idle")); look(r("a", "working"), r("b", "working")); expect(then()).toEqual([]); // for a moment only, or in front of you
+  look(r("a", "idle", { note: "" }), r("b", "idle", { failed: true })); expect(then()).toEqual(["stopped"]);
+  look(r("a", "idle", { note: "" }), r("b", "idle", { failed: true })); expect(then()).toEqual([]);
+  vi.useRealTimers();
 });

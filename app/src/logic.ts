@@ -1,6 +1,6 @@
 import { lively } from "./verbs";
 import { t as words } from "./words";
-import type { ChatEvent, FileKind, Item, Output, Row, ToolItem } from "./types";
+import type { ChatEvent, FileKind, Item, Output, Row, ToolItem, Talk } from "./types";
 
 /** A chat as it is drawn: tool calls in a row fold into one line. */
 export type Block = { kind: "item"; item: Exclude<Item, ToolItem>; key: string } | { kind: "tools"; tools: ToolItem[]; key: string };
@@ -83,6 +83,20 @@ export function since(ms: number | null, now: number): string {
   if (s < 60) return ago.s(s);
   if (s < 3600) return ago.m(Math.floor(s / 60));
   return s < 86400 ? ago.h(Math.floor(s / 3600)) : ago.d(Math.floor(s / 86400));
+}
+
+/** By day, and in each what one session wrote in a row without a break of five minutes. */
+export function grouped(all: Talk[]): { day: string; at: number; runs: { from: string; at: number; all: Talk[] }[] }[] {
+  const days: ReturnType<typeof grouped> = [];
+  for (const m of all) {
+    const day = new Date(m.at).toDateString();
+    let d = days.at(-1);
+    if (d?.day !== day) days.push((d = { day, at: m.at, runs: [] }));
+    const r = d.runs.at(-1);
+    if (r?.from === m.from && m.at - r.all.at(-1)!.at < 5 * MIN) r.all.push(m);
+    else d.runs.push({ from: m.from, at: m.at, all: [m] });
+  }
+  return days;
 }
 
 export function initials(name: string): string {

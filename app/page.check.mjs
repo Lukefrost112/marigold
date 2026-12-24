@@ -912,6 +912,59 @@ try {
         await k.close();
       }
     }],
+    ["between", async () => {
+      const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      k.on("pageerror", (e) => problems.push(String(e)));
+      k.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+      await k.goto(at);
+      await k.locator('nav button.row[aria-label^="footbridge ("]').waitFor();
+      assert.equal(await k.locator(".talks-row").count(), 0, "nothing said, no row");
+      await k.goto(`${at}/?talks`);
+      await k.evaluate(() => (document.documentElement.style.zoom = "0.9"));
+      const open = k.getByRole("button", { name: /^Between sessions\. notes to footbridge: The tide/ });
+      await open.click();
+      const log = k.getByRole("log", { name: "Between sessions" });
+      await log.getByText("The tide is lowest").waitFor();
+      assert.equal(await open.getAttribute("aria-current"), "true"); assert.equal(await k.locator("nav .rows [aria-current]").count(), 0);
+      const atEnd = () => log.evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight < 3);
+      assert.ok(await atEnd(), "it opens at the end");
+      await log.getByText("Waits until it is free").waitFor(); await log.getByText("Not delivered: it stayed busy").waitFor(); await log.getByTitle("Only the beginning was kept").waitFor();
+      await k.waitForTimeout(400); await k.screenshot({ path: `shots/between-${colorScheme}.png` });
+      const tall = () => log.locator(".talk-text", { hasText: "short spans" }).evaluate((e) => e.clientHeight);
+      const was = await tall(); await log.getByRole("button", { name: "Show all" }).click(); assert.ok((await tall()) > was); await log.getByRole("button", { name: "Show less" }).click();
+      await log.evaluate((b) => (b.scrollTop = b.scrollHeight)); await k.waitForTimeout(100);
+      // Further up, a new one doesn't move what you read; at the end it does.
+      for (let i = 0; i < 100; i++) await k.evaluate((i) => window.talk({ text: `Number ${i} of many`, from: i % 9 ? "notes" : "research" }), i);
+      await log.getByText("Number 99 of many").waitFor(); assert.ok(await atEnd(), "it stays at the end");
+      const top = await log.evaluate((b) => (b.scrollTop -= 700, b.scrollTop)); await k.waitForTimeout(100);
+      await k.evaluate(() => window.talk({ text: "One more" }));
+      await k.getByRole("button", { name: "New messages" }).click(); assert.ok(await atEnd()); assert.ok(top > 0);
+      await log.evaluate((b) => (b.scrollTop = 0)); const seen = log.getByText("Number 25 of many"), y = (await seen.boundingBox()).y;
+      await log.getByRole("button", { name: "Show earlier messages" }).click(); await log.getByText("Number 0 of many").waitFor(); assert.ok(Math.abs((await seen.boundingBox()).y - y) < 60, "what you read stays");
+      // One session's, and to it.
+      await k.getByRole("button", { name: "Whose messages: all sessions" }).click(); await k.getByRole("menuitem", { name: "shopfront" }).click();
+      await k.waitForFunction(() => document.querySelectorAll(".talk-said").length === 1);
+      await log.getByRole("button", { name: "@shopfront" }).click();
+      await k.getByRole("textbox", { name: "Message shopfront" }).waitFor(); assert.equal(await log.count(), 0);
+      await k.keyboard.press("Control+k"); await k.keyboard.type("between"); await k.keyboard.press("Enter"); await log.waitFor();
+      await log.focus(); await k.keyboard.press("Escape"); await k.getByRole("textbox", { name: "Message shopfront" }).waitFor();
+      await k.close();
+    }],
+    ["sounds", async () => {
+      const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      k.on("pageerror", (e) => problems.push(String(e)));
+      k.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+      await k.goto(at);
+      await k.locator('nav button.row[aria-label^="footbridge ("]').click();
+      const say = async (text) => { const box = k.getByRole("textbox", { name: "Message footbridge" }); await box.fill(text); await box.press("Enter"); await k.waitForTimeout(500); };
+      const heard = () => k.evaluate(() => (window.heard ?? []).splice(0));
+      await say("One"); assert.deepEqual(await heard(), ["sent"]);
+      await k.keyboard.press("Control+,"); await k.getByRole("switch", { name: "Sounds" }).click(); await k.waitForTimeout(200);
+      await k.screenshot({ path: `shots/sounds-${colorScheme}.png` });
+      await k.keyboard.press("Escape"); await say("Two"); assert.deepEqual(await heard(), []);
+      for (const s of ["sent", "finished", "needs", "stopped"]) assert.equal((await k.request.get(`${at}sounds/${s}.wav`)).headers()["content-type"].split("/")[0], "audio");
+      await k.close();
+    }],
     ["finding", async () => {
       const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
       k.on("pageerror", (e) => problems.push(String(e)));

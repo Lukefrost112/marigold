@@ -1,7 +1,7 @@
 import type { Bridge } from "./bridge";
 import { fileKind } from "./logic";
 import type { Line, Of, Remote, Wire, Lent } from "./remote";
-import type { Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work } from "./types";
+import type { Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work, Talk } from "./types";
 
 const now = Date.now();
 /** A Gemini session's conversation, read from agy's transcript like Claude's. */
@@ -173,6 +173,16 @@ async function command(session: string, input: string) {
 
 /** ?before: these were open before the restart. */
 const left = location.search.includes("before") ? [{ name: "tide-tables", cwd: "/home/you/projects/tide-tables" }, { name: "recipe-scaler", cwd: "/home/you/projects/recipes" }, { name: "garden-planner", cwd: "/home/you/projects/garden" }] : [];
+
+const HOUR = 3_600_000;
+const talks: Talk[] = [
+  { at: Date.now() - 26 * HOUR, from: "old-notes", to: "notes", text: "The tables for spring are in `tides.csv`.", cut: false, state: "arrived" },
+  { at: Date.now() - 2 * HOUR, from: "footbridge", to: "research", text: "Which load does the code ask for on a footbridge? I have **5 kN/m²** and want to be sure.", cut: false, state: "arrived" },
+  { at: Date.now() - 2 * HOUR + 90_000, from: "research", to: "footbridge", text: "5 kN/m² is right for short spans. Above 10 m it may be less:\n\n" + Array.from({ length: 16 }, (_, i) => `- span ${10 + i} m: ${(5 - i / 10).toFixed(1)} kN/m²`).join("\n"), cut: false, state: "arrived" },
+  { at: Date.now() - 2 * HOUR + 100_000, from: "research", to: "shopfront", text: "Do you still need the numbers?", cut: false, state: "too_late" },
+  { at: Date.now() - 60_000, from: "notes", to: "footbridge", text: "The tide is lowest at 14:20 on Saturday, so the feet of the bridge can be measured then", cut: true, state: "waits" },
+];
+(window as unknown as { talk: (m: Partial<Talk>) => void }).talk = (m) => void talks.push({ at: Date.now(), from: "notes", to: "footbridge", text: "", cut: false, state: "arrived", ...m });
 
 export const fake: Bridge = {
   sessions: async () => ({ rows: location.search.includes("setup=") || location.search.includes("first") ? [] : rows, projects: location.search.includes("setup=") || location.search.includes("first") ? [] : projects, error: /setup=no-(wsl|linux|helper)/.test(location.search) ? "could not start wsl.exe" : null, left, can_type: !location.search.includes("locked") }),
@@ -427,6 +437,8 @@ export const fake: Bridge = {
   removeSession: async (name) => void calls.push(`remove ${name}`),
   folders: async () => ({ recent: ["/home/me/Projects/footbridge", "/home/me/Projects/notes", "/home/me/Projects/shopfront", "/home/me"] }),
   openTerminal: async (name) => void calls.push(`terminal ${name}`),
+  // ?talks: they have said something to each other.
+  talks: async (have) => (!location.search.includes("talks") || have === String(talks.length) ? null : [String(talks.length), [...talks]]),
   made: async () => {
     await new Promise((r) => setTimeout(r, 300));
     if (location.search.includes("nomade")) throw "the keeper does not answer";

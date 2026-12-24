@@ -13,7 +13,7 @@ import { count, ICON, running, said, size } from "./work";
 import { Glide, useFinished, useUnseen } from "./motion";
 import { Icon, IconButton, State, Tip } from "./ui";
 
-interface Props { data: Sessions | null; selected: string | null; folded: boolean; now: number; onSelect: (name: string) => void; onFold: () => void; onSearch: () => void; onNew: () => void; onSettings: (page?: "remote") => void; onAct: ComponentProps<typeof RowMenu>["run"]; onAgent: (session: Row, which: Which) => void; onNewIn: (p: Project) => void; onProject: (p: Project | "new") => void; /** The key to this one, for a moment. */ hint: { name: string; key: string } | null }
+interface Props { /** The row above the sessions: what they say to each other. */ talks?: ReactNode; data: Sessions | null; selected: string | null; folded: boolean; now: number; onSelect: (name: string) => void; onFold: () => void; onSearch: () => void; onNew: () => void; onSettings: (page?: "remote") => void; onAct: ComponentProps<typeof RowMenu>["run"]; onAgent: (session: Row, which: Which) => void; onNewIn: (p: Project) => void; onProject: (p: Project | "new") => void; /** The key to this one, for a moment. */ hint: { name: string; key: string } | null }
 
 /** Which projects are folded: this window's own business, so kept here. */
 function useFolded(): [Set<string>, (name: string) => void] {
@@ -30,7 +30,7 @@ function useFolded(): [Set<string>, (name: string) => void] {
 /** What a session is held over: a part's title (`over` null), or the upper or lower half of another session. */
 interface Target { key: string; over: string | null; below: boolean; change: Change }
 
-export function Sidebar({ data, selected, folded, now, onSelect, onFold, onSearch, onNew, onSettings, onAct, onAgent, onNewIn, onProject, hint }: Props) {
+export function Sidebar({ data, selected, folded, now, onSelect, onFold, onSearch, onNew, onSettings, onAct, onAgent, onNewIn, onProject, hint, talks }: Props) {
   const { sections, projects, arrange } = useArrange();
   const [closed, flip] = useFolded();
   const [held, setHeld] = useState<Row | null>(null);
@@ -68,6 +68,7 @@ export function Sidebar({ data, selected, folded, now, onSelect, onFold, onSearc
         <IconButton label={t.keyed(folded ? t.showSidebar : t.foldSidebar, "Ctrl+B")} i={SidebarLeftIcon} onClick={onFold} />
       </header>
       {!folded && data && data.rows.length > 0 && data.left && data.left.length > 0 && <AgainCard left={data.left} />}
+      {talks}
       <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={(e) => setHeld(data?.rows.find((r) => r.name === e.active.id) ?? null)} onDragMove={over} onDragCancel={end} onDragEnd={dropped}>
         <div className="rows scroller" data-holding={held ? "" : undefined}>
         <Glide order={order} view={folded} put={put.current && performance.now() - put.current.at < 1500 ? `row ${put.current.name}` : null}>

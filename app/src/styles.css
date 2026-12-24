@@ -764,6 +764,27 @@
   .row[data-s="waiting"] .face:not([data-tag]) { color: var(--row-text); background: color-mix(in srgb, var(--row-text) 12%, transparent); }
   nav[data-folded] .row .face { margin: 0 0 2px; }
   .head > .face { margin: 0 12px 0 0; }
+
+  /* What the sessions write to each other (talks.tsx): one group chat, in the greys; a name has its session's colour. */
+  .talks-at { flex: none; padding: 4px 12px 0; }
+  .talks-at .row { margin: 0; }
+  .talks { height: 100%; overflow-y: auto; padding: 0 22px 24px; display: flex; flex-direction: column; }
+  .talks > :first-child { margin-top: auto; }
+  .talks > section, .talks > button { flex: none; width: 100%; max-width: 760px; margin-inline: auto; }
+  .talks > button { width: auto; flex: none; }
+  .talks-day { margin: 20px 0 8px; text-align: center; font-size: 13px; font-weight: 400; color: var(--dim); }
+  .talk-by { display: flex; gap: 12px; padding-block: 8px; }
+  .talk-by > .face { margin-top: 2px; }
+  .talk-by header { display: flex; align-items: baseline; gap: 8px; }
+  .talk-by .who { font-weight: 600; }
+  .talk-by button.who:hover, .talk-by button.at:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .talk-by time { flex: none; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .talk-said { padding-block: 2px 8px; }
+  .talk-said:not([data-state="arrived"]) .talk-text { color: var(--dim); }
+  .at { max-width: 100%; font-weight: 600; overflow-wrap: anywhere; color: var(--dim); }
+  .at[data-tag] { color: var(--tag); }
+  .talk-text.short { max-height: 220px; overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
+  .talks-new { position: absolute; bottom: 16px; left: 50%; translate: -50% 0; }
   .tag-dot { flex: none; width: 14px; height: 14px; margin: 0 3px; border-radius: 50%; background: var(--tag); }
   .icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 16px; }
   .icon-grid button { display: grid; place-items: center; height: 44px; border-radius: 12px; }

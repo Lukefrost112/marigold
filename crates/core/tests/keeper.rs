@@ -166,7 +166,8 @@ fn resize_right_after_attach_survives_the_nudge() {
     // The GUI attaches with a default size and sends its real size at once; the
     // keeper's redraw nudge must not put the old attach size back (13 Nov bug).
     keeper();
-    create("sizer2", "read x; stty size; read y");
+    // It looks when the nudge is long over: in the middle of it the size is another for a moment.
+    create("sizer2", "read x; sleep 1; stty size; read y");
     let mut conn = client::attach("sizer2", 80, 24).unwrap();
     conn.resize(150, 40).unwrap(); // no wait: races the nudge on purpose
     std::thread::sleep(Duration::from_millis(300));

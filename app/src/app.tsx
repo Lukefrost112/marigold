@@ -1,4 +1,4 @@
-import { UserMultiple02Icon, LinkSquare02Icon, Add01Icon, AiBrain01Icon, FolderAddIcon, Mic01Icon, PinIcon, PinOffIcon, Settings02Icon, SmileIcon, StopIcon, SparklesIcon, ComputerTerminal01Icon, DashboardSquare02Icon, Files01Icon, Search01Icon, SidebarLeftIcon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon, UserMultiple02Icon, LinkSquare02Icon, Add01Icon, AiBrain01Icon, FolderAddIcon, Mic01Icon, PinIcon, PinOffIcon, Settings02Icon, SmileIcon, StopIcon, SparklesIcon, ComputerTerminal01Icon, DashboardSquare02Icon, Files01Icon, Search01Icon, SidebarLeftIcon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { Command } from "cmdk";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -21,6 +21,8 @@ import { Edge, useListWidth } from "./edge";
 import { Sidebar } from "./sidebar";
 import { Start } from "./start";
 import { NoSessions, OldService, OpenAgain, SetUp, useSetup } from "./first";
+import { Talks, TalksRow, useTalks } from "./talks";
+import { follow, play } from "./sounds";
 import { Settings, useUpdates, type SettingsPage } from "./settings";
 import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
@@ -83,6 +85,9 @@ export function App() {
   const data = useSessions();
   useEffect(() => setVoiceNames([...(data?.rows ?? []).map((r) => r.name), ...(data?.projects ?? []).map((p) => p.name)]), [data]);
   const setup = useSetup();
+  const looksAt = useRef<string | null>(null);
+  const listen = useRef(follow((s) => void play(s), (name) => document.hasFocus() && looksAt.current === name));
+  useEffect(() => listen.current(data), [data]);
   const now = useNow();
   const [selected, setSelected] = useState<string | null>(() => localStorage.getItem("selected"));
   const [shownChat, setChat] = useState<Chat | null>(null);
@@ -91,6 +96,8 @@ export function App() {
   const [question, setQuestion] = useState<Question | null>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const talked = useTalks();
+  const [between, setBetween] = useState(false);
   const [wideFolded, setWideFolded] = useStored("folded", false);
   const [side, setSide] = useState<View | null>(null);
   // Too narrow for an open sidebar: it stays folded, and folds again after a choice.
@@ -125,6 +132,7 @@ export function App() {
     onward();
     settling();
     setSelected(name);
+    setBetween(false);
     setPeek(false);
     if (main.current!.clientWidth < ROOM) setTerminal(() => false); // it would cover what you chose
     before.current = null; // on to its message box
@@ -146,6 +154,7 @@ export function App() {
   const show = useCallback((o: View) => {
     opener.current = document.activeElement;
     setSide(o);
+    setBetween(false);
     setTerminal(() => false);
   }, [setTerminal]);
   const hideSide = useCallback(() => {
@@ -271,6 +280,7 @@ export function App() {
   }, [data, rows]);
   const gone = started.current && !row && selected !== null && selected !== renamedTo.current;
 
+  useEffect(() => void (looksAt.current = between ? null : name ?? null), [name, between]);
   useEffect(() => {
     watching.current = name;
     if (!name) return;
@@ -346,6 +356,7 @@ export function App() {
   const shortcut = useCallback((key: string): boolean => {
     const k = key.toLowerCase();
     const n = Number(k);
+    if (k === "j" || k === "`" || k === "i" || k === ".") setBetween(false);
     if (k === "k") palette ? setPalette(false) : search();
     else if (k === ",") (setPalette(false), setSettings("general"));
     else if (k === "b") fold();
@@ -462,7 +473,7 @@ export function App() {
     <div className="flex h-full flex-col">
       <TitleBar />
       <div className="room">
-        <Sidebar data={data} selected={selected} folded={folded} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={(p) => setSettings(p ?? "general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
+        <Sidebar talks={talked.length > 0 && <TalksRow last={talked.at(-1)!} on={between} folded={folded} now={now} onOpen={() => (setBetween(true), setPeek(false))} />} data={data} selected={between ? null : selected} folded={folded} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={(p) => setSettings(p ?? "general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
         {!folded && <Edge onWidth={setListWidth} />}
         <Leaving turns of={agentView && rows.some((r) => r.name === agentView.session) ? agentView : null}>{(a, open) => {
           const of = rows.find((r) => r.name === a.session);
@@ -478,7 +489,7 @@ export function App() {
           openNew(n);
         }} />
         <main ref={main} className="relative min-w-0 flex-1">
-          {!row ? (
+          {between ? <Talks all={talked} rows={rows} onSession={choose} onClose={() => (setBetween(false), settle())} /> : !row ? (
             <div className="pane h-full">
               {data && (setup && setup.state !== "ready" && (data.error || setup.state === "no-agent" || setup.state === "no-sign-in") ? <SetUp setup={setup} onJoin={() => setSettings("remote")} /> : data.error ? <Empty alert title={t.unreachable} text={t.unreachableText} detail={data.error} /> : !rows.length && data.left?.length ? <OpenAgain left={data.left} /> : gone ? <Gone name={selected} others={rows.length > 0} /> : rows.length === 0 && <NoSessions setup={setup} onJoin={() => setSettings("remote")} onStart={startWith} />)}
             </div>
@@ -539,7 +550,7 @@ export function App() {
           )}
         </main>
       </div>
-      <Palette row={row} run={acts.run} arrange={arrange} onStop={row?.status === "working" && !locked ? () => void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => setError(String(e))) : undefined} onModel={canType ? changeModel : undefined} onTalk={row && setup?.voice && !locked && row.status !== "exited" ? () => talk("click", row.name) : undefined} onFiles={first ? () => shortcut(".") : undefined} onOverview={wide ? () => shortcut("i") : undefined} onProject={() => setEditing("new")} onSettings={setSettings} onStart={startWith} open={palette} setOpen={setPalette} rows={rows} onSelect={choose} onFold={fold} onTerminal={toggleTerminal} made={made} files={files} onShow={show} />
+      <Palette onTalks={talked.length ? () => setBetween(true) : undefined} row={row} run={acts.run} arrange={arrange} onStop={row?.status === "working" && !locked ? () => void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => setError(String(e))) : undefined} onModel={canType ? changeModel : undefined} onTalk={row && setup?.voice && !locked && row.status !== "exited" ? () => talk("click", row.name) : undefined} onFiles={first ? () => shortcut(".") : undefined} onOverview={wide ? () => shortcut("i") : undefined} onProject={() => setEditing("new")} onSettings={setSettings} onStart={startWith} open={palette} setOpen={setPalette} rows={rows} onSelect={choose} onFold={fold} onTerminal={toggleTerminal} made={made} files={files} onShow={show} />
     </div>
     </Arrange.Provider>
   );
@@ -605,9 +616,9 @@ const Gone = ({ name, others }: { name: string; others: boolean }) => (
   </Empty>
 );
 
-interface PaletteProps { row: Row | null; run: (a: Act, r: Row) => void; arrange: (c: Change) => void; onStop?: () => void; onModel?: () => void; onTalk?: () => void; onFiles?: () => void; onOverview?: () => void; onProject: () => void; onSettings: (p: SettingsPage) => void; onStart: (how: "new" | "resume") => void; open: boolean; setOpen: (o: boolean) => void; rows: Row[]; onSelect: (n: string) => void; onFold: () => void; onTerminal: () => void; made: Output[]; files: Output[]; onShow: (o: Output) => void }
+interface PaletteProps { row: Row | null; run: (a: Act, r: Row) => void; arrange: (c: Change) => void; onStop?: () => void; onModel?: () => void; onTalk?: () => void; onFiles?: () => void; onOverview?: () => void; onTalks?: () => void; onProject: () => void; onSettings: (p: SettingsPage) => void; onStart: (how: "new" | "resume") => void; open: boolean; setOpen: (o: boolean) => void; rows: Row[]; onSelect: (n: string) => void; onFold: () => void; onTerminal: () => void; made: Output[]; files: Output[]; onShow: (o: Output) => void }
 
-function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onOverview, onProject, onSettings, onStart, open, setOpen, rows, onSelect, onFold, onTerminal, made, files, onShow }: PaletteProps) {
+function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onOverview, onTalks, onProject, onSettings, onStart, open, setOpen, rows, onSelect, onFold, onTerminal, made, files, onShow }: PaletteProps) {
   const [typed, setTyped] = useState("");
   // At rest the last few; what you type is looked for in all of them, and in the files that were changed.
   // Those of the sessions that aren't open come from their files; what came the last time stays until it is there.
@@ -665,6 +676,7 @@ function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onO
           <Command.Item value="settings" keywords={[t.settings, ...t.also.settings]} onSelect={run(() => onSettings("general"))}><Icon i={Settings02Icon} /><span className="flex-1">{t.settings}</span><small><kbd dir="ltr">Ctrl+,</kbd></small></Command.Item>
           <Command.Item value="skills turn on off" keywords={[t.skills, ...t.also.skills]} onSelect={run(() => onSettings("skills"))}><Icon i={SparklesIcon} /><span className="flex-1">{t.skills}</span></Command.Item>
           <Command.Item value="remote share sessions guest invite" keywords={[t.remote, t.sharing, t.remoteOther]} onSelect={run(() => onSettings("remote"))}><Icon i={UserMultiple02Icon} /><span className="flex-1">{t.remote}</span></Command.Item>
+          {onTalks && <Command.Item value="between sessions" keywords={[t.talks, t.talksAbout]} onSelect={run(onTalks)}><Icon i={BubbleChatIcon} /><span className="flex-1">{t.talks}</span></Command.Item>}
           <Command.Item value="resume a conversation" keywords={[t.resume, ...t.also.resume]} onSelect={run(() => onStart("resume"))}><Icon i={WorkHistoryIcon} /><span className="flex-1">{t.resume}</span><small><kbd dir="ltr">Ctrl+Shift+R</kbd></small></Command.Item>
           <Command.Item value="show or hide the terminal" keywords={[t.toggleTerminal, ...t.also.terminal]} onSelect={run(onTerminal)}><Icon i={ComputerTerminal01Icon} /><span className="flex-1">{t.toggleTerminal}</span><small><kbd dir="ltr">Ctrl+`</kbd></small></Command.Item>
           <Command.Item value="fold or show the sidebar" keywords={[t.toggleSidebar, ...t.also.sidebar]} onSelect={run(onFold)}><Icon i={SidebarLeftIcon} /><span className="flex-1">{t.toggleSidebar}</span><small><kbd dir="ltr">Ctrl+B</kbd></small></Command.Item>

@@ -721,6 +721,13 @@ fn made() -> Result<serde_json::Value, String> {
     desk::made().map_err(|e| format!("{e:#}"))
 }
 
+/// What the sessions said to each other, with a stamp; nothing when that is still `have`.
+#[tauri::command(async)]
+fn talks(have: Option<String>) -> Option<(String, Vec<marigold_core::talks::Talk>)> {
+    let stamp = marigold_core::talks::stamp();
+    (have.as_ref() != Some(&stamp)).then(|| (stamp, marigold_core::talks::read(400)))
+}
+
 /// A folder as it was typed (`~/x`), in full; an error when there is none like it.
 #[tauri::command(async)]
 fn expand_folder(folder: String) -> Result<String, String> {
@@ -1269,7 +1276,7 @@ fn main() {
         .manage(remote::Joined::default())
         .invoke_handler(tauri::generate_handler![
             sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, open_terminal, term_open, term_input, term_resize,
-            term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, suggest_name, start_session, limits, update, reopen, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output,
+            term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, talks, suggest_name, start_session, limits, update, reopen, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output,
             remote::remote_ctl, remote::remote_glance, remote::remote_join, remote::remote_ask, remote::remote_page, remote::remote_save, remote::remote_files, remote::remote_lend, remote::remote_leave
         ])
         .setup(move |app| {

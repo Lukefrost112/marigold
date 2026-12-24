@@ -331,6 +331,7 @@ pub fn run_hook(agy: bool) {
     } else {
         v
     };
+    crate::talks::keep(&v, &name);
     let dir = status_dir();
     let path = dir.join(format!("{name}.json"));
     // Subagents fire hooks in parallel and the record now accumulates (the
@@ -426,7 +427,7 @@ fn with_more(mail: Option<Value>, more: Option<String>) -> Option<Value> {
 fn take_mail(name: &str) -> Option<String> {
     let req = crate::proto::Request::TakeMail { name: name.to_owned() };
     let resp = crate::client::request_existing(&req).ok()?;
-    resp.text.filter(|t| resp.ok && !t.trim().is_empty())
+    resp.text.filter(|t| resp.ok && !t.trim().is_empty()).inspect(|t| crate::talks::keep_mail(t, name))
 }
 
 /// The hook's stdout for an event, given a way to fetch the mail (only called

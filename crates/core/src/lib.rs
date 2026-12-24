@@ -41,6 +41,7 @@ pub mod proto;
 #[cfg(unix)]
 pub mod setup;
 pub mod status;
+pub mod talks;
 pub mod transcript;
 pub mod usage;
 pub mod workflow;
