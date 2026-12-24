@@ -98,6 +98,9 @@ pub fn client(args: &[String]) -> Result<i32> {
             "--only" => a.only.push(i.next().context("--only PATH")?.clone()),
             "--big" => a.big = true,
             "--" => { a.command = i.by_ref().cloned().collect(); break }
+            "--help" | "-h" => { a.command.clear(); break }
+            // A slip in an option is no command: it would send the whole project first.
+            o if o.starts_with('-') => bail!("no such option: {o}. The command comes after --"),
             _ => { a.command = std::iter::once(x).chain(i.by_ref()).cloned().collect(); break }
         }
     }
