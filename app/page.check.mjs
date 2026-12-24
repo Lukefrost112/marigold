@@ -151,6 +151,17 @@ try {
       await h.screenshot({ path: `shots/remote-lend-${colorScheme}.png` });
       await look.getByRole("button", { name: "Allow" }).click();
       await look.waitFor({ state: "detached" });
+      // A folder no session works in: looked for here, and its files are shown before the yes too. One that is too big says how it goes.
+      assert.equal(await h.getByRole("switch", { name: "Sam's computer may have notes" }).count(), 0);
+      await h.getByRole("button", { name: "Add a folder…" }).click();
+      await h.getByRole("button", { name: "notes", exact: true }).click(); await h.getByRole("button", { name: /^Use notes|notes$/ }).last().click();
+      const added = h.getByRole("alertdialog", { name: "Copy notes to Sam's computer?" });
+      await added.getByText("too much to go as a whole").waitFor(); await h.waitForTimeout(300);
+      assert.ok(await added.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 30, r.top + 24)) && e.contains(document.elementFromPoint(r.left + 30, r.bottom - 10)); }), "the whole question is in view");
+      assert(!(await calls(h)).some((c) => c.includes('"lend"') && c.includes("/notes")), "not before the list was shown");
+      await h.screenshot({ path: `shots/remote-add-${colorScheme}.png` });
+      await added.getByRole("button", { name: "Allow" }).click();
+      const now = h.getByRole("switch", { name: "Sam's computer may have notes" }); await now.waitFor(); assert.equal(await now.getAttribute("aria-checked"), "true");
       await h.keyboard.press("Escape");
       await h.getByRole("button", { name: "Run on Sam's computer" }).click();
       assert.match(await h.locator(".composer textarea").inputValue(), /^Run this on Sam's computer with `marigold-remote run -- COMMAND`/);

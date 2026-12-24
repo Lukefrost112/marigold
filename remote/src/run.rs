@@ -53,6 +53,12 @@ fn secret(p: &str) -> bool {
 
 /// What would be sent of a project, or of these files and folders in it, and what stays here because of its name or what is in it.
 pub fn files(top: &Path, only: &[String]) -> Result<(Vec<One>, Vec<String>)> {
+    let (go, stay) = named(top, only, frames::FILES)?;
+    frames::list(&go)?;
+    Ok((go, stay))
+}
+
+fn named(top: &Path, only: &[String], most: usize) -> Result<(Vec<One>, Vec<String>)> {
     // As they are written: git would take a star or ":/" for more than that.
     let paths: Vec<String> = only.iter().map(|p| p.trim_end_matches('/')).map(|p| if frames::plain(p) { Ok(format!(":(literal){p}")) } else { bail!("--only takes a path below the project's folder: {p}") }).collect::<Result<_>>()?;
     let mut ask = vec!["ls-files", "-z", "-co", "--exclude-standard", "--deduplicate", "--"];
@@ -77,9 +83,8 @@ pub fn files(top: &Path, only: &[String]) -> Result<(Vec<One>, Vec<String>)> {
         h.update(&b);
         std::io::copy(&mut f, &mut h)?;
         go.push(One { p: p.into(), s: m.len(), h: h.finalize().to_hex().to_string(), x: m.mode() & 0o111 != 0 });
-        if go.len() > frames::FILES { break }
+        if go.len() > most { break }
     }
-    frames::list(&go)?;
     Ok((go, stay))
 }
 
@@ -286,8 +291,9 @@ impl Back {
 /// For the owner's window: a project's files as they would go, before a yes.
 pub fn look(dir: &str) -> Result<Value> {
     let d = top(Path::new(dir))?;
-    let (go, stay) = files(&d, &[])?;
-    Ok(json!({ "dir": d.display().to_string(), "files": go.iter().map(|f| &f.p).collect::<Vec<_>>(), "bytes": go.iter().map(|f| f.s).sum::<u64>(), "stay": stay }))
+    // Too big to go at once is no reason not to allow it: a part of it can go (`--only`). It is said, and the list shows it all.
+    let (go, stay) = named(&d, &[], 200_000)?;
+    Ok(json!({ "part": frames::list(&go).is_err(), "dir": d.display().to_string(), "files": go.iter().map(|f| &f.p).collect::<Vec<_>>(), "bytes": go.iter().map(|f| f.s).sum::<u64>(), "stay": stay }))
 }
 
 #[cfg(test)]
@@ -310,6 +316,12 @@ mod tests {
         assert_eq!(go, [".github/ci.yml", ".gitignore", "src/a.rs"]);
         let mut stay = stay; stay.sort();
         assert_eq!(stay, [".env", ".env.local", ".npmrc", "api-token.txt", "link", "notes", "x.pem"]);
+        // More than can go at once: it can still be looked at and allowed, and a part of it goes.
+        assert_eq!(look(d.to_str().unwrap()).unwrap()["part"], false);
+        std::fs::create_dir(d.join("many")).unwrap();
+        for i in 0..=frames::FILES { std::fs::write(d.join(format!("many/{i}")), "").unwrap(); }
+        let l = look(d.to_str().unwrap()).unwrap();
+        assert!(l["part"] == true && l["files"].as_array().unwrap().len() > frames::FILES && files(&d, &[]).is_err());
         // A part of it: only that, by the same rules, and never more than was named.
         let part = |o: &[&str]| files(&d, &o.iter().map(|p| p.to_string()).collect::<Vec<_>>()).map(|(go, stay)| (go.into_iter().map(|f| f.p).collect::<Vec<_>>(), stay));
         assert_eq!(part(&["src/"]).unwrap(), (vec!["src/a.rs".to_string()], vec![]));

@@ -535,7 +535,7 @@ export const fake: Bridge = {
   onSessions: (f) => ((onSessions = f), () => {}),
   onChat: (f) => ((onChat = (e) => (e.update && (lengths[e.session] = e.update.from + e.update.items.length), f(e))), () => {}),
   onQuestion: (f) => ((onQuestion = f), () => {}),
-  remoteFiles: async (dir) => (calls.push(`files ${dir}`), { dir, files: ["Cargo.toml", "src/main.rs", "src/solver.rs"], bytes: 4_300_000, stay: [".env"] }),
+  remoteFiles: async (dir) => (calls.push(`files ${dir}`), { part: dir.endsWith("/notes"), dir, files: ["Cargo.toml", "src/main.rs", "src/solver.rs"], bytes: 4_300_000, stay: [".env"] }),
   remote: async (what) => {
     calls.push(`remote ${JSON.stringify(what)}`);
     if (what.do === "on") (shares.on = true), (shares.until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null);
@@ -544,6 +544,7 @@ export const fake: Bridge = {
     if (what.do === "away") shares.away = what.away;
     if (what.do === "full") shares.full_until = what.hours ? Math.floor(Date.now() / 1000) + what.hours * 3600 : null;
     if (what.do === "wish_no") shares.wishes = [];
+    if (what.do === "lend" && what.on && !shares.tops!.includes(what.dir)) shares.tops = [...shares.tops!, what.dir];
     if (what.do === "lend") shares.lend = what.on ? [...shares.lend!, what.dir] : shares.lend!.filter((d) => d !== what.dir);
     if (what.do === "limits") shares.limits = what.on;
     if (what.do === "later") shares.shares = shares.shares.map((s) => ("project" in s.of && s.of.project.name === what.project ? { ...s, knew: what.on ? undefined : ["footbridge"] } : s));

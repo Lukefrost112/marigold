@@ -123,7 +123,7 @@ export interface Bridge {
   /** Remote mode, the owner's side: one change (or none), and how everything is now; and a quick look, for all the time. */
   remote(what: Ctl): Promise<Remote>;
   /** A project's files as they would go to the guest's computer. */
-  remoteFiles(dir: string): Promise<{ dir: string; files: string[]; bytes: number; stay: string[] }>;
+  remoteFiles(dir: string): Promise<{ dir: string; files: string[]; bytes: number; stay: string[]; /** Too big to go as a whole. */ part?: boolean }>;
   glance(): Promise<Glance>;
   /** This window's version, and the newer one that is installed and waits. `get`: look for one, and install it. */
   update(get: boolean): Promise<Update>;

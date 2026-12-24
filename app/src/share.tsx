@@ -1,8 +1,9 @@
 import { ArrowDown01Icon, ComputerArrowUpIcon, Tick02Icon, UserMultiple02Icon } from "@hugeicons/core-free-icons";
 import { DropdownMenu, Switch } from "radix-ui";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
 import { Command, useSetup } from "./first";
+import { FolderBrowser } from "./folders";
 import { goGuest, invite, keepInvite, type Can, type Ctl, type Glance, type Of, type Remote } from "./remote";
 import { setDraft, draft } from "./drafts";
 import { t } from "./words";
@@ -65,7 +66,11 @@ const mb = (b: number) => (b < 1 << 20 ? `${Math.ceil(b / 1024)} KB` : `${(b / (
 
 /** The guest's computer runs a build or a test: for which projects their files may go there. */
 function Theirs({ r, who, helper, busy, run }: { r: Remote; who: string; helper: NonNullable<Glance["state"]>["helper"]; busy: boolean; run: (c: Ctl) => Promise<void> }) {
-  const [look, setLook] = useState<{ dir: string; files: string[]; bytes: number; stay: string[] } | null>(null), [error, setError] = useState<string | null>(null);
+  const [look, setLook] = useState<{ dir: string; files: string[]; bytes: number; stay: string[]; part?: boolean } | null>(null), [error, setError] = useState<string | null>(null), [adding, setAdding] = useState(false);
+  const see = (dir: string) => (setError(null), void bridge.remoteFiles(dir).then(setLook, (e) => setError(String(e))));
+  // Asked from the end of the list, it stands above it: all of it has to be seen, not only the button that has the focus.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (look || error) top.current?.scrollIntoView({ block: "nearest" }); }, [look, error]);
   const tops = r.tops ?? [];
   if (!r.guest) return null;
   return (
@@ -73,23 +78,27 @@ function Theirs({ r, who, helper, busy, run }: { r: Remote; who: string; helper:
       <h3 className="label mt-4 px-1">{t.theirs(who)}</h3>
       <p className="px-3 text-dim">{t.theirsAbout(who)}</p>
       <p className="px-3" role="status">{helper?.on ? (helper.busy ? t.theirsBusy : t.theirsOn(helper.cores, helper.memory_gb, helper.apart)) : t.theirsOff(who)}</p>
+      <div ref={top}>
       {error && <p role="alert" className="px-3 text-danger">{error}</p>}
       {look && (
         <div className="sure" role="alertdialog" aria-label={t.lendSure(who, look.dir.split("/").pop()!)}>
           <b>{t.lendSure(who, look.dir.split("/").pop()!)}</b>
-          <p>{t.lendText(look.files.length, mb(look.bytes), Math.ceil(look.bytes / 51200 / 60))}</p>
+          <p>{look.part ? t.lendBig(look.files.length, mb(look.bytes)) : t.lendText(look.files.length, mb(look.bytes), Math.ceil(look.bytes / 51200 / 60))}</p>
           <details><summary>{t.lendFiles(look.files.length)}</summary><pre className="scroller max-h-48 overflow-auto text-[12px]" dir="ltr" tabIndex={0}>{look.files.join("\n")}</pre></details>
           <details><summary>{t.lendStay(look.stay.length)}</summary><pre className="scroller max-h-48 overflow-auto text-[12px]" dir="ltr" tabIndex={0}>{look.stay.join("\n") || t.none}</pre></details>
           <div className="flex justify-end gap-2"><Button autoFocus onClick={() => setLook(null)}>{t.cancel}</Button><Button className="main" disabled={busy} onClick={() => void run({ do: "lend", dir: look.dir, on: true }).then(() => setLook(null))}>{t.wishYes}</Button></div>
         </div>
       )}
+      </div>
       {tops.length === 0 && <p className="px-3 text-dim">{t.lendNone}</p>}
       {tops.map((d) => (
         <label key={d} className="setting">
           <span className="flex min-w-0 flex-col"><span className="cut" dir="auto">{d.split("/").pop()}</span><small className="cut" dir="ltr">{d}</small></span>
-          <Switch.Root className="switch" aria-label={t.mayHave(who, d.split("/").pop()!)} checked={!!r.lend?.includes(d)} disabled={busy} onCheckedChange={(on) => (setError(null), on ? void bridge.remoteFiles(d).then(setLook, (e) => setError(String(e))) : (setLook(null), void run({ do: "lend", dir: d, on })))}><Switch.Thumb className="switch-thumb" /></Switch.Root>
+          <Switch.Root className="switch" aria-label={t.mayHave(who, d.split("/").pop()!)} checked={!!r.lend?.includes(d)} disabled={busy} onCheckedChange={(on) => (setError(null), on ? see(d) : (setLook(null), void run({ do: "lend", dir: d, on })))}><Switch.Thumb className="switch-thumb" /></Switch.Root>
         </label>
       ))}
+      {adding ? <div className="px-3"><FolderBrowser at="~/Projects" onBack={() => setAdding(false)} onPick={(dir) => (setAdding(false), setLook(null), see(dir))} /></div>
+        : <Button className="soft self-start ms-3" disabled={busy} onClick={() => (setLook(null), setError(null), setAdding(true))}>{t.lendAdd}</Button>}
     </>
   );
 }

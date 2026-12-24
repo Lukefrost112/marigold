@@ -244,6 +244,12 @@ written to another; it opens in the place of the chat (`talks.tsx`).
   why is said on hover, because it holds for nearly all from before 0.1.41.
 - **A guest never sees it**: sessions that aren't shared write there too.
 
+## A folder for the guest's computer (25 Dec)
+
+- Settings > Remote lists the folders sessions work in; "Add a folder…" is for the others (`folders.tsx`, the same one as for a new session).
+  Its files are shown before the yes, like for any other, and the question comes into view as a whole.
+- One that is too big to go at once can be allowed too: it is said that sessions then send parts of it.
+
 ## When Linux doesn't answer (25 Dec)
 
 - **Nothing goes away.** The sessions stay in the list as they were last known, a little paler, and the chat and what you were typing stay too.
