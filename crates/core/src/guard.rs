@@ -120,7 +120,7 @@ fn goes_on(text: &str) -> bool {
     // What a shell is given to run is a command too, quoted as it is.
     if text.split_whitespace().any(|w| ["-c", "-lc", "eval"].contains(&w)) { bare = text.into() }
     let bare = bare.replace("&&", ";").replace(">&", ">").replace("<&", "<").replace("&>", ">");
-    bare.contains('&') || bare.split(|c: char| !c.is_alphanumeric()).any(|w| ["nohup", "setsid", "disown", "coproc", "tmux", "screen", "batch"].contains(&w))
+    bare.contains('&') || bare.contains("screen -") || bare.split(|c: char| !c.is_alphanumeric()).any(|w| ["nohup", "setsid", "disown", "coproc", "tmux", "batch"].contains(&w))
 }
 
 const NO: &str = "a message to that session";
@@ -279,6 +279,12 @@ fn stops(tool: &str, input: &Value, root: &Path, home: &Path, more: Option<&More
         }
         "WebFetch" => host(input["url"].as_str()?).then_some("the house network"),
         "Read" | "Edit" | "Write" | "NotebookEdit" | "Glob" | "Grep" | "MultiEdit" => {
+            // A pattern can name another folder than `path` does.
+            if tool == "Glob" && let Some(g) = input["pattern"].as_str().filter(|g| g.starts_with(['/', '~', '$']) || g.contains("..")) {
+                let from = input["path"].as_str().unwrap_or(".");
+                let g = if g.starts_with(['/', '~', '$']) { g.to_string() } else { format!("{from}/{g}") };
+                if let Some(why) = path(&g, root, home, more) { return Some(why) }
+            }
             let p = ["file_path", "notebook_path", "path"].iter().find_map(|k| input[*k].as_str())?;
             // How the owner wants things done. Only this tool: a command can't be told from one that writes there.
             if more.is_some() && tool == "Read" && plain(Path::new(p)) == home.join(".claude/CLAUDE.md") { return None }
@@ -416,7 +422,7 @@ fn personal(name: &str, sub: &str, args: &[&str], more: &More) -> &'static str {
         "git" if matches!(sub, "clone" | "push" | "pull" | "fetch" | "ls-remote" | "remote" | "submodule") => {
             let mut to = args.iter().skip_while(|a| **a != sub).skip(1).filter(|a| !a.starts_with('-'));
             let far = |a: &&str| !a.contains("://") && a.split_once(':').is_some_and(|(h, _)| short(h));
-            if if matches!(sub, "remote" | "submodule") { to.any(far) } else { to.next().is_some_and(far) } { HOUSE } else { "" }
+            if if matches!(sub, "remote" | "submodule" | "clone") { to.any(far) } else { to.next().is_some_and(far) } { HOUSE } else { "" }
         }
         "smbclient" | "sshfs" | "mount.cifs" | "autossh" | "lftp" | "wakeonlan" | "avahi-browse" => HOUSE,
         "reboot" | "shutdown" | "poweroff" | "halt" | "init" | "loginctl" | "hostnamectl" | "mount" | "umount" | "chroot" | "useradd" | "usermod" => MACHINE,
@@ -467,7 +473,7 @@ fn command(text: &str, root: &Path, home: &Path, more: Option<&More>) -> Option<
     const HOUSE: &str = "the house network";
     const SEND: &str = "publishing or sending something";
     // What is quoted is looked at too: it may be a command of its own.
-    let text = text.replace("\\\n", " ").replace("$(", ";").replace(['\'', '"'], " ");
+    let text = text.replace("\\\n", " ").replace("${HOME}", "$HOME").replace("$(", ";").replace(['\'', '"'], " ");
     let text = folders().filter_map(|f| f.file_name()?.to_str()).filter(|n| n.contains(' ')).fold(text, |t, n| {
         let one = n.replace(' ', &SPACE.to_string());
         t.replace(n, &one).replace(&n.replace(' ', "\\ "), &one)
@@ -541,7 +547,7 @@ mod tests {
     fn trusted_like_the_owner() {
         for c in [
             "git push", "git -C ../bridge push origin main", "git push origin v1.2 --tags", "cd '/home/ana/Projects/Two Words' && git push", "cat '/home/ana/Projects/Two Words/a.txt'", "cat ~/Projects/Two\\ Words/a.txt", "rm '../Two Words/a.txt'",
-            "gh pr create --title x", "gh api user", "gh gist create a", "gh repo create x", "git push https://example.com/x main", "git remote add x https://example.com/y", "docker run -v .:/app x", "docker compose up", "cloudflared tunnel", "vercel ls", "aws s3 rm s3://x/y", "gcloud run services list", "marigold ls", "marigold peek other", "marigold new x /home/ana/Projects/bridge", "node.exe x", "rm ../bridge/a", "git push origin main:main", "git clone git@github.com:x/y", "git clone https://github.com/x/y", "git push origin HEAD:refs/heads/x", "git show HEAD:a/b", "docker compose --env-file .env up", "node --env-file=.env a.js", "vercel env ls", "aws s3 cp env dist", "rm /tmp/x", "mv /tmp/a .", "docker run -v ./a:/srv/a x", "gh release create v1 a.zip", "gh workflow run x", "npm publish", "cargo publish", "vercel --prod", "vercel", "npx vercel", "netlify deploy --prod", "wrangler deploy", "firebase deploy", "gcloud run deploy x", "aws s3 sync dist x", "marigold doing x", "timeout 60 git push", "command -v gh", "timeout 5 grep ssh a.txt", "ls | xargs -0 grep claude", "ls | xargs -r -n 1 grep mail", "npx vercel dev", "npx wrangler dev", "npx firebase-tools emulators:start", "npx --yes vercel@latest deploy", "npm exec vite build", "cp a b",
+            "gh pr create --title x", "gh api user", "gh gist create a", "gh repo create x", "git push https://example.com/x main", "git remote add x https://example.com/y", "docker run -v .:/app x", "docker compose up", "cloudflared tunnel", "vercel ls", "aws s3 rm s3://x/y", "gcloud run services list", "marigold ls", "marigold peek other", "marigold new x /home/ana/Projects/bridge", "node.exe x", "rm ../bridge/a", "git push origin main:main", "git clone git@github.com:x/y", "git clone https://github.com/x/y", "git clone --depth 1 -b main https://github.com/x/y d", "cat ${HOME}/Projects/bridge/a", "cd screen-app && marigold send a hi", "git push origin HEAD:refs/heads/x", "git show HEAD:a/b", "docker compose --env-file .env up", "node --env-file=.env a.js", "vercel env ls", "aws s3 cp env dist", "rm /tmp/x", "mv /tmp/a .", "docker run -v ./a:/srv/a x", "gh release create v1 a.zip", "gh workflow run x", "npm publish", "cargo publish", "vercel --prod", "vercel", "npx vercel", "netlify deploy --prod", "wrangler deploy", "firebase deploy", "gcloud run deploy x", "aws s3 sync dist x", "marigold doing x", "timeout 60 git push", "command -v gh", "timeout 5 grep ssh a.txt", "ls | xargs -0 grep claude", "ls | xargs -r -n 1 grep mail", "npx vercel dev", "npx wrangler dev", "npx firebase-tools emulators:start", "npx --yes vercel@latest deploy", "npm exec vite build", "cp a b",
         ] { assert_eq!(trusts("Bash", json!({ "command": c })).0, None, "{c}"); }
         assert_eq!(trusts("Bash", json!({ "command": "marigold send other 'it is done'" })), (None, vec!["other".into()]));
         assert_eq!(trusts("Bash", json!({ "command": "marigold send $X hi; marigold send b hi" })).1, ["$X", "b"], "each of them is looked up");
@@ -554,7 +560,7 @@ mod tests {
     #[test]
     fn what_stays_with_the_owner() {
         for c in [
-            "ssh box", "curl http://192.168.1.1/", "curl http://files.home/x", "scp a b:c", "tailscale status", "cat ~/.ssh/id_ed25519", "cat .env", "cat '../Two Words/.env'", "printenv", "gpg -d x", "sudo ls", "systemctl --user stop x", "powershell.exe -c ls", "wsl --shutdown", "docker run -v /:/x y", "docker run -v ~/x:/x y", "docker run --mount type=bind,source=/home/ana,target=/x y", "docker -H ssh://box ps", "ssh.exe box", "smbclient //files.home/x", "sshfs box:/ mnt", "git clone box:/srv/x", "git push box:x main", "git push me@box:x", "git fetch ssh://box/x", "git remote add h box:x", "cat .env --env-file x", "rm /tmp",
+            "ssh box", "curl http://192.168.1.1/", "curl http://files.home/x", "scp a b:c", "tailscale status", "cat ~/.ssh/id_ed25519", "cat .env", "cat '../Two Words/.env'", "printenv", "gpg -d x", "sudo ls", "systemctl --user stop x", "powershell.exe -c ls", "wsl --shutdown", "docker run -v /:/x y", "docker run -v ~/x:/x y", "docker run --mount type=bind,source=/home/ana,target=/x y", "docker -H ssh://box ps", "ssh.exe box", "smbclient //files.home/x", "sshfs box:/ mnt", "git clone box:/srv/x", "git clone --depth 1 box:/srv/x", "git clone -b main box:/srv/x d", "cat ${HOME}/Documents/tax.pdf", "git push box:x main", "git push me@box:x", "git fetch ssh://box/x", "git remote add h box:x", "cat .env --env-file x", "rm /tmp",
             "himalaya list", "op read x", "bw get x", "signal-cli receive", "reboot", "shutdown now", "pkill -f marigold-keeper", "grim a.png", "codex exec x",
             "msmtp a", "mail -s x a", "git send-email x", "git credential fill", "git push ../other", 
             "gh auth token", "gh secret set x", "gh ssh-key add x",  "npm login", "npm token create", "cargo login", "vercel env pull", "vercel login", "wrangler secret put x", "gcloud auth print-access-token", "aws configure", "aws sts get-caller-identity",
@@ -595,8 +601,15 @@ mod tests {
         let each = ["cat ~/Projects/*/README.md", "grep -r words ~/Projects/*", "ls ~/Projects", "ls -d ../*", "for d in ~/Projects/*/; do cat $d/a; done", "find ~/Projects -name a", "cat ~/Projects/s*/a", "cat ~/Projects/{web,sec}/a"];
         for c in each { assert_eq!(ask(c, vec![]), None, "{c}"); assert!(ask(c, vec![home.join("Projects/sec")]).is_some(), "{c}"); }
         for c in ["cat ~/Projects/web/*/a", "mkdir ~/Projects/fresh", "mv a ~/Projects/fresh/b", "ls ../web"] { assert_eq!(ask(c, vec![home.join("Projects/sec")]), None, "{c}"); }
-        for c in ["docker run -v ~/Projects/sec:/h x", "cat ~/Projects/sec/a", "rm -rf ~/Projects/*", "rm -rf ~/Projects", "rm -rf ../web", "cat ~/.x/a", "ls ~"] { assert!(ask(c, vec![home.join("Projects/sec")]).is_some(), "{c}"); }
+        for c in ["docker run -v ~/Projects/sec:/h x", "cat ~/Projects/sec/a", "cat ${HOME}/Projects/sec/a", "rm -rf ~/Projects/*", "rm -rf ~/Projects", "rm -rf ../web", "cat ~/.x/a", "ls ~"] { assert!(ask(c, vec![home.join("Projects/sec")]).is_some(), "{c}"); }
         for c in ["rm -rf ~/Projects/*", "rm -rf ~/Projects", "rm -rf ../web"] { assert!(ask(c, vec![]).is_some(), "{c}"); }
+        let find = |i: Value, on: bool| stops("Glob", &i, &home.join("Projects/bridge"), &home, Some(&More { folders: vec![home.join("Projects/bridge"), home.join("Projects/web")], hidden: vec![home.join("Projects/sec")], near: near.clone(), ..Default::default() }).filter(|_| on));
+        let all = format!("{}/Projects/**/a", home.display());
+        for on in [false, true] {
+            for g in [&all, "~/Projects/sec/*", "../sec/*"] { assert!(find(json!({ "pattern": g }), on).is_some(), "{g}"); }
+            for g in ["**/*.rs", "src/*", "./a/../b/*"] { assert_eq!(find(json!({ "pattern": g }), on), None, "{g}"); }
+        }
+        assert_eq!(find(json!({ "pattern": "../web/*" }), true), None);
         std::fs::remove_dir_all(home).unwrap();
     }
 
