@@ -1,0 +1,2 @@
+Cut, lowered and softened from the "minimal" set of UI SFX by Yuki Capital (github.com/romainsimon/uisfx), which is in the public
+domain (CC0 1.0): sent = press, finished = check, needs = info, stopped = cancel.
