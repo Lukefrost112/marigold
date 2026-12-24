@@ -770,8 +770,8 @@ pub fn ask_plan(source: &str) -> Result<Option<AskPlan>> {
 }
 
 /// Send the question through the hub (marked as from the Marigold window) to `target`, or to a new session of the other
-/// agent started in the source's folder. Gives back what happened, in words.
-pub fn ask_send(source: &str, target: Option<&str>, text: &str) -> Result<(String, String)> {
+/// agent started in the source's folder (`before` is told its name first). Gives back what happened, in words.
+pub fn ask_send(source: &str, target: Option<&str>, text: &str, before: impl FnOnce(&str) -> Result<()>) -> Result<(String, String)> {
     let Some(plan) = ask_plan(source)? else { bail!("{source} isn't running, or isn't Claude or Gemini") };
     let agent = if plan.agent == "Gemini" { Agent::Gemini } else { Agent::Claude };
     if text.trim().is_empty() {
@@ -783,6 +783,7 @@ pub fn ask_send(source: &str, target: Option<&str>, text: &str) -> Result<(Strin
         None => (plan.new_name.clone(), true),
     };
     if new {
+        before(&name)?;
         client::request(&Request::Create { name: name.clone(), cwd: plan.cwd.clone(), argv: agent.argv(None), resume: None, cols: 120, rows: rows(agent) })
             .with_context(|| format!("Could not start {name}"))?;
     }
@@ -924,7 +925,7 @@ mod tests {
         client::request(&mk("t-gemini", "agy")).unwrap();
         let plan = ask_plan("t-claude").unwrap().expect("a Claude session can ask Gemini");
         assert_eq!((plan.agent.as_str(), plan.target.as_deref()), ("Gemini", Some("t-gemini")));
-        let (to, said) = ask_send("t-claude", Some("t-gemini"), "Is 7.9 mm right?").unwrap();
+        let (to, said) = ask_send("t-claude", Some("t-gemini"), "Is 7.9 mm right?", |_| Ok(())).unwrap();
         assert_eq!(to, "t-gemini");
         // The hub types only into a session whose hook says it is idle (tested in marigold_core::hub); a stand-in has no hook,
         // so it is queued, and the words say so.

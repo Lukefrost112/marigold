@@ -59,24 +59,47 @@ pub fn theirs(message: &str) -> bool {
     message.contains(NOTE.trim_end())
 }
 
-/// A session gets another name: a private one stays private, also while nothing is shared and nobody looks after it.
+/// One change to what the owner said about sharing, made by a program that isn't the one that shares. `f`: is there something to change?
 #[cfg(unix)]
-pub fn renamed(from: &str, to: &str) -> anyhow::Result<()> {
+fn said(f: impl FnOnce(&mut serde_json::Value) -> bool) -> anyhow::Result<()> {
     let d = crate::paths::config_dir().join("remote");
     let p = d.join("shares.json");
     if !p.is_file() { return Ok(()) }
     let edit = std::fs::File::create(d.join("edit.lock"))?;
     edit.lock()?;
     let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&p)?)?;
-    let Some(l) = v["private"].as_array_mut() else { return Ok(()) };
-    if !l.iter().any(|n| n == from) || l.iter().any(|n| n == to) { return Ok(()) }
-    l.push(to.into());
+    if !f(&mut v) { return Ok(()) }
     let part = d.join("shares.part");
     let _ = std::fs::remove_file(&part);
-    let mut f = std::os::unix::fs::OpenOptionsExt::mode(std::fs::OpenOptions::new().write(true).create_new(true), 0o600).open(&part)?;
-    std::io::Write::write_all(&mut f, &serde_json::to_vec_pretty(&v)?)?;
-    f.sync_all()?;
+    let mut o = std::os::unix::fs::OpenOptionsExt::mode(std::fs::OpenOptions::new().write(true).create_new(true), 0o600).open(&part)?;
+    std::io::Write::write_all(&mut o, &serde_json::to_vec_pretty(&v)?)?;
+    o.sync_all()?;
     Ok(std::fs::rename(part, p)?)
+}
+
+/// A session gets another name: a private one stays private, also while nothing is shared and nobody looks after it.
+#[cfg(unix)]
+pub fn renamed(from: &str, to: &str) -> anyhow::Result<()> {
+    said(|v| {
+        let Some(l) = v["private"].as_array_mut() else { return false };
+        if !l.iter().any(|n| n == from) || l.iter().any(|n| n == to) { return false }
+        l.push(to.into());
+        true
+    })
+}
+
+/// The program of a private session has another conversation now: that one is private too, whoever opens it later.
+#[cfg(unix)]
+pub fn goes_on(pids: &[u32], before: Option<&str>, id: &str) -> anyhow::Result<()> {
+    said(|v| {
+        let whose = before.and_then(|b| v["talks"][b].as_str()).map(String::from).or_else(|| {
+            v["ids"].as_object()?.iter().find(|(_, i)| i[0].as_u64().is_some_and(|p| pids.iter().any(|x| u64::from(*x) == p))).map(|(n, _)| n.clone())
+        });
+        let Some(whose) = whose.filter(|_| v["talks"][id].is_null()) else { return false };
+        if !v["talks"].is_object() { v["talks"] = serde_json::json!({}); }
+        v["talks"][id] = whose.into();
+        true
+    })
 }
 
 /// (who, what they wrote)

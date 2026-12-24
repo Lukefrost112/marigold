@@ -45,6 +45,8 @@ while True:
             h = json.dumps({"session_id": i, "hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode", "permission_mode": "plan", "cwd": os.getcwd(), "tool_input": {"plan": "# The bridge\n\n1. Build the span"}})
             r = subprocess.run(["plannotator"], input=h, capture_output=True, text=True, env={**os.environ, "BROWSER": "/bin/true", "PLANNOTATOR_BROWSER": "/bin/true"})
             put("assistant", [{"type": "text", "text": "plannotator said " + r.stdout}]); hook("Stop"); draw(PROMPT)
+        elif t == "/clear" or t.startswith("/resume "):
+            i = t[8:] or "88888888-1111-1111-1111-111111111111"; f = open(f"{d}/{i}.jsonl", "a"); hook("SessionStart", source="clear"); put("assistant", [{"type": "text", "text": "another conversation"}]); hook("Stop"); draw(PROMPT)
         elif "\ntry " in t or t.startswith("try "):
             r = subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": "PreToolUse", "session_id": i, "cwd": os.getcwd(), "tool_name": "Bash", "tool_input": {"command": t.rsplit("try ", 1)[1]}}), capture_output=True, text=True)
             put("assistant", [{"type": "text", "text": "hook said " + (r.stdout or "nothing")}]); hook("Stop"); draw(PROMPT)

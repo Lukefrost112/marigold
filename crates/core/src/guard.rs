@@ -34,10 +34,12 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
     match event {
         "UserPromptSubmit" if v["agent_id"].is_null() => {
             let p = v["prompt"].as_str().unwrap_or("").trim_start();
-            // The owner themselves: from here on it is their turn. Not another session, and nothing that writes itself.
+            // What is pasted has a line around it, whoever pasted it.
+            let p = if p.starts_with("<pasted_content") { p.split_once('>').map_or(p, |x| x.1.trim_start()) } else { p };
+            // The owner themselves: from here on it is their turn. Not another session, and nothing that writes itself ([`turn`]).
             // The mark stays there, so the next one that waited behind theirs is known again as the guest's.
             // Wherever the note stands: an agent puts "[Image #1]" before it, and can join two messages to one.
-            let whose = if crate::remote::theirs(p) { "guest" } else if !p.is_empty() && (!p.starts_with(['<', '[']) || p.starts_with("[Image")) { "owner" } else { return None };
+            let whose = if crate::remote::theirs(p) { "guest" } else if !p.is_empty() && (!p.starts_with(['<', '[']) || p.starts_with("[Image")) { "owner" } else { "itself" };
             let m = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists())?;
             let was = std::fs::read(&m).unwrap_or_default();
             let (now, tell) = turn(whose, v["prompt_id"].as_str().unwrap_or(""), &was);
@@ -60,7 +62,8 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
 fn turn(whose: &str, id: &str, was: &[u8]) -> (Vec<u8>, bool) {
     let theirs = format!("guest {id}").into_bytes();
     match whose {
-        "guest" => (theirs, false),
+        // Once a guest wrote here, what comes by itself (a command that ended, another session) can be what they left running.
+        "guest" | "itself" => (theirs, false),
         _ if !id.is_empty() && was == theirs => (theirs, false),
         _ => (b"owner".to_vec(), was != b"owner"),
     }
@@ -198,6 +201,7 @@ mod tests {
         assert_ne!(m, b"owner");
         assert_eq!(turn("owner", "a", &m), (m.clone(), false), "taken in together");
         assert_eq!(turn("owner", "b", &m), (b"owner".to_vec(), true), "the owner's next turn");
+        assert_eq!(turn("itself", "c", b"owner").0, b"guest c", "a command the guest started has ended, after a turn of the owner's");
         assert_eq!(turn("owner", "b", b"guest"), (b"owner".to_vec(), true), "typed by a guest, not taken in yet");
         assert_eq!(turn("owner", "", b"guest "), (b"owner".to_vec(), true), "a Claude Code that doesn't say which turn");
     }

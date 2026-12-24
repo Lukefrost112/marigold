@@ -346,6 +346,11 @@ pub fn run_hook(agy: bool) {
     let more = (!agy && real_prompt(&v)).then(|| [ask_icon.then(icon_request), Some(crate::doing::request(rec.doing.as_deref()))].into_iter().flatten().collect::<Vec<_>>().join("\n\n"));
     let _ = write_atomic(&dir, &name, &rec);
     drop(_lock);
+    // Another conversation in the same program (/clear, /branch): what is said about the one before holds for it.
+    let before = prev.and_then(|p| p.session_id);
+    if let Some(id) = rec.session_id.as_deref().filter(|id| before.as_deref() != Some(id)) {
+        let _ = crate::remote::goes_on(&rec.pids, before.as_deref(), id);
+    }
     if !agy {
         let more = match crate::guard::hook(&v, &rec.pids) {
             Some(Value::String(line)) => Some([Some(line), more].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")),
@@ -888,6 +893,23 @@ pub fn derive(rec: Option<&HookRecord>, info: &SessionInfo, now: u64) -> Derived
 /// `claude --resume <id>` or `claude attach <id>`.
 pub fn conversation_of(argv: &[String]) -> Option<&str> {
     argv.windows(2).find(|w| w[0] == "--resume" || w[0] == "attach").map(|w| w[1].as_str())
+}
+
+/// Every conversation this session is known to be about: the one its command names (of a fork, the one it comes from) and the one its hooks
+/// tell of. And whether that can be missing one: it goes on with "the last one", or with one chosen on its screen, and no hook told yet.
+pub fn conversations(info: &SessionInfo, rec: Option<&HookRecord>) -> (Vec<String>, bool) {
+    const WITH: [&str; 5] = ["--resume", "-r", "--session-id", "--conversation", "attach"];
+    let id = |s: &str| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    let (mut ids, mut open) = (Vec::new(), false);
+    for (i, a) in info.argv.iter().enumerate().skip(1) {
+        let given = match a.split_once('=') { Some((k, v)) if WITH.contains(&k) => Some(v), None if WITH.contains(&a.as_str()) => info.argv.get(i + 1).map(String::as_str), _ if a == "--continue" || a == "-c" => None, _ => continue };
+        match given.filter(|g| !g.is_empty() && !g.starts_with('-')) { Some(g) => { ids.push(g.to_string()); open |= !id(g); } None => open = true }
+    }
+    let told = rec.and_then(|r| r.session_id.clone()).filter(|s| !s.is_empty());
+    let fork = info.argv.iter().any(|a| a == "--fork-session");
+    open &= told.is_none() || fork;
+    ids.extend(told);
+    (ids, open)
 }
 
 /// Is this record about this session's program? Its pid must be among the hook's

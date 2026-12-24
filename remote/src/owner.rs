@@ -125,7 +125,7 @@ impl Now {
         let mut all = client::request_existing(&Request::List)?.sessions;
         let records = live::apply_from_disk(&mut all);
         let mut rights = Rights::read(&home().join("shares.json")).unwrap_or_default();
-        if rights.follow(&all) { crate::ctl::follow(&all)?; }
+        if rights.follow(&all, &records) { crate::ctl::follow(&all, &records)?; }
         Ok(Now { all, records, prefs: desk::prefs(), rights })
     }
 

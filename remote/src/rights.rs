@@ -1,9 +1,10 @@
 //! Who may do what: the owner's choices, kept in `shares.json`, and the one function that answers "may the guest?".
 use anyhow::Result;
+use marigold_core::live::{self, HookRecord};
 use marigold_core::prefs::SessionPrefs;
 use marigold_core::proto::{SessionInfo, Status};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write;
 use std::path::Path;
 
@@ -63,6 +64,13 @@ pub struct Rights {
     pub limits: bool,
     /// Who the private ones are (program, when it was made): one that gets another name stays private.
     pub ids: BTreeMap<String, (u32, u64)>,
+    /// The conversations of the private ones, and the name each had: one that is ended and opened again under another name stays private.
+    pub talks: BTreeMap<String, String>,
+    /// Not private, the owner said, about this program (`ids`) with these conversations: also when another private session has one of them, a fork.
+    pub opened: Vec<((u32, u64), BTreeSet<String>)>,
+    /// Which conversation these go on with isn't known yet, so it can be a private one: not there until it is.
+    #[serde(skip)]
+    pub unsure: BTreeSet<String>,
 }
 
 impl Rights {
@@ -96,7 +104,7 @@ impl Rights {
 
     /// Everything the guest may do in this session now. Empty: for them it isn't there.
     pub fn of(&self, s: &SessionInfo, prefs: &SessionPrefs, now: u64) -> BTreeSet<Can> {
-        if !self.is_on(now) || s.status == Status::Exited || self.private.contains(&s.name) {
+        if !self.is_on(now) || s.status == Status::Exited || self.private.contains(&s.name) || self.unsure.contains(&s.name) {
             return BTreeSet::new();
         }
         if self.full(now) {
@@ -111,14 +119,38 @@ impl Rights {
     }
 
     /// The private ones under the names they have now. True: something is new, and to be kept.
-    pub fn follow(&mut self, all: &[SessionInfo]) -> bool {
+    pub fn follow(&mut self, all: &[SessionInfo], records: &HashMap<String, HookRecord>) -> bool {
         let mut new = false;
+        self.unsure.clear();
+        self.opened.retain(|(i, _)| all.iter().any(|s| s.pid.map(|p| (p, s.created)) == Some(*i)));
         for s in all {
-            let Some(id) = s.pid.map(|p| (p, s.created)) else { continue };
-            if !self.private.contains(&s.name) && self.ids.values().any(|i| *i == id) { self.private.insert(s.name.clone()); }
-            if self.private.contains(&s.name) && self.ids.get(&s.name) != Some(&id) { self.ids.insert(s.name.clone(), id); new = true; }
+            let id = s.pid.map(|p| (p, s.created));
+            let (talks, open) = live::conversations(s, live::record_for(records, s));
+            if !self.private.contains(&s.name) && (self.ids.values().any(|i| Some(*i) == id) || talks.iter().any(|t| self.talks.contains_key(t) && !self.opened.iter().any(|(i, o)| Some(*i) == id && o.contains(t)))) { self.private.insert(s.name.clone()); new = true; }
+            if !self.private.contains(&s.name) {
+                if open && !self.private.is_empty() { self.unsure.insert(s.name.clone()); }
+                continue;
+            }
+            if let Some(id) = id && self.ids.get(&s.name) != Some(&id) { self.ids.insert(s.name.clone(), id); new = true; }
+            for t in talks { if self.talks.get(&t) != Some(&s.name) { self.talks.insert(t, s.name.clone()); new = true; } }
         }
         new
+    }
+
+    /// The owner says that it isn't private any more: under every name this program and its conversations had.
+    pub fn open_up(&mut self, name: &str, all: &[SessionInfo], records: &HashMap<String, HookRecord>) {
+        let s = all.iter().find(|s| s.name == name);
+        let id = s.and_then(|s| s.pid.map(|p| (p, s.created))).or_else(|| self.ids.get(name).copied());
+        let talks = s.map(|s| live::conversations(s, live::record_for(records, s)).0).unwrap_or_default();
+        let mut names: BTreeSet<String> = self.ids.iter().filter(|(_, i)| Some(**i) == id).map(|(n, _)| n.clone()).collect();
+        names.insert(name.into());
+        self.private.retain(|n| !names.contains(n));
+        self.ids.retain(|n, _| !names.contains(n));
+        self.talks.retain(|t, n| !names.contains(n) && !talks.contains(t));
+        if let Some(id) = id {
+            self.opened.retain(|(i, _)| *i != id);
+            self.opened.push((id, talks.into_iter().collect()));
+        }
     }
 
     /// The one place that says yes.
@@ -228,11 +260,54 @@ mod tests {
         r.know("P", None);
         r.private.insert("x".into());
         (all[0].pid, all[1].pid) = (Some(7), Some(8));
-        assert!(r.follow(&all) && !r.follow(&all));
+        let none = HashMap::new();
+        assert!(r.follow(&all, &none) && !r.follow(&all, &none));
         all[0].name = "z".into();
-        assert!(r.follow(&all));
+        assert!(r.follow(&all, &none));
         assert_eq!(r.may(&all, &p, "z", See, 0), Err(NOT_SHARED), "still private");
         assert!(r.may(&all, &p, "y", See, 0).is_ok());
+    }
+
+    #[test]
+    fn private_is_the_conversation() {
+        const T: &str = "11111111-1111-1111-1111-111111111111";
+        let start = |name: &str, pid: u32, argv: &[&str]| SessionInfo { pid: Some(pid), argv: argv.iter().map(|a| a.to_string()).collect(), ..s(name, "/p/x") };
+        let tells = |pid: u32, id: &str| HashMap::from([(format!("r{pid}"), HookRecord { pids: vec![pid], session_id: Some(id.into()), ..Default::default() })]);
+        let none = HashMap::new();
+        let mut r = Rights { on: true, full_until: Some(100), private: ["sec".to_string()].into(), ..Default::default() };
+        r.follow(&[start("sec", 7, &["claude"])], &tells(7, T));
+        let sees = |r: &Rights, s: &SessionInfo| !r.of(s, &prefs(), 0).is_empty();
+        for (n, argv) in [("a", &["claude", "--resume", T][..]), ("b", &["claude", "--fork-session", "-r", T]), ("c", &["claude", "--resume=11111111-1111-1111-1111-111111111111"])] {
+            let (mut r, x) = (r.clone(), start(n, 8, argv));
+            assert!(r.follow(std::slice::from_ref(&x), &none) && !sees(&r, &x), "{argv:?}");
+            // Its fork's own conversation is private from then on.
+            r.follow(std::slice::from_ref(&x), &tells(8, "new"));
+            assert!(r.talks.contains_key("new"));
+            r.open_up(n, std::slice::from_ref(&x), &none);
+            r.follow(std::slice::from_ref(&x), &none);
+            assert!(sees(&r, &x), "the owner says so: {argv:?}");
+        }
+        // Chosen inside another session.
+        let x = start("open", 9, &["claude"]);
+        let mut o = r.clone();
+        o.follow(std::slice::from_ref(&x), &tells(9, "other"));
+        assert!(sees(&o, &x));
+        o.follow(std::slice::from_ref(&x), &tells(9, T));
+        assert!(!sees(&o, &x));
+        // "The last one": not there until it is known which that is.
+        for argv in [&["claude", "--continue"][..], &["claude", "-r"], &["claude", "--resume", "my taxes"]] {
+            let (mut r, x) = (r.clone(), start("d", 10, argv));
+            r.follow(std::slice::from_ref(&x), &none);
+            assert!(!sees(&r, &x), "{argv:?}");
+            r.follow(std::slice::from_ref(&x), &tells(10, "other"));
+            assert!(sees(&r, &x), "{argv:?}");
+        }
+        // Renamed, then opened up in one go.
+        let x = start("tax", 7, &["claude"]);
+        r.follow(std::slice::from_ref(&x), &none);
+        r.open_up("tax", std::slice::from_ref(&x), &none);
+        r.follow(std::slice::from_ref(&x), &tells(7, T));
+        assert!(sees(&r, &x) && r.private.is_empty() && r.talks.is_empty());
     }
 
     #[test]

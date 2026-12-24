@@ -798,16 +798,19 @@ fn ask_plan(source: String) -> Result<Option<desk::AskPlan>, String> {
 
 #[tauri::command(async)]
 fn ask_send(source: String, target: Option<String>, text: String) -> Result<(String, String), String> {
-    desk::ask_send(&source, target.as_deref(), &text).map_err(|e| format!("{e:#}"))
+    desk::ask_send(&source, target.as_deref(), &text, |new| stays_private(&source, new).map_err(anyhow::Error::msg)).map_err(|e| format!("{e:#}"))
+}
+
+/// Before a session has the name `to`: when `name` is private, that one is never seen either. What is shared stands in Linux, so it is changed there.
+fn stays_private(name: &str, to: &str) -> Result<(), String> {
+    if !marigold_core::paths::config_dir().join("remote/shares.json").is_file() { return Ok(()) }
+    remote::remote_ctl(serde_json::json!({ "do": "renamed", "name": name, "to": to })).map(drop)
 }
 
 /// The session menu. Rename gives back the new name.
 #[tauri::command(async)]
 fn rename_session(name: String, to: String) -> Result<String, String> {
-    // Before it has the name: a private one is never seen under a new one. What is shared stands in Linux, so it is changed there.
-    if name != to.trim() && marigold_core::paths::config_dir().join("remote/shares.json").is_file() {
-        remote::remote_ctl(serde_json::json!({ "do": "renamed", "name": name, "to": to.trim() }))?;
-    }
+    if name != to.trim() { stays_private(&name, to.trim())?; }
     desk::rename(&name, &to).map_err(|e| format!("{e:#}"))
 }
 

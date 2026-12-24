@@ -25,7 +25,7 @@ pub enum Ctl {
     /// What is said about it goes: its project counts again.
     Take { of: Of },
     Private { name: String, on: bool },
-    /// The window gives a session another name: a private one stays private.
+    /// The window gives a session another name, or starts one with what was said in it (`to`): private stays private.
     Renamed { name: String, to: String },
     Away { away: Away },
     /// May they start sessions in this project?
@@ -52,21 +52,27 @@ pub fn run(json: &str) -> Result<Value> {
     let what: Ctl = serde_json::from_str(json).context("not something to ask here")?;
     std::fs::create_dir_all(home())?;
     let path = home().join("shares.json");
-    // Takes the lock itself: the terminal's rename does the same.
-    if let Ctl::Renamed { name, to } = &what { marigold_core::remote::renamed(name, to)?; return Ok(Value::Null) }
     // One change after the other: two windows, or two quick clicks.
     let edit = std::fs::File::create(home().join("edit.lock"))?;
     edit.lock()?;
     let mut r = Rights::read(&path).context("what is shared can't be read, so nothing is shared")?;
     let was = r.clone();
+    let there = client::request_existing(&Request::List).map(|l| l.sessions).unwrap_or_default();
+    let records = live::read_all(&live::status_dir());
+    r.follow(&there, &records);
     match what {
-        Ctl::State | Ctl::Renamed { .. } => {}
+        Ctl::State => {}
+        Ctl::Renamed { name, to } => {
+            if r.private.contains(&name) { r.private.insert(to); }
+            if r != was { r.save(&path)?; }
+            return Ok(Value::Null);
+        }
         Ctl::On { hours } => { r.on = true; r.until = hours.map(|h| now() + u64::from(h.clamp(1, 24 * 14)) * 3600); }
         Ctl::Off => { r.on = false; r.until = None; r.full_until = None; }
         Ctl::WishNo { name, what } => change_wishes(|l| for w in l.iter_mut().filter(|w| w.name == name && w.what == what) { w.no = true })?,
         Ctl::Give { of, can } => { let its = match &of { Of::Project { name } => in_project(name), _ => BTreeSet::new() }; r.give(of, can, its) }
         Ctl::Take { of } => r.shares.retain(|s| s.of != of),
-        Ctl::Private { name, on } => { if on { r.private.insert(name); } else { r.private.remove(&name); r.ids.remove(&name); } }
+        Ctl::Private { name, on } => { if on { let id = there.iter().find(|s| s.name == name).and_then(|s| s.pid.map(|p| (p, s.created))); r.opened.retain(|(i, _)| Some(*i) != id); r.private.insert(name); } else { r.open_up(&name, &there, &records); } }
         Ctl::Away { away } => r.away = away,
         Ctl::New { project, on } => { if on { r.new_in.insert(project); } else { r.new_in.remove(&project); } }
         Ctl::Later { project, on: true } => r.know(&project, None),
@@ -88,7 +94,7 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::Refuse => private(&home().join("no"), b"")?,
         Ctl::Forget => { let _ = std::fs::remove_file(home().join("wishes.json")); let _ = std::fs::remove_file(home().join("guest.json")); (r.shares, r.new_in, r.lend, r.full_until, r.limits, r.whose) = Default::default(); }
     }
-    if let Ok(l) = client::request_existing(&Request::List) { r.follow(&l.sessions); }
+    r.follow(&there, &records);
     if r != was { r.save(&path)?; }
     if r.is_on(now()) { start()?; }
     tell(&r)
@@ -128,11 +134,11 @@ pub fn wish(name: &str, what: Can) -> Result<()> {
 }
 
 /// Private ones that have another name, or another program, since.
-pub fn follow(all: &[marigold_core::proto::SessionInfo]) -> Result<()> {
+pub fn follow(all: &[marigold_core::proto::SessionInfo], records: &std::collections::HashMap<String, live::HookRecord>) -> Result<()> {
     let edit = std::fs::File::create(home().join("edit.lock"))?;
     edit.lock()?;
     let mut r = Rights::read(&home().join("shares.json"))?;
-    if r.follow(all) { r.save(&home().join("shares.json"))?; }
+    if r.follow(all, records) { r.save(&home().join("shares.json"))?; }
     Ok(())
 }
 
