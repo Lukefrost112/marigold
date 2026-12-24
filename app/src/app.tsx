@@ -21,7 +21,7 @@ import { Edge, useListWidth } from "./edge";
 import { Sidebar } from "./sidebar";
 import { Start } from "./start";
 import { NoSessions, OldService, OpenAgain, SetUp, useSetup } from "./first";
-import { Settings, type SettingsPage } from "./settings";
+import { Settings, useUpdates, type SettingsPage } from "./settings";
 import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
 import { RunThere } from "./share";
@@ -79,6 +79,7 @@ const tightAt = (list: number) => `(max-width: ${ROOM + list + 35}px)`;
 const WIDE = 1040;
 
 export function App() {
+  useUpdates();
   const data = useSessions();
   useEffect(() => setVoiceNames([...(data?.rows ?? []).map((r) => r.name), ...(data?.projects ?? []).map((p) => p.name)]), [data]);
   const setup = useSetup();

@@ -97,11 +97,9 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
     ...own,
     sessions: () => Promise.resolve(sessions),
     select: async (name) => (n++, await pick(name), n),
-    send: (name, text) => {
-      const lines = text.split("\n"), pics = lines.filter((l) => l.startsWith(PIC));
-      return act(name, { say: { text: lines.filter((l) => !l.startsWith(PIC)).join("\n").trim() || "Look at this picture.", pics: pics.map((p) => p.slice(PIC.length)) } });
-    },
-    sendNow: no, arrange: no, menuChoose: no, menuKey: no, menuClose: no, startSession: no, renameSession: no, stopSession: no, restartSession: no,
+    send: (name, text) => act(name, { say: said(text) }),
+    sendNow: (name, text) => act(name, { say: { ...(text ? said(text) : { text: "", pics: [] }), now: true } }),
+    arrange: no, menuChoose: no, menuKey: no, menuClose: no, startSession: no, renameSession: no, stopSession: no, restartSession: no,
     removeSession: no, restoreSessions: no, letGo: no, askSend: no, openTerminal: no, termOpen: no, termInput: no, termResize: no, termDrawn: no, termClose: no, expandFolder: no, folders: no, browse: no, suggestName: no, skills: no, screen: no, setHooks: no, setSkill: no, setPlugin: no, makeFolder: no,
     askPlan: () => Promise.resolve(null), made: () => Promise.resolve([]), past: () => Promise.resolve([]),
     interrupt: (name) => act(name, { interrupt: {} }),
@@ -138,6 +136,10 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
   };
 }
 const PIC = "guest-picture:";
+const said = (text: string) => {
+  const lines = text.split("\n"), pics = lines.filter((l) => l.startsWith(PIC));
+  return { text: lines.filter((l) => !l.startsWith(PIC)).join("\n").trim() || "Look at this picture.", pics: pics.map((p) => p.slice(PIC.length)) };
+};
 /** A chat has to be taken from its beginning, under this number. */
 const lost = new Set<(n: number) => void>();
 export const onLost = (f: (n: number) => void) => (lost.add(f), () => void lost.delete(f));

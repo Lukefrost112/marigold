@@ -62,7 +62,7 @@
 <p>It downloads the newest release, compares it with its checksums, puts two programs in <code>~/.local/bin</code> and the window in your Windows Programs folder, and adds it to the Start menu. No administrator, no <code>sudo</code>. Then it asks one question:</p>
 <blockquote>Let your agents tell Marigold when they need you? This adds hooks to the settings of Claude Code and Antigravity, whichever is here (a copy of each file is kept).</blockquote>
 <p>Say yes, or Marigold can’t know who’s waiting. A hook is a small command that Claude Code runs when something happens; these write down whether it’s working, waiting or done, and with what: the command or file, a subagent’s task, the first line of the answer. That stays on your computer, in <code>~/.local/state</code> and a folder that is emptied when Linux stops. You can switch it later in Settings.</p>
-<p><b>Update:</b> the same line again. Sessions that run stay. They go on with the old service until you end them; Marigold says so if that matters.</p>
+<p><b>Update:</b> from 0.1.37 on Marigold does it by itself and shows a button when the new one is ready (Settings, Updates). By hand, or from an older one: the same line again. Sessions that run stay. They go on with the old service until you end them; Marigold says so if that matters.</p>
 <p><b>Remove:</b></p>
 <div class="cmd"><code>curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh -s -- --remove</code><button type="button" class="copy" hidden>Copy</button></div>
 <p>It takes out the programs, the hooks and what you had written but not sent. Your conversations belong to Claude Code and stay. At the end it says what else it left, such as the order of your list.</p>

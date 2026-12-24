@@ -384,6 +384,7 @@ fn cmd_ls(json: bool) -> Result<i32> {
     let mut sessions = sessions;
     // In a guest's turn the private ones aren't there, and nothing says so.
     if let Some(private) = marigold_core::guard::not_for_it().map_err(anyhow::Error::msg)? { sessions.retain(|s| !private.contains(&s.name)); }
+    marigold_core::live::look_again(&mut sessions);
     marigold_core::live::apply_from_disk(&mut sessions);
     if json {
         println!("{}", serde_json::to_string_pretty(&sessions)?);

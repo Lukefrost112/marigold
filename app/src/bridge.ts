@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which } from "./types";
+import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which, Update } from "./types";
 import { isGuest, overTheLine, type Ctl, type Glance, type Remote, type Wire } from "./remote";
 
 /** Everything the page asks of the program behind it. */
@@ -123,6 +123,9 @@ export interface Bridge {
   /** A project's files as they would go to the guest's computer. */
   remoteFiles(dir: string): Promise<{ dir: string; files: string[]; bytes: number; stay: string[] }>;
   glance(): Promise<Glance>;
+  /** This window's version, and the newer one that is installed and waits. `get`: look for one, and install it. */
+  update(get: boolean): Promise<Update>;
+  reopen(): Promise<void>;
 }
 
 function on<T>(name: string, f: (v: T) => void): () => void {
@@ -215,6 +218,8 @@ const tauri: Bridge = {
   remote: (what) => invoke("remote_ctl", { what }),
   remoteFiles: (dir) => invoke("remote_files", { dir }),
   glance: () => invoke("remote_glance"),
+  update: (get) => invoke("update", { get }),
+  reopen: () => invoke("reopen"),
 };
 const wire: Wire = {
   join: (invite) => invoke("remote_join", { invite }),

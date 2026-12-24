@@ -12,7 +12,7 @@
 #
 # Take it off again:  curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh -s -- --remove
 #
-# Without questions: MARIGOLD_HOOKS=yes or MARIGOLD_HOOKS=no before `sh`.
+# Without questions: MARIGOLD_HOOKS=yes or MARIGOLD_HOOKS=no before `sh`. (keep: as they are. The window updates itself with it.)
 set -eu
 
 REPO=Lukefrost112/marigold
@@ -120,6 +120,7 @@ install() {
     no) ;;
     *)
       if "$BIN/marigold" where | grep -q '"hooks":true\|"agy_hooks":true'; then "$BIN/marigold" setup >/dev/null || true   # by today's name
+      elif [ "${MARIGOLD_HOOKS:-}" = keep ]; then :
       elif ask "Let your agents tell Marigold when they need you? This adds hooks to the settings of Claude Code and Antigravity, whichever is here (a copy of each file is kept)."; then "$BIN/marigold" setup
       else say "Not added. You can do it later: marigold setup"; fi ;;
   esac

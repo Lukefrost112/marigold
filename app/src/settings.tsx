@@ -1,4 +1,4 @@
-import { Cancel01Icon, Search01Icon, Settings02Icon, SparklesIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, RefreshIcon, Search01Icon, Settings02Icon, SparklesIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons";
 import { Dialog, Switch } from "radix-ui";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
@@ -13,13 +13,13 @@ import { Button, Icon, IconButton, cn, searchFirst } from "./ui";
 // General settings: kept in this window (localStorage), applied at once. No Save button.
 // ---------------------------------------------------------------------------
 
-export interface Prefs { theme: "system" | "light" | "dark"; size: 90 | 100 | 110 | 125; limits: boolean }
+export interface Prefs { theme: "system" | "light" | "dark"; size: 90 | 100 | 110 | 125; limits: boolean; updates: boolean }
 const KEY = "marigold-prefs";
 // What it was called before 0.1.4: moved once.
 const OLD = "omni-prefs", old = localStorage.getItem(OLD);
 if (old && !localStorage.getItem(KEY)) localStorage.setItem(KEY, old);
 localStorage.removeItem(OLD);
-const DEFAULT: Prefs = { theme: "system", size: 100, limits: true };
+const DEFAULT: Prefs = { theme: "system", size: 100, limits: true, updates: true };
 let prefs: Prefs = (() => {
   try {
     return { ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
@@ -110,11 +110,65 @@ function General() {
       <h3 className="label mt-4 px-1">{t.sidebar}</h3>
       <Toggle label={t.limitsName} hint={has.limits ? t.limitsHint : setup && !setup.claude && setup.gemini ? t.limitsHowGemini : t.limitsHow} on={p.limits} onChange={(limits) => setPrefs({ limits })} />
       {setup && <><h3 className="label mt-4 px-1">{t.claudeCode}</h3><Toggle label={t.hooksName} hint={failed ?? t.hooksHint} on={setup.hooks} onChange={(on) => (setFailed(null), void setHooks(on).catch((e) => setFailed(String(e))))} /></>}
+      <UpdateSetting />
       <h3 className="label mt-4 px-1">{t.keysHeading}</h3>
       <dl className="keys">
         {t.keyList.map(([k, what]) => <div key={k}><dt><kbd dir="ltr">{k}</kbd></dt><dd>{what}</dd></div>)}
       </dl>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// A newer Marigold: looked for soon after the window opens and every three hours, installed, and there when the window
+// opens the next time. It never closes the window by itself: somebody may be writing in it.
+// ---------------------------------------------------------------------------
+
+let update: { own: string; ready: string | null; busy: boolean; failed: string | null } = { own: "", ready: null, busy: false, failed: null };
+const updated = new Set<() => void>();
+const setUpdate = (change: Partial<typeof update>) => ((update = { ...update, ...change }), updated.forEach((f) => f()));
+const useUpdate = () => useSyncExternalStore((f) => (updated.add(f), () => void updated.delete(f)), () => update);
+async function look(get: boolean) {
+  if (update.busy) return;
+  setUpdate({ busy: get, failed: null });
+  try {
+    setUpdate(await bridge.update(get));
+  } catch (e) {
+    setUpdate({ failed: String(e) });
+  } finally {
+    setUpdate({ busy: false });
+  }
+}
+
+/** For as long as the window is open, whatever it shows. */
+export function useUpdates() {
+  const { updates } = usePrefs();
+  useEffect(() => void look(false), []);
+  useEffect(() => {
+    if (!updates) return;
+    const soon = setTimeout(() => void look(true), 20_000), often = setInterval(() => void look(true), 3 * 3600_000);
+    return () => (clearTimeout(soon), clearInterval(often));
+  }, [updates]);
+}
+
+/** At the bottom of the sidebar, only when there is one. Without a connection nothing is said here: Settings says it. */
+export function UpdateLine() {
+  const { ready } = useUpdate();
+  return ready ? <Button className="justify-start" onClick={() => void bridge.reopen()}><Icon i={RefreshIcon} size={18} /><span className="cut">{t.updateReady(ready)}</span></Button> : null;
+}
+
+function UpdateSetting() {
+  const p = usePrefs(), u = useUpdate();
+  const [looked, setLooked] = useState(false);
+  return (
+    <>
+      <h3 className="label mt-4 px-1">{t.updates}</h3>
+      <Toggle label={t.updatesName} hint={t.updatesHint} on={p.updates} onChange={(updates) => setPrefs({ updates })} />
+      <div className="setting">
+        <span className="flex min-w-0 flex-col" role="status"><span>{t.version(u.own)}</span><small className="clamp-2">{u.busy ? t.updateBusy : u.failed ? t.updateFailed(u.failed) : u.ready ? t.updateReady(u.ready) : looked ? t.updateNone : null}</small></span>
+        {u.ready ? <Button onClick={() => void bridge.reopen()}>{t.reopen}</Button> : <Button disabled={u.busy} onClick={() => void look(true).then(() => setLooked(true))}>{t.updateLook}</Button>}
+      </div>
+    </>
   );
 }
 

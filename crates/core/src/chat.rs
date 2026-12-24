@@ -521,6 +521,10 @@ pub fn question(screen: &str) -> Option<Question> {
     if let Some(q) = agy_write(screen, keys) {
         return Some(q);
     }
+    // A menu stands where the message box was. With the box there, what looks like one is something said before.
+    if keys.is_empty() && crate::status::box_open(screen) {
+        return None;
+    }
     let pointer = if keys.contains("↑/↓ Navigate") { '>' } else { '❯' };
     let mut q = numbered_menu(screen, pointer).or_else(|| plain_menu(screen, pointer))?;
     // Several may be ticked, each by its number; Enter goes on. That is one more button.
@@ -922,6 +926,20 @@ pub fn close_menu(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnM
 
 /// What a running session shows. The keeper keeps the last screen of a program
 /// that has exited, menu and all: that one is empty here.
+/// A person's message. A keeper of before an update can take something said in the talk for a question, and then it takes no message. It has
+/// looked for unsent text before it says so; whether something is asked is read from the screen here ([`question`]).
+pub fn say(name: &str, text: &str) -> Result<()> {
+    use crate::proto::Request;
+    let Err(e) = crate::client::request(&Request::Input { name: name.into(), text: text.into(), enter: true, expect: None }) else { return Ok(()) };
+    let screen = if format!("{e:#}").contains("answer its question first") { live_screen(name)? } else { return Err(e) };
+    let Some(under) = crate::mode::under_the_box(&screen).filter(|_| question(&screen).is_none() && in_the_way(name, &screen).is_none()) else { return Err(e) };
+    let key = |text: String| crate::client::request(&Request::Input { name: name.into(), text, enter: false, expect: Some(under.clone()) }).map(drop);
+    // As one paste: a line in it sends nothing by itself. (`hub::paste_bytes` is in Linux only.)
+    key(format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', "")))?;
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    key("\r".into())
+}
+
 pub fn live_screen(name: &str) -> Result<String> {
     use crate::proto::Request;
     let text = crate::client::request(&Request::Peek { name: name.into() })?.text.unwrap_or_default();

@@ -73,7 +73,7 @@ Open your Linux (WSL) and paste:
 curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh
 ```
 
-Then open **Marigold** from the Start menu. The same line updates it. No WSL yet, or something doesn't work? The [guide](https://lukefrost112.github.io/marigold/guide.html) starts from nothing.
+Then open **Marigold** from the Start menu. After that it updates itself: it asks GitHub for a newer release when it opens and every three hours, sends nothing about you, and shows a button when the new one is ready (Settings > Updates turns this off). No WSL yet, or something doesn't work? The [guide](https://lukefrost112.github.io/marigold/guide.html) starts from nothing.
 
 **It needs** Windows 11, or 10 from version 2004 (64-bit Intel or AMD), with WSL 2, and in that Linux [Claude Code](https://code.claude.com/docs/en/setup), Google's [Antigravity CLI](https://antigravity.google/docs/cli/install) (`agy`, Gemini), or both.
 

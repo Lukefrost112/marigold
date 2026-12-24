@@ -153,6 +153,7 @@ fn follow_sessions(app: AppHandle) {
             Ok(r) => (r.sessions, r.left, None),
             Err(e) => (Vec::new(), Vec::new(), Some(format!("{e:#}"))),
         };
+        live::look_again(&mut sessions);
         let records = live::apply_from_disk(&mut sessions);
         if error.is_none() {
             desk::follow_renames(&desk::prefs(), &sessions);
@@ -367,7 +368,8 @@ fn screen_text(name: &str) -> anyhow::Result<String> {
 }
 
 fn input(name: String, text: String, enter: bool, expect: Option<String>) -> Result<(), String> {
-    client::request(&Request::Input { name, text, enter, expect }).map(drop).map_err(|e| {
+    let done = if enter && expect.is_none() { chat::say(&name, &text) } else { client::request(&Request::Input { name, text, enter, expect }).map(drop) };
+    done.map_err(|e| {
         let e = format!("{e:#}");
         if e.contains("unknown variant") {
             "Read-only: Marigold's background service is older than this window. In a plain terminal: marigold keeper restart".into()
@@ -861,6 +863,22 @@ fn limits() -> Limits {
     desk::limits()
 }
 
+/// This window's version, and the newer one that is installed and waits for it to open again. `get`: look for one now.
+#[tauri::command(async)]
+fn update(get: bool) -> Result<serde_json::Value, String> {
+    let own = env!("CARGO_PKG_VERSION");
+    let ready = marigold_host::update::update(own, get && !test_run()).map_err(|e| format!("{e:#}"))?;
+    Ok(serde_json::json!({ "own": own, "ready": ready }))
+}
+
+/// The window closes and opens again, as the program that is there now. The sessions are the keeper's and go on.
+#[tauri::command]
+fn reopen(app: AppHandle) {
+    app.state::<Terms>().close_all();
+    app.state::<Voice>().whisper.stop();
+    app.request_restart();
+}
+
 /// What is missing on this machine, if anything. It starts a program in Linux: not on the window's thread.
 #[tauri::command(async)]
 fn setup() -> desk::Setup {
@@ -1236,7 +1254,7 @@ fn main() {
         .manage(remote::Joined::default())
         .invoke_handler(tauri::generate_handler![
             sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, open_terminal, term_open, term_input, term_resize,
-            term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, suggest_name, start_session, limits, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output,
+            term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, suggest_name, start_session, limits, update, reopen, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output,
             remote::remote_ctl, remote::remote_glance, remote::remote_join, remote::remote_ask, remote::remote_page, remote::remote_save, remote::remote_files, remote::remote_lend, remote::remote_leave
         ])
         .setup(move |app| {

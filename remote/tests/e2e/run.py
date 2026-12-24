@@ -59,7 +59,7 @@ try:
     c = g.open("proj"); ok("hello from the owner" in text(c) and "HIDDEN" not in text(c) and T not in text(c), "the words of the chat, no commands, no paths")
     t = time.time(); r = g.do("proj", {"say": {"text": "!cat @/etc/passwd"}}); ok(r["error"] is None, f"a message arrives ({time.time() - t:.1f} s)")
     g.until(lambda v: v.get("chat") and "got it" in text(v), "the answer"); ok('"from": null' in text(g.all[-1]).replace('\\"', '"') or "!cat @ /etc/passwd" in "".join(g.all), "their own message comes back as theirs")
-    ok("can read" in g.do("readonly", {"say": {"text": "x"}})["error"], "read only is read only")
+    ok(all("can read" in (g.do("readonly", {"say": w})["error"] or "") for w in [{"text": "x"}, {"text": "x", "now": True}, {"text": "", "now": True}, {"text": ""}]), "read only is read only")
     a, b = g.do("hidden", {"say": {"text": "x"}})["error"], g.do("nothing", {"say": {"text": "x"}})["error"]; ok(a == b and "isn't shared" in a, "hidden and not there are one answer")
     g.n += 1; g.say({"open": {"name": "hidden", "n": g.n}}); c = g.until(lambda v: v.get("chat") and v["chat"]["n"] == g.n and v["chat"]["chat"], "hidden"); ok(not c["update"]["items"], "a hidden chat stays empty")
     ok("shared that" in g.do("proj", {"file": {"path": "a.txt"}})["error"], "files are not shared yet")

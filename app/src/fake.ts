@@ -474,6 +474,12 @@ export const fake: Bridge = {
     gemini: { five_hour: { percent: 12, resets: "Sat 03:10" }, week: { percent: 30, resets: "Tue 09:00" }, level: "calm" },
   },
   onLimits: () => () => {},
+  // ?update: a newer one is there. ?noupdate: it can't be asked for.
+  update: async (get) => {
+    if (get && location.search.includes("noupdate")) throw "curl: (6) Could not resolve host: github.com";
+    return { own: "0.1.37", ready: /[?&]update/.test(location.search) ? "0.1.38" : null };
+  },
+  reopen: async () => void calls.push("reopen"),
   // ?setup=no-wsl (no-linux, no-helper, no-agent): what is missing. ?nohooks: the agents don't report. ?noclaude: Gemini only. ?first: no sessions yet.
   setup: async () => ({ state: (new URLSearchParams(location.search).get("setup") ?? "ready") as Setup["state"], distro: "Debian", hooks: hooks_, claude: !location.search.includes("noclaude"), gemini: !location.search.includes("nogemini"), voice: !location.search.includes("novoice") }),
   setHooks: async (on) => {

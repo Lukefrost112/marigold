@@ -14,6 +14,7 @@ import { Face } from "./projects";
 import { extra, goGuest, invite, lineNow, onLine, onLost, type Can, type GuestRow, type Page } from "./remote";
 import { ModePick } from "./mode";
 import { LimitsLines } from "./foot";
+import { UpdateLine, useUpdates } from "./settings";
 import { askThere } from "./share";
 import { Side, type View } from "./side";
 import { TitleBar, useSessions } from "./app";
@@ -95,9 +96,11 @@ export function GuestApp() {
   }, [made, files, canFiles]);
   const queued = [...(chat?.queue ?? []), ...onWay.filter((w) => w.queued && busy).map((w) => w.text)];
   const waiting = row?.status === "waiting";
+  const sendQueued = queued.length > 0 && busy && may("write") ? () => (setError(null), void bridge.sendNow(row!.name, "").catch((e) => setError(String(e)))) : undefined;
   const connected = line.line === "on";
   const calm = useRef<HTMLDivElement>(null);
   useCalm(calm);
+  useUpdates();
 
   return (
     <div className="flex h-full flex-col">
@@ -117,7 +120,7 @@ export function GuestApp() {
               </button>
             )) : null}
           </div>
-          <footer className="foot"><LimitsLines />{had && <Button className="justify-start" aria-pressed={lending} data-wants={!!lent?.asked.length || undefined} onClick={() => setLending(!lending)}><Icon i={ComputerArrowUpIcon} size={18} /><span className="cut">{!lent?.asked.length ? (lent?.runs ? t.lendRuns : lent?.on ? t.lendOn : t.lendOff) : t.lendAsked}</span></Button>}<Button className="justify-start" onClick={() => goGuest(false)}><Icon i={ArrowLeft01Icon} size={18} />{t.toMine}</Button></footer>
+          <footer className="foot"><UpdateLine /><LimitsLines />{had && <Button className="justify-start" aria-pressed={lending} data-wants={!!lent?.asked.length || undefined} onClick={() => setLending(!lending)}><Icon i={ComputerArrowUpIcon} size={18} /><span className="cut">{!lent?.asked.length ? (lent?.runs ? t.lendRuns : lent?.on ? t.lendOn : t.lendOff) : t.lendAsked}</span></Button>}<Button className="justify-start" onClick={() => goGuest(false)}><Icon i={ArrowLeft01Icon} size={18} />{t.toMine}</Button></footer>
         </nav>
         <main className="relative min-w-0 flex-1">
           {!had || !data ? <div className="pane h-full"><Before line={line} error={error} onAgain={join} /></div> : lending ? <div className="pane h-full"><LendPage lent={lent} /></div> : !row ? (
@@ -150,7 +153,7 @@ export function GuestApp() {
                     {row.pages?.map((p) => <PageLine key={p.port} name={row.name} page={p} locked={!connected} onError={setError} />)}
                     <Opens>{waiting && chat && !question && !row.pages?.some((p) => p.plan) && <p className="strip bg-(--tint)">{t.asksOwner(row.name)}</p>}</Opens>
                     {may("run") && <Strip key={`runs ${row.name}`} show row={row} now={now} onOpen={setWhich} />}
-                    <Opens>{queued.length > 0 && <Queue title={t.queue(t.agents[row.agent])} messages={queued} />}</Opens>
+                    <Opens>{queued.length > 0 && <Queue title={t.queue(t.agents[row.agent])} messages={queued} onNow={sendQueued} />}</Opens>
                     {wish && !may(wish.what) && (
                       <div className="strip justify-between gap-3" role="status">
                         <span className="min-w-0">{wish.asked ? t.wished : t.wishText[wish.what as "write"]}</span>
@@ -158,7 +161,7 @@ export function GuestApp() {
                       </div>
                     )}
                     <Opens>{saved && <p role="status" className="strip justify-between gap-3"><span className="min-w-0 [overflow-wrap:anywhere]">{t.savedTo(saved)}</span><Button className="flex-none" onClick={() => setSaved(null)}>{t.ok}</Button></p>}</Opens>
-                    {may("write") ? <Composer key={`box ${row.name}`} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} /> : <div className="strip justify-between gap-3"><span>{t.readsOnly}</span>{!wish && <Button className="flex-none" disabled={!connected} onClick={() => setWish({ what: "write", asked: false })}>{t.askWrite}</Button>}</div>}
+                    {may("write") ? <Composer key={`box ${row.name}`} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} onNow={sendQueued} hurry={row.agent !== "other"} /> : <div className="strip justify-between gap-3"><span>{t.readsOnly}</span>{!wish && <Button className="flex-none" disabled={!connected} onClick={() => setWish({ what: "write", asked: false })}>{t.askWrite}</Button>}</div>}
                   </div>
                 </div>
                 {side && <div ref={calm} className="aside h-full w-1/2"><Side now={side} cwd={row.cwd} made={made} files={files} changes={[]} onPick={setSide} onClose={() => setSide(null)} onKey={() => false} onError={setError} /></div>}

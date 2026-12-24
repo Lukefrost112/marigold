@@ -1,5 +1,5 @@
 import { Settings02Icon } from "@hugeicons/core-free-icons";
-import { usePrefs } from "./settings";
+import { UpdateLine, usePrefs } from "./settings";
 import { HereLine } from "./share";
 import { useEffect, useState } from "react";
 import { bridge } from "./bridge";
@@ -13,6 +13,7 @@ export function Foot({ onSettings }: { onSettings: (page?: "remote") => void }) 
   return (
     <footer className="foot">
       <HereLine onLook={() => onSettings("remote")} />
+      <UpdateLine />
       {p.limits && <LimitsLines />}
       <IconButton className="foot-settings" label={t.keyed(t.settings, "Ctrl+,")} i={Settings02Icon} size={18} onClick={() => onSettings()} />
     </footer>

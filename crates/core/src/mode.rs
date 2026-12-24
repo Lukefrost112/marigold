@@ -25,6 +25,11 @@ pub fn read(screen: &str) -> Option<&'static str> {
     look(screen)?.mode
 }
 
+/// What stands under the open message box: while that is there, keys go into the box and answer nothing.
+pub(crate) fn under_the_box(screen: &str) -> Option<String> {
+    look(screen).filter(|s| s.mode.is_some() && crate::status::box_open(screen)).map(|s| s.under)
+}
+
 fn look(screen: &str) -> Option<Shown> {
     if crate::chat::in_the_way("", screen).is_some() {
         return None;

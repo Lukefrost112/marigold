@@ -510,6 +510,7 @@ pub fn send_now(name: &str, text: &str) -> Result<()> {
     let ready = || -> Result<Agent> {
         let mut now = client::request(&Request::List)?.sessions;
         now.retain(|s| s.name == name);
+        marigold_core::live::look_again(&mut now);
         marigold_core::live::apply_from_disk(&mut now);
         let s = now.first().ok_or_else(|| anyhow::anyhow!("{name} is not in the list any more"))?;
         if let Some(why) = marigold_core::chat::in_the_way(name, &marigold_core::chat::live_screen(name)?) {
@@ -517,10 +518,9 @@ pub fn send_now(name: &str, text: &str) -> Result<()> {
         }
         may_send_now(s).map_or(Ok(Agent::of(&s.argv)), |w| bail!(w))
     };
-    let keys = |text: &str, enter| client::request(&Request::Input { name: name.into(), text: text.into(), enter, expect: None });
     let agent = ready()?;
     if !text.is_empty() {
-        keys(text, true)?;
+        marigold_core::chat::say(name, text)?;
         std::thread::sleep(std::time::Duration::from_millis(300)); // it has to be in the queue first
         // It finished, or asks something, meanwhile: the message is there all the same, and will be read.
         if ready().is_err() {
@@ -539,7 +539,7 @@ pub fn send_now(name: &str, text: &str) -> Result<()> {
         }
         return Ok(());
     }
-    keys(SEND_NOW, false)?;
+    client::request(&Request::Input { name: name.into(), text: SEND_NOW.into(), enter: false, expect: None })?;
     Ok(())
 }
 

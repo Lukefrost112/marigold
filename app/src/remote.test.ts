@@ -6,7 +6,7 @@ import remote from "./remote.ts?raw";
  *  list fails here: so nothing new reaches a guest's own computer, or the owner's, without a decision. */
 const names = (text: string) => [...text.matchAll(/^ {2}([a-zA-Z]+)\(/gm)].map((m) => m[1]!);
 /** The window, the microphone and the settings of the computer one sits at. */
-const OWN = ["window", "onMaximized", "openLink", "hideBar", "onBar", "voiceStart", "voiceStop", "onTalk", "onVoiceLevel", "onVoiceWarming", "onVoiceWords", "onVoiceTrouble", "setup", "remote", "remoteFiles", "glance"];
+const OWN = ["window", "onMaximized", "openLink", "hideBar", "onBar", "voiceStart", "voiceStop", "onTalk", "onVoiceLevel", "onVoiceWarming", "onVoiceWords", "onVoiceTrouble", "setup", "remote", "remoteFiles", "glance", "update", "reopen"];
 
 test("every command has a rule for a guest", () => {
   const all = names(bridge.split("export interface Bridge {")[1]!.split("\n}")[0]!);

@@ -2,6 +2,7 @@
 """The guest's computer runs a job of the owner's, for real, over the internet: helper.py <marigold-remote> [guest program] [marigold]
 With jobs that misbehave. Needs bubblewrap, git and, for one check, cargo."""
 import os, re, sys, signal
+signal.signal(signal.SIGINT, signal.default_int_handler)  # started in the background of a script, Ctrl+C would mean nothing to what it starts
 ME = os.path.dirname(os.path.abspath(__file__))
 src = open(ME + "/pages.py").read().split("g = None\ntry:")[0]
 if len(sys.argv) > 3: src = src.replace('"PATH": f"{ME}/bin:', '"PATH": f"{ME}/bin:{os.path.dirname(os.path.abspath(sys.argv[3]))}:')

@@ -207,6 +207,7 @@ pub fn start() -> Result<()> {
 
 fn tell(r: &Rights) -> Result<Value> {
     let mut all = client::request_existing(&Request::List).map(|r| r.sessions).unwrap_or_default();
+    live::look_again(&mut all);
     live::apply_from_disk(&mut all);
     let prefs = desk::prefs();
     desk::in_order(&mut all, &prefs.order);

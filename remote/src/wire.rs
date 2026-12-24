@@ -31,7 +31,8 @@ pub enum Ask {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Act {
-    Say { text: String, /** What `picture` gave back. */ #[serde(default)] pics: Vec<String> },
+    /// `now`: with what waits in its queue, and not when its turn ends. Without words: only what waits there.
+    Say { text: String, /** What `picture` gave back. */ #[serde(default)] pics: Vec<String>, #[serde(default)] now: bool },
     /// Base64.
     Picture { data: String },
     /// `text`: the question they saw. `key`, `label`: the choice; a menu without numbers has no keys.

@@ -83,7 +83,7 @@ pub fn classify(screen: &str) -> (Status, String) {
 }
 
 /// The message box between the last two lines across the screen: `❯`, with nothing or what somebody types. A menu's `❯ 1. Yes` isn't one.
-fn box_open(screen: &str) -> bool {
+pub(crate) fn box_open(screen: &str) -> bool {
     let raw: Vec<&str> = screen.lines().map(str::trim).collect();
     let rules: Vec<usize> = raw.iter().enumerate().filter(|(_, l)| l.starts_with("────")).map(|(i, _)| i).collect();
     let [.., top, bottom] = rules[..] else { return false };
@@ -170,6 +170,18 @@ mod tests {
         let q = crate::chat::question(s).unwrap();
         assert_eq!(q.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["No, exit", "Yes, I trust this folder"]);
         assert_eq!(classify("⏺ It asks \"Trust this folder?\"\n❯ ").0, Status::Idle);
+    }
+
+    #[test]
+    fn a_message_in_the_talk_is_no_menu() {
+        // What it said has "Do you want to", and what was written under it stands behind the same sign as a menu's choice.
+        let line = "─".repeat(60);
+        let screen = format!("● I put the word on a gold key. Do you want to\n  keep that, or go back to the blank round\n  keys?\n\n❯ [Image #21]\n  [Marigold remote: message from a guest]\n  2 issues, one for all\n  1. the sign should be a real one\n  2. some buttons have brackets\n\n✢ Tempering… (1m)\n{line}\n❯ \n{line}\n  ⏵⏵ auto mode on");
+        assert!(crate::chat::question(&screen).is_none());
+        assert_ne!(classify(&screen).0, Status::Waiting);
+        assert_eq!(crate::mode::under_the_box(&screen).as_deref(), Some(&*format!("{line}\n  ⏵⏵ auto mode on")), "a message can go in");
+        // Something typed in the box, with more lines, neither.
+        assert!(crate::chat::question(&screen.replace(&format!("{line}\n❯ \n"), &format!("{line}\n❯ go on\n  and then this\n"))).is_none());
     }
 
     #[test]

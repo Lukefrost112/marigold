@@ -15,10 +15,10 @@ import { Glide, resize } from "./motion";
 import { cn, Icon } from "./ui";
 
 /** The box you write in. Its text stays when sending fails. `blocked`: a question is open, and it comes first.
- *  `locked`: the running keeper does not take messages from this window yet. `onNow`: there are messages in
+ *  `locked`: the running keeper does not take messages from this window yet. `hurry`: Ctrl+Enter sends at once, whatever `row` says. `onNow`: there are messages in
  *  Claude's queue, and this sends them (Ctrl+Enter with nothing typed). `menu`: a menu is open in Claude, and what is sent
  *  would be typed into it. `shell`: a "!" command runs, which can be stopped too (its status is not always "working"). */
-export function Composer({ row, blocked, menu = false, shell = false, locked, onError, onSent, onNow, onResume, mode = null, onMode, compact }: { row: Row; blocked: boolean; menu?: boolean; shell?: boolean; locked: boolean; onError: (e: string | null) => void; onSent?: () => void; onNow?: () => void; onResume?: () => void; mode?: Mode | null; onMode?: (to: Mode | null) => Promise<void>; compact?: boolean }) {
+export function Composer({ row, blocked, menu = false, shell = false, locked, onError, onSent, onNow, hurry = false, onResume, mode = null, onMode, compact }: { row: Row; blocked: boolean; menu?: boolean; shell?: boolean; locked: boolean; onError: (e: string | null) => void; onSent?: () => void; onNow?: () => void; hurry?: boolean; onResume?: () => void; mode?: Mode | null; onMode?: (to: Mode | null) => Promise<void>; compact?: boolean }) {
   const text = useDraft(row.name);
   const sending = useSending(row.name);
   const pics = usePics(row.name);
@@ -78,7 +78,7 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
   };
   const goes = !working || text.trim() !== "" || pics.length > 0;
   // Claude reads what is sent while it works when it gets to it; Ctrl+Enter doesn't wait for that.
-  const atOnce = working && row.agent !== "other";
+  const atOnce = working && (row.agent !== "other" || hurry);
   // "/": what it can be. Esc puts the list away until something else is typed.
   const agent = row.agent !== "other" && !gone && !locked ? row.agent : null;
   const [put, setPut] = useState("");

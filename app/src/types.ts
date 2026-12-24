@@ -123,6 +123,7 @@ export interface LimitWindow { percent: number; resets: string | null }
 /** What is missing first, on this machine. */
 export interface Setup { state: "ready" | "no-wsl" | "no-linux" | "no-helper" | "no-agent" | "no-sign-in"; distro: string; hooks: boolean; claude: boolean; gemini: boolean; voice: boolean }
 
+export interface Update { own: string; ready: string | null }
 export interface Limits { claude: Claude | null; gemini: { five_hour: LimitWindow | null; week: LimitWindow | null; level: "calm" | "warn" | "high" } | null }
 /** The folders in one folder; `more` aren't shown. */
 export interface Listing { path: string; folders: string[]; more: number }

@@ -1045,6 +1045,16 @@ pub fn apply_from_disk(sessions: &mut [SessionInfo]) -> HashMap<String, HookReco
     records
 }
 
+/// A keeper runs on through many updates and knows what a question looked like when it began. So one that it sees is looked at again.
+/// Before [`apply_from_disk`], and never in the keeper itself.
+pub fn look_again(sessions: &mut [SessionInfo]) {
+    for s in sessions.iter_mut().filter(|s| s.status == Status::Waiting) {
+        let Ok(r) = crate::client::request_existing(&crate::proto::Request::Peek { name: s.name.clone() }) else { continue };
+        let Some(text) = r.text.filter(|t| !t.trim().is_empty()) else { continue };
+        (s.status, s.activity) = crate::status::classify(&text);
+    }
+}
+
 /// The hook record that belongs to this session: by name, else (a renamed
 /// session keeps its old `MARIGOLD_SESSION`) by its program's pid.
 pub fn record_for<'a>(records: &'a HashMap<String, HookRecord>, s: &SessionInfo) -> Option<&'a HookRecord> {

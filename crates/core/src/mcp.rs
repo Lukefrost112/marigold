@@ -25,6 +25,7 @@ pub struct Keeper;
 impl Hub for Keeper {
     fn sessions(&self) -> anyhow::Result<Vec<SessionInfo>> {
         let mut s = crate::client::request_existing(&Request::List)?.sessions;
+        crate::live::look_again(&mut s);
         crate::live::apply_from_disk(&mut s);
         Ok(s)
     }

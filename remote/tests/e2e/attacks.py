@@ -147,8 +147,9 @@ def again():
     new = lambda name, *a: sh("marigold", "new", name, P, "-d", "--", "claude", *a)
     # Nothing is shared: a new conversation in the same program.
     typed("hid", "/clear"); end = time.time() + 10
-    while not glob.glob(f"{H}/.claude/projects/*/88888888-*") and time.time() < end: time.sleep(.2)
-    time.sleep(1); sh("marigold", "kill", "hid"); time.sleep(1)
+    # Until its hook has said so (a busy computer takes more than a moment): what is ended before that has nothing in it yet.
+    while not any("88888888-" in open(f).read() for f in glob.glob(f"{H}/.config/marigold/remote/*.json")) and time.time() < end: time.sleep(.2)
+    sh("marigold", "kill", "hid"); time.sleep(1)
     ctl(do="give", of=one("proj", D), can=["see", "write"]); g = enter(); ctl(do="full", hours=2); new("open", "--resume", "4" + ID)
     names = lambda v: v.get("list") and [r["name"] for r in v["list"]["list"]["rows"]]
     g.until(lambda v: "open" in (names(v) or []), "full control")

@@ -28,6 +28,12 @@ try:
     ok(g.do("proj", {"say": {"text": "hello"}})["error"] is None and turn().startswith("guest"), "their message makes it their turn")
     time.sleep(1); g.do("proj", {"say": {"text": "try ssh box"}})
     g.until(lambda v: "hook said" in text(v) and "deny" in text(v) and v, "the hook's no in the chat"); ok(True, "ssh in their turn: stopped by the session's own hook")
+    has = lambda w: any(w in open(f).read() for f in glob.glob(f"{T}/home/.claude/projects/*/*.jsonl"))
+    ok(g.do("proj", {"say": {"text": "idle", "now": True}})["error"] is None and not has("was told: now"), "at once, when it does nothing: just a message")
+    time.sleep(1); g.do("proj", {"say": {"text": "work true"}}); time.sleep(1); r = g.do("proj", {"say": {"text": "hurry", "now": True}}); end = time.time() + 10
+    while time.time() < end and not has("was told: now"): time.sleep(.2)
+    ok(r["error"] is None and has("hurry") and has("was told: now"), "at once, while it works"); time.sleep(1.5)
+    ok(g.do("proj", {"say": {"text": "", "now": True}})["error"] is None and g.do("proj", {"say": {"text": ""}})["error"] is None, "nothing to send is no mistake"); time.sleep(.5)
     ask0 = g.do("proj", {"say": {"text": "ask run"}}); ok(ask0["error"] is None, "it asks for something only the owner may allow")
     g.until(lambda v: "later" in text(v) and "Marigold: the owner is away" in text(v) and v, "the answer for now", 30); k = ctl(do="state")["kept"]
     ok(len(k) == 1 and "rm notes.txt" in k[0]["what"] and os.path.exists(T + "/p/a/proj/notes.txt"), "said no for now, and kept for the owner")

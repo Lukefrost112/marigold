@@ -6,5 +6,6 @@ pub mod desk;
 pub mod files;
 pub mod skills;
 pub mod term;
+pub mod update;
 pub mod voice;
 pub mod work;

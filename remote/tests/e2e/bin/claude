@@ -28,6 +28,8 @@ draw(PROMPT)
 b, asked = b"", None
 while True:
     b += os.read(0, 4096)
+    # "Send now", with what is in the queue.
+    if b"\x18\x13" in b: b = b.replace(b"\x18\x13", b""); put("assistant", [{"type": "text", "text": "was told: now"}])
     if asked:
         k = b.decode(errors="replace"); b = b""
         put("assistant", [{"type": "text", "text": f"{asked} got key {k}"}]); asked = None; hook("Stop"); draw(PROMPT)

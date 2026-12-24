@@ -123,6 +123,7 @@ pub(crate) struct Now {
 impl Now {
     pub fn read() -> Result<Self> {
         let mut all = client::request_existing(&Request::List)?.sessions;
+        live::look_again(&mut all);
         let records = live::apply_from_disk(&mut all);
         let mut rights = Rights::read(&home().join("shares.json")).unwrap_or_default();
         if rights.follow(&all, &records) { crate::ctl::follow(&all, &records)?; }
@@ -228,8 +229,14 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
     let guest = g.name.as_str();
     let done = |r: Result<()>| r.map(|()| Value::Null);
     match what {
-        Act::Say { text, pics } => {
-            n.may(name, Can::Write)?;
+        Act::Say { text, pics, now: at_once } => {
+            let s = n.may(name, Can::Write)?;
+            // It can have finished meanwhile: then a message is just a message.
+            let at_once = at_once && desk::may_send_now(s).is_none();
+            if text.is_empty() && pics.is_empty() {
+                if at_once { to_session(name)?; desk::send_now(name, "")?; }
+                return Ok(Value::Null);
+            }
             let mut text = remote::typed(guest, &text, n.rights.away == Away::Go, n.rights.trusts(now())).context("there is nothing in it")?;
             if pics.len() > 6 { bail!("six pictures at most") }
             for p in &pics {
@@ -242,7 +249,7 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
             to_session(name)?;
             if let Some(why) = chat::in_the_way(name, &chat::live_screen(name)?) { bail!("{why}") }
             guest_turn(&n, name)?;
-            client::request_existing(&Request::Input { name: name.into(), text, enter: true, expect: None })?;
+            if at_once { desk::send_now(name, &text)? } else { chat::say(name, &text)? }
             Ok(Value::Null)
         }
         Act::Picture { data } => {

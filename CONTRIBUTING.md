@@ -56,4 +56,6 @@ In `~/.config/marigold`: `pace` (an empty file) shows a daily pace next to the w
 
 ## A release
 
+A release and `site/install.sh` on `main` reach every open Marigold within hours, unattended. So a new window has to work with a keeper from before, and both are tried on a real computer first.
+
 Raise the version in `Cargo.toml`, `app/package.json`, `app/src-tauri/Cargo.toml` and `app/src-tauri/tauri.conf.json`, then push a tag such as `v0.2.0`. GitHub builds it with `scripts/release.sh` and makes the release.
