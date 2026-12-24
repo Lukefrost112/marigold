@@ -950,6 +950,23 @@ try {
       await log.focus(); await k.keyboard.press("Escape"); await k.getByRole("textbox", { name: "Message shopfront" }).waitFor();
       await k.close();
     }],
+    ["lost", async () => {
+      // Linux doesn't answer for a while: the list and the chat stay, one line says so, and it goes when Linux is back.
+      const k = await browser.newPage({ colorScheme, viewport: { width: 1280, height: 800 } });
+      await k.goto(at); await k.locator("nav button", { hasText: "footbridge" }).first().click();
+      const box = k.locator(".dock").getByRole("textbox"); await box.fill("half a sentence");
+      const names = () => k.locator("nav .row .name").allTextContents(), line = k.getByText("Marigold is connecting again");
+      const before = await names(); assert.ok(before.length > 3);
+      const lose = () => k.evaluate(() => window.say.sessions({ error: "Linux isn't answering. Windows says: the service did not respond" }));
+      await lose(); await k.waitForTimeout(700); await k.evaluate(() => window.say.sessions({}));
+      await k.waitForTimeout(1300); assert.equal(await line.count(), 0, "one missed answer is no news");
+      await lose(); await line.waitFor(); await k.waitForTimeout(400);
+      assert.deepEqual(await names(), before); assert.equal(await box.inputValue(), "half a sentence"); assert.equal(await k.getByText("Can't reach your sessions").count(), 0);
+      await k.screenshot({ path: `shots/lost-${colorScheme}.png` });
+      await k.evaluate(() => window.say.sessions({})); await line.waitFor({ state: "detached" });
+      assert.equal(await k.locator("nav .rows[data-lost]").count(), 0); assert.equal(await box.inputValue(), "half a sentence");
+      await k.close();
+    }],
     ["sounds", async () => {
       const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
       k.on("pageerror", (e) => problems.push(String(e)));

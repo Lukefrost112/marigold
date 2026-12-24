@@ -65,7 +65,8 @@ export const t = {
 
   // Nothing to show
   unreachable: "Can't reach your sessions",
-  unreachableText: "They go on in Linux. This window tries again by itself.",
+  unreachableText: "Linux isn't answering right now. Your sessions go on there, and Marigold keeps trying to connect again.",
+  reconnecting: "Linux isn't answering right now. Marigold is connecting again; your sessions go on.",
   noSessions: "No sessions yet",
   noSessionsText: "A session is your agent, Claude Code or Gemini, at work in one of your folders. It goes on when you close this window, and waits here with its answer.",
   before: (n: number) => (n === 1 ? "One session was open before the restart" : `${n} sessions were open before the restart`),

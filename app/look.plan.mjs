@@ -48,6 +48,7 @@ const states = {
   "nothing-said": { do: async (p) => { await beam(p); await say(p, () => window.say.chat({ session: "footbridge", missing: true, update: null })); await p.getByText("Nothing said yet").waitFor(); } },
   gone: { do: async (p) => { await beam(p); await p.getByRole("textbox").fill("Check the load case at midspan too"); await say(p, () => window.say.sessions({ rows: window.say.rows.filter((r) => r.name !== "footbridge") })); await p.getByText("Not sent yet").waitFor(); } },
   "no-keeper": { do: async (p) => { await beam(p); await say(p, () => window.say.sessions({ rows: [], error: "can't connect to the keeper: connection refused" })); await p.getByText("Can't reach").waitFor(); } },
+  reconnecting: { do: async (p) => { await beam(p); await say(p, () => window.say.sessions({ error: "Linux isn't answering" })); await p.getByText("connecting again").waitFor(); } },
   "no-sessions": { do: async (p) => { await say(p, () => window.say.sessions({ rows: [] })); await p.getByText("is not in the list").or(p.getByText("No sessions")).first().waitFor(); } },
   locked: { q: "?locked", do: beam },
   "locked-question": { q: "?locked", do: async (p) => { await go(p, "shopfront"); await p.getByText("marigold attach").waitFor(); } },

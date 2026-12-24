@@ -105,6 +105,19 @@ fn send(mut stream: &Stream, req: &Request) -> Result<()> {
     Ok(())
 }
 
+/// What came back, as an answer. `Err` with `true`: these aren't the keeper's words but wsl.exe's own ("the service did not
+/// respond"), so the question never got there and may be asked again. Half an answer may have been carried out: never again.
+#[cfg(any(test, not(unix)))]
+fn answer_of(line: &str) -> std::result::Result<Response, (bool, anyhow::Error)> {
+    let line = line.replace('\0', "");
+    let line = line.trim();
+    serde_json::from_str(line).map_err(|_| match line {
+        "" => (true, anyhow::anyhow!("Linux gave an empty answer")),
+        l if l.starts_with('{') => (false, anyhow::anyhow!("Linux stopped in the middle of its answer")),
+        l => (true, anyhow::anyhow!("Linux isn't answering. Windows says: {}", l.chars().take(300).collect::<String>())),
+    })
+}
+
 fn read_response(reader: &mut BufReader<Stream>) -> Result<Response> {
     let mut line = String::new();
     reader.read_line(&mut line)?;
@@ -407,14 +420,44 @@ pub mod wsl {
         let answer = match guard.as_mut().map(|b| ask(b, &line)) {
             Some(Ok(a)) => a,
             _ => {
-                *guard = Some(start_bridge()?);
-                ask(guard.as_mut().unwrap(), &line)?
+                *guard = None;
+                let mut new = start_bridge()?;
+                let a = ask(&mut new, &line)?;
+                *guard = Some(new);
+                a
             }
         };
-        let resp: Response = serde_json::from_str(answer.trim())?;
+        let resp = match super::answer_of(&answer) {
+            Ok(r) => r,
+            Err((unheard, e)) => {
+                // This bridge is no good any more. One new try, and else the next question starts another.
+                *guard = None;
+                if !unheard { return Err(e) }
+                let mut new = start_bridge()?;
+                let r = super::answer_of(&ask(&mut new, &line)?).map_err(|(_, e)| e)?;
+                *guard = Some(new);
+                r
+            }
+        };
         if !resp.ok {
             bail!("{}", resp.error.clone().unwrap_or_else(|| "unknown error".into()));
         }
         Ok(resp)
+    }
+}
+
+#[cfg(test)]
+mod answers {
+    use super::answer_of;
+
+    #[test]
+    fn what_wsl_says_itself_is_no_answer_and_is_said_in_words() {
+        assert!(answer_of("{\"ok\":true}\n").is_ok());
+        let (again, e) = answer_of("T\0h\0e\0 \0s\0e\0r\0v\0i\0c\0e\0\r\0\n").unwrap_err();
+        assert!(again && e.to_string().ends_with("Windows says: The service"), "{e}");
+        assert!(answer_of("\r\n").unwrap_err().0);
+        // Cut off: it may have been done.
+        let (again, e) = answer_of("{\"ok\":tr").unwrap_err();
+        assert!(!again && !e.to_string().contains("expected"), "{e}");
     }
 }

@@ -244,6 +244,13 @@ written to another; it opens in the place of the chat (`talks.tsx`).
   why is said on hover, because it holds for nearly all from before 0.1.41.
 - **A guest never sees it**: sessions that aren't shared write there too.
 
+## When Linux doesn't answer (25 Dec)
+
+- **Nothing goes away.** The sessions stay in the list as they were last known, a little paler, and the chat and what you were typing stay too.
+  They go on in Linux; an empty list looked as if they had ended.
+- **One line over the box says it**, after a second and a half: one missed answer is no news. What Windows said is on hover.
+- Only a window that never had a list shows "Can't reach your sessions".
+
 New screen or action: add its task to `walk.plan.mjs` first. `page.check.mjs`, part `ux`, holds the rest down.
 
 ## Inside a subagent, workflow or command (21 Dec)

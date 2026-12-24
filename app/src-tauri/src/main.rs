@@ -116,8 +116,8 @@ fn row(s: &SessionInfo, p: &SessionPrefs) -> Row {
 fn show_list(app: &AppHandle, db: &mut Shared, error: Option<String>, can_type: bool) {
     let prefs = desk::prefs();
     desk::in_order(&mut db.sessions, &prefs.order);
-    let sessions = if error.is_none() { &db.sessions[..] } else { &[] };
-    let now = Sessions { rows: sessions.iter().map(|s| row(s, &prefs)).collect(), projects: prefs.projects.clone(), left: if error.is_none() { db.left.iter().map(|l| Before { name: l.name.clone(), cwd: l.cwd.clone() }).collect() } else { Vec::new() }, error, can_type };
+    // With an error the rows are the last ones known: they go on in Linux, and the page says that it connects again.
+    let now = Sessions { rows: db.sessions.iter().map(|s| row(s, &prefs)).collect(), projects: prefs.projects.clone(), left: if error.is_none() { db.left.iter().map(|l| Before { name: l.name.clone(), cwd: l.cwd.clone() }).collect() } else { Vec::new() }, error, can_type };
     if db.last.as_ref() != Some(&now) {
         ask_for_you(app, db.last.as_ref(), &now);
         db.last = Some(now.clone());

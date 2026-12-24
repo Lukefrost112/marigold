@@ -32,7 +32,7 @@ import { setVoiceNames, talk, useVoiceLevel } from "./voice";
 import { Overview, Strip } from "./work";
 import type { Act } from "./actions";
 import type { Change, ChatEvent, Found, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
-import { IconButton, Boundary, Button, Icon, State, Tip } from "./ui";
+import { IconButton, Boundary, Button, Dots, Icon, State, Tip } from "./ui";
 
 interface Chat { session: string; missing: boolean; items: Item[]; earlier: boolean; queue: string[]; wordless: number; model: string | null; stamp: Stamp | null; /** From this one of `items` on it came while you were in another session. */ news?: number }
 
@@ -200,10 +200,12 @@ export function App() {
   }, setError, openNew);
   // A drawer whose session left the list closes for good (it must not come back by itself if the name returns).
   useEffect(() => {
-    // Not on a keeper error: the list is empty then, and the session may well still be there.
+    // Not on a keeper error: the list is an old one then, or empty.
     if (agentView && data && !data.error && !data.rows.some((r) => r.name === agentView.session)) setAgentView(null);
   }, [agentView, data]);
   const locked = data?.can_type === false;
+  // One missed answer is no news.
+  const unanswered = useLasting(!!data?.error, 1500, "");
 
   useLayoutEffect(() => {
     const look = (width: number) => (setRoom(width >= ROOM), setWide(width >= WIDE));
@@ -473,7 +475,7 @@ export function App() {
     <div className="flex h-full flex-col">
       <TitleBar />
       <div className="room">
-        <Sidebar talks={talked.length > 0 && <TalksRow last={talked.at(-1)!} on={between} folded={folded} now={now} onOpen={() => (setBetween(true), setPeek(false))} />} data={data} selected={between ? null : selected} folded={folded} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={(p) => setSettings(p ?? "general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
+        <Sidebar talks={talked.length > 0 && <TalksRow last={talked.at(-1)!} on={between} folded={folded} now={now} onOpen={() => (setBetween(true), setPeek(false))} />} data={data} selected={between ? null : selected} folded={folded} lost={unanswered} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={(p) => setSettings(p ?? "general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
         {!folded && <Edge onWidth={setListWidth} />}
         <Leaving turns of={agentView && rows.some((r) => r.name === agentView.session) ? agentView : null}>{(a, open) => {
           const of = rows.find((r) => r.name === a.session);
@@ -523,6 +525,7 @@ export function App() {
                       <Boundary of={items} fallback={<Empty title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} running={running} sent={onWay.find((w) => !w.queued)?.at} jump={jump} news={news} own /></Boundary>
                     )}
                     <div className="dock">
+                      <Opens>{unanswered && <p role="status" className="strip" title={data?.error ?? undefined}><Dots />{t.reconnecting}</p>}</Opens>
                       <Opens>{error && <Problem onClose={() => (setError(null), settle())}>{error}</Problem>}</Opens>
                       <Opens>{waiting && question && <Ask name={row.name} agent={t.agents[row.agent]} question={question} items={items ?? []} locked={locked} onError={setError} />}</Opens>
                       <Opens>{unreadable && <p className="strip bg-(--tint)">{t.unreadable(statusLine(row), row.name)}</p>}</Opens>
