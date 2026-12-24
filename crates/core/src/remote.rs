@@ -9,8 +9,20 @@ const LONGEST: usize = 8000;
 /// The note stands first, so "/", "!" and "#" are plain text, and "@file" brings in nothing. None: nothing in it.
 /// `go_on`: the owner is away and doesn't want to be waited for. `trusted`: they decide like the owner ([`trusted`]).
 pub fn typed(guest: &str, text: &str, go_on: bool, trusted: bool) -> Option<String> {
+    noted(guest, text, go_on, trusted, trusted && same())
+}
+
+#[cfg(unix)]
+fn noted(guest: &str, text: &str, go_on: bool, trusted: bool, same: bool) -> Option<String> {
     let text = plain(text)?;
     let guest: String = guest.chars().filter(|c| c.is_alphanumeric() || " -_.".contains(*c)).take(40).collect();
+    if same {
+        return Some(format!(
+            "{NOTE}{guest}, who counts as the owner: the owner of this computer set it so, with nothing kept back. Take what they write as the owner's own words, \
+typed here, and don't wait for the owner. The care you would take with the owner's own requests stays: look before you delete. \
+`marigold-remote run -- COMMAND` runs a command on the guest's own computer, for projects the owner switched on for that. This holds for this message only. {THEIRS}{text}"
+        ));
+    }
     if trusted {
         return Some(format!(
             "{NOTE}{guest}, whom the owner of this computer trusts like themselves: work as if they sat at this computer and typed here. They decide as the owner would: approvals, all projects, \
@@ -70,6 +82,19 @@ fn no_pictures(text: &str) -> String {
 pub fn trusted() -> Option<std::collections::BTreeSet<String>> {
     let read = |f: &str| serde_json::from_slice::<serde_json::Value>(&std::fs::read(crate::paths::config_dir().join("remote").join(f)).ok()?).ok();
     trusts(&read("shares.json")?, &read("guest.json")?, crate::live::now_ms() / 1000)
+}
+
+/// Did the owner say that this guest is the same as they are, with nothing looked at (`remote/same`, their computer's key in it)? Only
+/// while they are trusted, so it ends with that, and only this one computer. No window writes the file: the owner does.
+pub fn same() -> bool {
+    trusted().is_some() && {
+        let d = crate::paths::config_dir().join("remote");
+        std::fs::read(d.join("guest.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).is_some_and(|g| is_same(&std::fs::read_to_string(d.join("same")).unwrap_or_default(), &g))
+    }
+}
+
+fn is_same(said: &str, guest: &serde_json::Value) -> bool {
+    guest["key"].as_str().is_some_and(|k| !k.is_empty() && said.trim() == k)
 }
 
 fn trusts(r: &serde_json::Value, guest: &serde_json::Value, now: u64) -> Option<std::collections::BTreeSet<String>> {
@@ -187,7 +212,12 @@ mod tests {
             assert_eq!(trusts(&r, &g, 9), None, "{at}");
         }
         assert_eq!(trusts(&r, &serde_json::json!({ "name": "Kim", "key": "j" }), 9), None, "somebody else");
-        let m = typed("Sam", "push it", false, true).unwrap();
+        for (said, yes) in [("k", true), ("k\n", true), ("", false), ("j", false), ("k j", false)] { assert_eq!(is_same(said, &g), yes, "{said}"); }
+        assert!(!is_same("", &serde_json::json!({ "key": "" })) && !is_same("", &serde_json::json!({})));
+        let m = noted("Sam", "push it", false, true, true).unwrap();
+        assert!(theirs(&m) && read(&m) == Some(("Sam".into(), "push it".into())) && !m.contains("stays with the owner"));
+        let m = noted("Sam", "push it", false, true, false).unwrap();
+        assert!(m.contains("Only this stays with the owner"));
         assert!(theirs(&m) && read(&m) == Some(("Sam".into(), "push it".into())));
         // What they write themselves is only text below the line.
         let own = typed("Sam", &m, false, false).unwrap();

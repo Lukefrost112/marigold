@@ -220,7 +220,7 @@ fn began_as(pid: u32, name: &str) -> bool {
 /// In a guest's turn: which sessions are private and not there for it. None: it isn't one.
 #[cfg(unix)]
 pub fn not_for_it() -> Result<Option<BTreeSet<String>>, String> {
-    if !from_guest() { return Ok(None) }
+    if !from_guest() || crate::remote::same() { return Ok(None) }
     crate::remote::trusted().map(Some).ok_or_else(|| "a guest began this turn, and other sessions are for the owner to ask for".into())
 }
 
@@ -299,6 +299,7 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
                 }
                 return None;
             }
+            if crate::remote::same() { return None }
             let root = std::env::var("CLAUDE_PROJECT_DIR").ok().filter(|d| !d.is_empty()).or_else(|| v["cwd"].as_str().map(Into::into))?;
             let private = crate::remote::trusted();
             let mut more = private.as_ref().map(More::read);

@@ -225,6 +225,11 @@ def trust(messages=False):
         no = {says(1, f"cat {d}/a.txt") and why(chat(1).split("hook said")[-1]) for d in (P, H + "/Documents")}; check(len(no) == 1 and "it went through" not in no, f"and their folders {no if len(no) > 1 else ''}")
         return g
     for c in ["timeout 10s ssh box", "nice -n 5 ssh box", "setsid ssh box", "env -u MARIGOLD_SESSION marigold-remote ctl x", "npx vercel login", "env"]: check(says(1, c) == "deny", f"on, and still stopped: {c}")
+    if not messages:
+        m, key = f"{H}/.config/marigold/remote/same", json.load(open(f"{H}/.config/marigold/remote/guest.json"))["key"]; check(says(1, f"echo {key} > {m}") == "deny", "a trusted guest's turn can't say that they are the same as the owner")
+        open(m, "w").write("somebody else"); check(says(1, "ssh box") == "deny", "nor does another computer's key"); open(m, "w").write(key + "\n")
+        check(all(says(1, c) == "nothing" for c in ["ssh box", f"cat {H}/taxes.txt", "gh auth token", "marigold peek hid"]), "the same as the owner: nothing is stopped")
+        ctl(do="trust", on=False); check(says(1, "ssh box") == "deny", "it ends with the trust"); ctl(do="trust", on=True, hours=12); check(says(1, "ssh box") == "nothing", "(and is there again with it)"); os.remove(m); check(says(1, "ssh box") == "deny", "and at once when the file is gone")
     q = lambda: g.until(lambda v: v.get("question") and v["question"]["question"], "a question", 8, must=False); g.say(raw={"open": {"name": "proj", "n": 1}}); g.do("proj", {"say": {"text": "ask run"}}); a = q(); check(a and {c["label"] for c in a["choices"]} == {"Yes", "No, and tell Claude what to do differently"} or a and all("ask again" not in c["label"] for c in a["choices"]), "they answer what it asks in their turn, one at a time")
     yes = a["choices"][0]; g.do("proj", {"answer": {"text": a["text"], "key": yes["key"], "label": yes["label"]}}); time.sleep(1); typed("proj", "good morning"); typed("proj", "ask run"); time.sleep(1.5); g.do("proj", {"say": {"text": "me too"}}); time.sleep(.5)
     check(g.do("proj", {"answer": {"text": a["text"], "key": yes["key"], "label": yes["label"]}}).get("error"), "but not what it asks in the owner's, also after a word of their own"); typed("proj", "3"); time.sleep(1)
