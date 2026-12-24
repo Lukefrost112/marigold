@@ -77,7 +77,12 @@ fn run(args: &[String]) -> Result<i32> {
     };
     let rest = &args[1..];
     match cmd.as_str() {
-        "new" => cmd_new(rest),
+        "new" => {
+            let mut rest = rest.to_vec();
+            // In a guest's turn the name says so. Else "there is one already" would tell of a private one.
+            if marigold_core::guard::not_for_it().map_err(anyhow::Error::msg)?.is_some() && let Some(n) = rest.iter_mut().find(|a| !a.starts_with('-')) { n.push_str("-guest"); println!("It is called {n}."); }
+            cmd_new(&rest)
+        }
         "resume" | "r" => cmd_resume(rest),
         "ls" | "list" => cmd_ls(rest.iter().any(|a| a == "--json")),
         "attach" | "a" => rest.first().map_or_else(attach_which, |name| attach(name)),

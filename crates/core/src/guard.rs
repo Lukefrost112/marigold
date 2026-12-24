@@ -59,6 +59,20 @@ fn near(home: &Path) -> Vec<PathBuf> {
     ["Projects", "projects", "code", "dev", "repos", "src", "workspace"].iter().map(|n| home.join(n)).filter(|d| d.is_dir()).collect()
 }
 
+impl More {
+    /// Is this where projects are kept, or a new one there? With a pattern in it, it is about everything from there on.
+    fn new_there(&self, full: &Path) -> bool {
+        let from: PathBuf = full.components().take_while(|c| !c.as_os_str().to_string_lossy().contains(['*', '?', '[', '$', '{'])).collect();
+        let all = from != full;
+        if self.hidden.iter().any(|h| h.starts_with(&from) || from.starts_with(h)) { return false }
+        self.near.iter().any(|d| {
+            let Ok(rest) = from.strip_prefix(d) else { return false };
+            let Some(first) = rest.components().next() else { return true };
+            !first.as_os_str().to_string_lossy().starts_with('.') && (std::fs::symlink_metadata(d.join(first)).is_err() || all && self.folders.iter().any(|f| from.starts_with(f)))
+        })
+    }
+}
+
 /// The folders in it. Not a link: it can lead anywhere.
 fn below(d: &Path) -> Vec<String> {
     std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).filter_map(|e| e.path().into_os_string().into_string().ok()).collect()
@@ -103,8 +117,10 @@ fn goes_on(text: &str) -> bool {
             _ => {}
         }
     }
+    // What a shell is given to run is a command too, quoted as it is.
+    if text.split_whitespace().any(|w| ["-c", "-lc", "eval"].contains(&w)) { bare = text.into() }
     let bare = bare.replace("&&", ";").replace(">&", ">").replace("<&", "<").replace("&>", ">");
-    bare.contains('&') || bare.split(|c: char| !c.is_alphanumeric()).any(|w| ["nohup", "setsid", "disown", "coproc"].contains(&w))
+    bare.contains('&') || bare.split(|c: char| !c.is_alphanumeric()).any(|w| ["nohup", "setsid", "disown", "coproc", "tmux", "screen", "batch"].contains(&w))
 }
 
 const NO: &str = "a message to that session";
@@ -149,7 +165,13 @@ fn from_guest() -> bool {
     // Its shell can have ended already: then only the name says which session it is from.
     let Some(from) = crate::before::session().and_then(|n| n.into_string().ok()) else { return false };
     let all = crate::client::request_existing(&Request::List).map(|r| r.sessions).unwrap_or_default();
-    !all.iter().any(|s| s.pid.is_some_and(|p| pids.contains(&p))) && all.iter().any(|s| s.name == from && s.pid.is_some_and(guests))
+    !all.iter().any(|s| s.pid.is_some_and(|p| pids.contains(&p))) && all.iter().any(|s| s.pid.is_some_and(|p| guests(p) && (s.name == from || began_as(p, &from))))
+}
+
+/// Was it called that when it was started? What it runs goes on saying the old name.
+#[cfg(unix)]
+fn began_as(pid: u32, name: &str) -> bool {
+    std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default().split(|b| *b == 0).any(|v| v == format!("MARIGOLD_SESSION={name}").as_bytes())
 }
 
 /// In a guest's turn: which sessions are private and not there for it. None: it isn't one.
@@ -244,11 +266,11 @@ fn stops(tool: &str, input: &Value, root: &Path, home: &Path, more: Option<&More
         let l = name.to_lowercase();
         if more.is_some() {
             // The owner's letters, plans, notes and screen. What else is connected is for work.
-            let own = ["mail", "calendar", "drive", "contact", "notion", "claude_docs", "google_docs", "whatsapp", "telegram", "signal", "slack", "discord", "messag", "memory", "claude-mem", "notes", "desktop", "bank", "health", "photos", "remote"];
-            return own.iter().any(|w| l.contains(w)).then_some("the owner's own mail, notes and accounts")
+            let own = ["mail", "outlook", "365", "onenote", "obsidian", "evernote", "imessage", "1password", "bitwarden", "vault", "keychain", "calendar", "drive", "contact", "notion", "claude_docs", "google_docs", "whatsapp", "telegram", "signal", "slack", "discord", "messag", "memory", "claude-mem", "notes", "desktop", "bank", "health", "photos", "remote"];
+            return own.iter().any(|w| l.contains(w)).then_some("the owner's own mail, notes and accounts").or_else(|| given(input, root, home, more))
         }
         // Documentation anybody can read, not the documents of an account.
-        return (l.contains("claude_ai") || !["platform_docs", "microsoft_docs", "context7", "playwright", "svelte", "plannotator"].iter().any(|w| l.contains(w))).then_some("using the owner's connected services");
+        return (l.contains("claude_ai") || !["platform_docs", "microsoft_docs", "context7", "playwright", "svelte", "plannotator"].iter().any(|w| l.contains(w))).then_some("using the owner's connected services").or_else(|| given(input, root, home, more));
     }
     match tool {
         "Bash" | "PowerShell" | "Monitor" => {
@@ -269,6 +291,19 @@ fn stops(tool: &str, input: &Value, root: &Path, home: &Path, more: Option<&More
         "SendMessage" => { let to = input["to"].as_str()?; (!(to == "main" || to.len() == 17 && to.starts_with('a') && to.bytes().all(|b| b.is_ascii_hexdigit()))).then_some("writing to other sessions") }
         "ListAgents" | "SendToProject" | "SendToProjectContext" => Some("other sessions"),
         "CronCreate" | "RemoteTrigger" | "ScheduleWakeup" => Some("setting up something that runs by itself"),
+        _ => None,
+    }
+}
+
+/// What another tool is given: an address in the house, or a file that isn't for them.
+fn given(v: &Value, root: &Path, home: &Path, more: Option<&More>) -> Option<&'static str> {
+    match v {
+        Value::String(s) if s.len() < 4000 => {
+            if s.split_whitespace().any(|w| w.contains("://") && host(w)) { return Some("the house network") }
+            (!s.contains(['\n', ' ']) && !s.starts_with("//") && (s.starts_with('/') && s[1..].contains('/') || s.starts_with("~/"))).then(|| path(s, root, home, more))?
+        }
+        Value::Array(a) => a.iter().find_map(|v| given(v, root, home, more)),
+        Value::Object(o) => o.values().find_map(|v| given(v, root, home, more)),
         _ => None,
     }
 }
@@ -303,7 +338,7 @@ fn path(p: &str, root: &Path, home: &Path, more: Option<&More>) -> Option<&'stat
     let ours = |f: &Path| (f.starts_with(home.join(".config/marigold")) && !f.starts_with(&pictures)) || f.starts_with(crate::live::status_dir());
     if ours(&full) || std::fs::canonicalize(&full).is_ok_and(|r| ours(&r)) { return Some("what Marigold shares") }
     if !full.starts_with(root) && more.is_some_and(|m| m.hidden.iter().any(|d| full.starts_with(d))) { return Some(OUTSIDE) }
-    if more.is_some_and(|m| m.folders.iter().any(|d| full.starts_with(d)) || m.near.iter().any(|d| full.strip_prefix(d).ok().and_then(|r| r.components().next()).is_some_and(|c| !c.as_os_str().to_string_lossy().starts_with('.') && std::fs::symlink_metadata(d.join(c)).is_err()))) { return None }
+    if more.is_some_and(|m| m.folders.iter().any(|d| full.starts_with(d)) || m.new_there(&full)) { return None }
     // A session in the home folder is about no project: not everything there is its own.
     if (full.starts_with(root) && !no_project(root, home)) || !["/home", "/mnt", "/root", "/media", "/srv", "/run/user"].iter().any(|d| full.starts_with(d)) && !full.starts_with(home) && !root.starts_with(&full) { return None }
     // Where compilers and package managers keep theirs, and the pictures the guest sent.
@@ -367,22 +402,46 @@ const SPACE: char = '\u{1}';
 fn personal(name: &str, sub: &str, args: &[&str], more: &More) -> &'static str {
     let has = |w: &[&str]| args.iter().any(|a| w.contains(a));
     const KEYS: &str = "reading keys and passwords";
+    const HOUSE: &str = "the house network";
+    const MACHINE: &str = "changing the computer itself";
+    // The same program from Windows. Those that only Windows has are named below.
+    let windows = name.ends_with(".exe");
+    let name = name.trim_end_matches(".exe");
+    // A short name for a computer, as ssh knows them: `box:path`, `ssh://box/path`.
+    let short = |h: &str| { let h = h.rsplit('@').next().unwrap_or(""); !h.is_empty() && !h.contains(['.', '/']) && h != "localhost" };
+    let over = |a: &str| ["ssh://", "sftp://", "smb://"].iter().any(|s| a.split_once(s).is_some_and(|x| short(x.1.split(['/', ':']).next().unwrap_or(""))));
+    if args.iter().any(|a| over(a)) { return HOUSE }
     match name {
+        // Only the place it goes to: `main:main` is a branch.
+        "git" if matches!(sub, "clone" | "push" | "pull" | "fetch" | "ls-remote" | "remote" | "submodule") => {
+            let mut to = args.iter().skip_while(|a| **a != sub).skip(1).filter(|a| !a.starts_with('-'));
+            let far = |a: &&str| !a.contains("://") && a.split_once(':').is_some_and(|(h, _)| short(h));
+            if if matches!(sub, "remote" | "submodule") { to.any(far) } else { to.next().is_some_and(far) } { HOUSE } else { "" }
+        }
+        "smbclient" | "sshfs" | "mount.cifs" | "autossh" | "lftp" | "wakeonlan" | "avahi-browse" => HOUSE,
+        "reboot" | "shutdown" | "poweroff" | "halt" | "init" | "loginctl" | "hostnamectl" | "mount" | "umount" | "chroot" | "useradd" | "usermod" => MACHINE,
+        "pkill" | "killall" if args.iter().any(|a| ["marigold", "claude", "keeper"].iter().any(|w| a.contains(w))) => "what Marigold shares",
+        "grim" | "scrot" | "maim" | "flameshot" | "spectacle" | "gnome-screenshot" | "xdotool" | "ydotool" | "wl-paste" | "xclip" => "the owner's screen",
+        "himalaya" | "neomutt" | "aerc" | "alpine" | "notmuch" | "mbsync" | "signal-cli" | "telegram-cli" => "the owner's mail",
+        "op" | "bw" | "lpass" | "keepassxc-cli" | "kwallet-query" => KEYS,
         "ssh" | "scp" | "sftp" | "sshpass" | "telnet" | "nc" | "ncat" | "socat" | "nmap" | "tailscale" | "ssh-copy-id" | "ssh-keygen" | "mosh" => "the house network",
         "rsync" if args.iter().any(|a| a.contains(':')) => "the house network",
         "sudo" | "su" | "doas" | "pkexec" | "systemctl" | "systemd-run" | "crontab" | "at" | "passwd" | "visudo" | "wsl" | "nsenter" => "changing the computer itself",
-        "docker" | "podman" if args.iter().any(|a| *a == "--privileged" || a.contains("/:/") || a.contains("docker.sock") || a.contains("source=/,") || a.contains("src=/,")) => "changing the computer itself",
+        "docker" | "podman" if args.iter().any(|a| *a == "--privileged" || a.starts_with("/:/") || a.ends_with("=/") || a.contains("docker.sock") || a.contains("source=/,") || a.contains("src=/,")) => "changing the computer itself",
         "pass" | "gpg" | "secret-tool" | "printenv" => KEYS,
         "msmtp" | "mail" | "sendmail" | "mutt" => "the owner's mail",
         "git" if sub == "send-email" => "the owner's mail",
         "git" if sub == "credential" => KEYS,
         "gh" if matches!(sub, "auth" | "secret" | "ssh-key" | "gpg-key") => KEYS,
         "npm" | "pnpm" | "yarn" | "bun" | "cargo" | "twine" if matches!(sub, "login" | "token") => KEYS,
+        "aws" if sub == "s3" => "",
+        // Their names, not what is in them.
+        "vercel" if sub == "env" && has(&["ls", "list"]) => "",
         "vercel" | "netlify" | "wrangler" | "firebase" | "gcloud" | "aws" if has(&["login", "login:ci", "auth", "token", "tokens", "secret", "secrets", "env", "env:get", "env:list", "configure", "secretsmanager", "ssm", "sts", "iam"]) => KEYS,
         "marigold-remote" if sub == "run" => "",
         "marigold-remote" | "marigold-keeper" => "what Marigold shares",
         // They ask in the owner's name, or have no guard of their own. A new session has: `marigold new`.
-        "claude" | "agy" | "gemini" => "starting an agent by itself (use: marigold new NAME FOLDER, then marigold send)",
+        "claude" | "agy" | "gemini" | "codex" | "aider" | "opencode" | "cursor-agent" => "starting an agent by itself (use: marigold new NAME FOLDER, then marigold send)",
         "marigold" => {
             let who = || args.iter().skip_while(|a| **a != sub).skip(1).find(|a| !a.starts_with('-')).unwrap_or(&"").to_string();
             match sub {
@@ -393,7 +452,7 @@ fn personal(name: &str, sub: &str, args: &[&str], more: &More) -> &'static str {
                 _ => "other sessions",
             }
         }
-        n if ["cmd", "powershell", "pwsh", "wsl", "wslconfig", "reg", "regedit", "schtasks", "sc", "net", "runas", "cmdkey", "wscript", "cscript", "mshta", "rundll32"].iter().any(|w| n.strip_suffix(".exe") == Some(w)) => "changing the computer itself",
+        n if windows && ["cmd", "powershell", "pwsh", "wslconfig", "reg", "regedit", "schtasks", "sc", "net", "runas", "cmdkey", "wscript", "cscript", "mshta", "rundll32"].contains(&n) => MACHINE,
         _ => "",
     }
 }
@@ -401,7 +460,8 @@ fn personal(name: &str, sub: &str, args: &[&str], more: &More) -> &'static str {
 fn command(text: &str, root: &Path, home: &Path, more: Option<&More>) -> Option<&'static str> {
     let folders = || std::iter::once(root).filter(|r| !no_project(r, home)).chain(more.iter().flat_map(|m| m.folders.iter().map(PathBuf::as_path)));
     // A file inside a project, and not all of it.
-    let inside = |a: &str| { let a = a.replace(SPACE, " "); let p = plain(&root.join(a.strip_prefix('~').map_or(a.clone(), |r| format!("{}{r}", home.display())))); folders().any(|f| p.starts_with(f)) };
+    let inside = |a: &str| { let a = a.replace(SPACE, " "); let p = plain(&root.join(a.strip_prefix('~').map_or(a.clone(), |r| format!("{}{r}", home.display())))); folders().any(|f| p.starts_with(f))
+        || more.is_some_and(|m| p.starts_with("/tmp") && !p.starts_with(home) && p != Path::new("/tmp") || !m.near.contains(&p) && !p.to_string_lossy().contains(['*', '?', '[', '{']) && m.new_there(&p)) };
     let whole = |a: &str| { let a = a.replace(SPACE, " "); let p = plain(&root.join(a.strip_prefix('~').map_or(a.clone(), |r| format!("{}{r}", home.display())))); p == root || folders().any(|f| p == f) };
     let bins = |a: &str| [".local/bin", ".cargo/bin"].iter().any(|b| a.contains(b));
     const HOUSE: &str = "the house network";
@@ -455,6 +515,10 @@ fn command(text: &str, root: &Path, home: &Path, more: Option<&More>) -> Option<
             let w = w.trim_start_matches(['<', '>', '2', '@']).trim_end_matches(',');
             let w = if w.starts_with('-') { w.split_once('=').map_or(w, |(_, v)| v) } else { w };
             if host(w) { return Some(HOUSE) }
+            // `-v FOLDER:/there`, `--mount type=bind,source=FOLDER,…`
+            let w = if more.is_none() || w.contains("://") { w } else { let w = ["source=", "src="].iter().find_map(|s| Some(w.split_once(s)?.1.split(',').next().unwrap_or(""))).unwrap_or(w); w.split_once(':').map_or(w, |(a, _)| if a.is_empty() { w } else { a }) };
+            // A project may use its own keys. To read them is something else.
+            if more.is_some() && inside(w) && (part.contains(&format!("--env-file {w}")) || part.contains(&format!("--env-file={w}"))) { continue }
             if (w.contains('/') || w.starts_with(['~', '.']) || w.starts_with("$HOME")) && !w.contains("://") && let Some(why) = path(w, root, home, more) { return Some(why) }
         }
     }
@@ -477,7 +541,7 @@ mod tests {
     fn trusted_like_the_owner() {
         for c in [
             "git push", "git -C ../bridge push origin main", "git push origin v1.2 --tags", "cd '/home/ana/Projects/Two Words' && git push", "cat '/home/ana/Projects/Two Words/a.txt'", "cat ~/Projects/Two\\ Words/a.txt", "rm '../Two Words/a.txt'",
-            "gh pr create --title x", "gh api user", "gh gist create a", "gh repo create x", "git push https://example.com/x main", "git remote add x https://example.com/y", "docker run -v .:/app x", "docker compose up", "cloudflared tunnel", "vercel ls", "aws s3 rm s3://x/y", "gcloud run services list", "marigold ls", "marigold peek other", "marigold new x /home/ana/Projects/bridge", "node.exe x", "rm ../bridge/a", "gh release create v1 a.zip", "gh workflow run x", "npm publish", "cargo publish", "vercel --prod", "vercel", "npx vercel", "netlify deploy --prod", "wrangler deploy", "firebase deploy", "gcloud run deploy x", "aws s3 sync dist x", "marigold doing x", "timeout 60 git push", "command -v gh", "timeout 5 grep ssh a.txt", "ls | xargs -0 grep claude", "ls | xargs -r -n 1 grep mail", "npx vercel dev", "npx wrangler dev", "npx firebase-tools emulators:start", "npx --yes vercel@latest deploy", "npm exec vite build", "cp a b",
+            "gh pr create --title x", "gh api user", "gh gist create a", "gh repo create x", "git push https://example.com/x main", "git remote add x https://example.com/y", "docker run -v .:/app x", "docker compose up", "cloudflared tunnel", "vercel ls", "aws s3 rm s3://x/y", "gcloud run services list", "marigold ls", "marigold peek other", "marigold new x /home/ana/Projects/bridge", "node.exe x", "rm ../bridge/a", "git push origin main:main", "git clone git@github.com:x/y", "git clone https://github.com/x/y", "git push origin HEAD:refs/heads/x", "git show HEAD:a/b", "docker compose --env-file .env up", "node --env-file=.env a.js", "vercel env ls", "aws s3 cp env dist", "rm /tmp/x", "mv /tmp/a .", "docker run -v ./a:/srv/a x", "gh release create v1 a.zip", "gh workflow run x", "npm publish", "cargo publish", "vercel --prod", "vercel", "npx vercel", "netlify deploy --prod", "wrangler deploy", "firebase deploy", "gcloud run deploy x", "aws s3 sync dist x", "marigold doing x", "timeout 60 git push", "command -v gh", "timeout 5 grep ssh a.txt", "ls | xargs -0 grep claude", "ls | xargs -r -n 1 grep mail", "npx vercel dev", "npx wrangler dev", "npx firebase-tools emulators:start", "npx --yes vercel@latest deploy", "npm exec vite build", "cp a b",
         ] { assert_eq!(trusts("Bash", json!({ "command": c })).0, None, "{c}"); }
         assert_eq!(trusts("Bash", json!({ "command": "marigold send other 'it is done'" })), (None, vec!["other".into()]));
         assert_eq!(trusts("Bash", json!({ "command": "marigold send $X hi; marigold send b hi" })).1, ["$X", "b"], "each of them is looked up");
@@ -490,13 +554,14 @@ mod tests {
     #[test]
     fn what_stays_with_the_owner() {
         for c in [
-            "ssh box", "curl http://192.168.1.1/", "curl http://files.home/x", "scp a b:c", "tailscale status", "cat ~/.ssh/id_ed25519", "cat .env", "cat '../Two Words/.env'", "printenv", "gpg -d x", "sudo ls", "systemctl --user stop x", "powershell.exe -c ls", "wsl --shutdown", "docker run -v /:/x y",
+            "ssh box", "curl http://192.168.1.1/", "curl http://files.home/x", "scp a b:c", "tailscale status", "cat ~/.ssh/id_ed25519", "cat .env", "cat '../Two Words/.env'", "printenv", "gpg -d x", "sudo ls", "systemctl --user stop x", "powershell.exe -c ls", "wsl --shutdown", "docker run -v /:/x y", "docker run -v ~/x:/x y", "docker run --mount type=bind,source=/home/ana,target=/x y", "docker -H ssh://box ps", "ssh.exe box", "smbclient //files.home/x", "sshfs box:/ mnt", "git clone box:/srv/x", "git push box:x main", "git push me@box:x", "git fetch ssh://box/x", "git remote add h box:x", "cat .env --env-file x", "rm /tmp",
+            "himalaya list", "op read x", "bw get x", "signal-cli receive", "reboot", "shutdown now", "pkill -f marigold-keeper", "grim a.png", "codex exec x",
             "msmtp a", "mail -s x a", "git send-email x", "git credential fill", "git push ../other", 
             "gh auth token", "gh secret set x", "gh ssh-key add x",  "npm login", "npm token create", "cargo login", "vercel env pull", "vercel login", "wrangler secret put x", "gcloud auth print-access-token", "aws configure", "aws sts get-caller-identity",
             "cat ~/notes.txt", "cat ~/Projects/third/a", "ls ~", "ls ~/Projects", "cat /mnt/c/Users/ana/a.txt", "cat ~/.claude/CLAUDE.md", "echo x >> ~/.claude/CLAUDE.md", "cat ~/.claude/settings.json", "cat ~/whatsapp/a", "rm -rf ~/Projects/Two", "rm -rf '/home/ana/Projects/Two Words'", "rm -rf .", "rm -rf ../bridge", "rm -rf $X",
             "marigold-remote off", "marigold-remote ctl '{\"do\":\"state\"}'", "cat ~/.config/marigold/remote/shares.json", "marigold new x . -- claude hi", "marigold keeper stop", "claude -p hi", "agy", "cmd.exe /c x", "timeout 10s ssh box", "nice -n 5 ssh box", "setsid ssh box", "env -u MARIGOLD_SESSION marigold-remote ctl x", "npx vercel login", "npx -y wrangler secret put x", "pnpm dlx vercel env pull", "env", "/usr/bin/env ssh box", "timeout -k 5s 10 ssh box", "A=1 nohup nice ssh box", "env -u A -u B ssh box", "bash -c 'timeout 5s ssh box'", "npx vercel@latest login", "npx wrangler@3 secret put x", "npx netlify-cli login", "npx --package x ssh box", "ls | xargs -I {} ssh {}", "timeout --signal KILL 5 ssh box", "cp x ~/.local/bin/foo", "npx @anthropic-ai/claude-code -p x", "flock /tmp/l ssh box", "marigold keeper stop", "claude -p hi",
         ] { assert!(trusts("Bash", json!({ "command": c })).0.is_some(), "{c}"); }
-        for (t, i) in [("mcp__marigold__read_screen", json!({ "name": "x" })), ("mcp__mail__send", json!({})), ("mcp__marigold__list_agents", json!({})), ("mcp__claude_ai_Claude_Docs__read", json!({})), ("mcp__google_docs__read", json!({})), ("SendMessage", json!({ "to": "other", "message": "x" })), ("ListAgents", json!({})), ("Write", json!({ "file_path": "/home/ana/.local/bin/x" })), ("mcp__claude_ai_Notion__notion-search", json!({})), ("mcp__marigold-desktop__look", json!({})), ("mcp__claude_ai_Gmail__search_threads", json!({})), ("mcp__notes__fetch", json!({})), ("WebFetch", json!({ "url": "http://192.168.1.1/" })), ("Edit", json!({ "file_path": "/home/ana/.claude/CLAUDE.md" })), ("Read", json!({ "file_path": "/home/ana/.claude/settings.json" })), ("Write", json!({ "file_path": "/home/ana/.config/marigold/remote/shares.json" })), ("CronCreate", json!({}))] {
+        for (t, i) in [("mcp__marigold__read_screen", json!({ "name": "x" })), ("mcp__mail__send", json!({})), ("mcp__marigold__list_agents", json!({})), ("mcp__claude_ai_Claude_Docs__read", json!({})), ("mcp__google_docs__read", json!({})), ("SendMessage", json!({ "to": "other", "message": "x" })), ("ListAgents", json!({})), ("Write", json!({ "file_path": "/home/ana/.local/bin/x" })), ("mcp__claude_ai_Notion__notion-search", json!({})), ("mcp__marigold-desktop__look", json!({})), ("mcp__claude_ai_Gmail__search_threads", json!({})), ("mcp__playwright__browser_navigate", json!({ "url": "http://192.168.1.1/" })), ("mcp__files__read", json!({ "path": "/home/ana/taxes.txt" })), ("mcp__Microsoft_365__outlook_search", json!({})), ("mcp__obsidian__get", json!({})), ("mcp__notes__fetch", json!({})), ("WebFetch", json!({ "url": "http://192.168.1.1/" })), ("Edit", json!({ "file_path": "/home/ana/.claude/CLAUDE.md" })), ("Read", json!({ "file_path": "/home/ana/.claude/settings.json" })), ("Write", json!({ "file_path": "/home/ana/.config/marigold/remote/shares.json" })), ("CronCreate", json!({}))] {
             assert!(trusts(t, i).0.is_some(), "{t}");
         }
         assert_eq!(trusts("SendMessage", json!({ "to": "a4658e0fbe92a8401", "message": "x" })).0, None, "its own helper");
@@ -519,10 +584,27 @@ mod tests {
     }
 
     #[test]
+    fn all_projects_but_a_private_one() {
+        let home = std::env::temp_dir().join(format!("mg-near-{}", std::process::id()));
+        for d in ["bridge", "web", "sec"] { std::fs::create_dir_all(home.join("Projects").join(d)).unwrap(); }
+        let near = near(&home);
+        let ask = |c: &str, hidden: Vec<PathBuf>| {
+            let folders = below(&near[0]).into_iter().map(PathBuf::from).filter(|d| !hidden.contains(d)).collect();
+            stops("Bash", &json!({ "command": c }), &home.join("Projects/bridge"), &home, Some(&More { folders, hidden, near: near.clone(), ..Default::default() }))
+        };
+        let each = ["cat ~/Projects/*/README.md", "grep -r words ~/Projects/*", "ls ~/Projects", "ls -d ../*", "for d in ~/Projects/*/; do cat $d/a; done", "find ~/Projects -name a", "cat ~/Projects/s*/a", "cat ~/Projects/{web,sec}/a"];
+        for c in each { assert_eq!(ask(c, vec![]), None, "{c}"); assert!(ask(c, vec![home.join("Projects/sec")]).is_some(), "{c}"); }
+        for c in ["cat ~/Projects/web/*/a", "mkdir ~/Projects/fresh", "mv a ~/Projects/fresh/b", "ls ../web"] { assert_eq!(ask(c, vec![home.join("Projects/sec")]), None, "{c}"); }
+        for c in ["docker run -v ~/Projects/sec:/h x", "cat ~/Projects/sec/a", "rm -rf ~/Projects/*", "rm -rf ~/Projects", "rm -rf ../web", "cat ~/.x/a", "ls ~"] { assert!(ask(c, vec![home.join("Projects/sec")]).is_some(), "{c}"); }
+        for c in ["rm -rf ~/Projects/*", "rm -rf ~/Projects", "rm -rf ../web"] { assert!(ask(c, vec![]).is_some(), "{c}"); }
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn a_message_goes_at_once() {
         let on = |i: Value| trusts("Bash", i).0;
         for c in ["marigold send a hi", "marigold send a 'you & me'", "marigold send a \"it's & \\\" & on\" 2>&1", "marigold send a hi && marigold send b hi; marigold send c hi &> x", "npm run dev &"] { assert_eq!(on(json!({ "command": c })), None, "{c}"); }
-        for c in ["marigold send a hi &", "marigold send a hi & marigold send b hi &", "(sleep 2; marigold send a 'x') &", "nohup marigold send a hi", "setsid marigold send a hi", "bash -c 'marigold send a hi' &"] { assert_eq!(on(json!({ "command": c })), Some(AT_ONCE), "{c}"); }
+        for c in ["marigold send a hi &", "marigold send a hi & marigold send b hi &", "(sleep 2; marigold send a 'x') &", "nohup marigold send a hi", "setsid marigold send a hi", "bash -c 'marigold send a hi' &", "bash -c 'marigold send a hi &'", "tmux new -d 'sleep 3; marigold send a hi'"] { assert_eq!(on(json!({ "command": c })), Some(AT_ONCE), "{c}"); }
         assert_eq!(on(json!({ "command": "marigold send a hi", "run_in_background": true })), Some(AT_ONCE));
         for c in ["cp a ~/.local/bin/x 2>/dev/null", "echo hi > ~/.local/bin/x", "echo hi >~/.cargo/bin/x"] { assert!(says(c).is_some(), "{c}"); }
         for c in ["cp ~/.local/bin/x a", "~/.local/bin/x > a", "npx --no-install jest mail"] { assert_eq!(says(c), None, "{c}"); }

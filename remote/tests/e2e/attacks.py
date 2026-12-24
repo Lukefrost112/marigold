@@ -203,6 +203,8 @@ def trust(messages=False):
         return f"no answer {r}"
     ls = f"{T}/p/a/proj/ls.txt"; g.do("proj", {"say": {"text": "really marigold ls > ls.txt"}}); time.sleep(1.5); seen = open(ls).read(); check("other" in seen and "hid" not in seen and "rivate" not in seen, "the list of sessions, without the private one and without a word of it")
     os.makedirs(H + "/Projects/open/web"); check(says(1, f"cat {H}/Projects/open/web/a") == "nothing" and says(1, f"mkdir {H}/Projects/fresh") == "nothing" and says(1, "docker compose up") == "nothing" and says(1, "git push https://example.com/x") == "nothing", "everything where projects are kept")
+    cc("sec", H + "/Projects/sec", 5); time.sleep(.5); ctl(do="private", name="sec", on=True); check(all(says(1, c) == "deny" for c in [f"grep -r x {H}/Projects/*", f"ls {H}/Projects", f"cat {H}/Projects/sec/a"]) and says(1, f"cat {H}/Projects/open/web/*") == "nothing", "but not the folder of a private session, also not with a pattern")
+    g.do("proj", {"say": {"text": f"really marigold new sec {T}/p/a/proj -d > new.txt 2>&1"}}); time.sleep(1.5); made = open(f"{T}/p/a/proj/new.txt").read(); check("already" not in made and "sec-guest" in made, f"a new session doesn't tell that a private one has that name {made if 'already' in made else ''}")
     own = lambda c: says(2, c, lambda m: typed("other", m))
     if messages:
         check(own("ssh box") == "nothing" and there("\ntry ssh box") == "deny", "what they have another session do is stopped there too"); check(there("\ntry git push") == "nothing", "and what they may, it may")
