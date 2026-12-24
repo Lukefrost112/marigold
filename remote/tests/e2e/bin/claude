@@ -61,7 +61,7 @@ while True:
                 put("assistant", [{"type": "text", "text": "hook said " + (no or f"nothing, and it ended {r.returncode} {r.stderr}")}])
             hook("Stop"); draw(PROMPT)
         elif "\ntry " in t or t.startswith("try "):
-            r = subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": "PreToolUse", "session_id": i, "cwd": os.getcwd(), "tool_name": "Bash", "tool_input": {"command": t.rsplit("try ", 1)[1]}}), capture_output=True, text=True)
+            r = subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": "PreToolUse", "session_id": i, "cwd": os.getcwd(), "tool_name": "Bash", "tool_use_id": f"tu-{len(t)}", "tool_input": {"command": t.rsplit("try ", 1)[1]}}), capture_output=True, text=True)
             put("assistant", [{"type": "text", "text": "hook said " + (r.stdout or "nothing")}]); hook("Stop"); draw(PROMPT)
         elif t.endswith("helper"):
             sd=f"{d}/{i}/subagents"; os.makedirs(sd,exist_ok=True)
