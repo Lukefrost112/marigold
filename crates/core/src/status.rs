@@ -32,8 +32,9 @@ pub fn classify(screen: &str) -> (Status, String) {
         return (Status::Waiting, shorten(asks, 80));
     }
     // The first time in a folder. No numbers, so it is told by its own words and its last line.
-    if lines.iter().any(|l| *l == "Trust this folder?") && lines.last().is_some_and(|l| l.contains("enter to confirm")) {
-        return (Status::Waiting, "Trust this folder?".into());
+    // "Trust this folder?", or "repository?" under git: whatever it calls it.
+    if let Some(l) = lines.iter().find(|l| l.starts_with("Trust this ") && l.ends_with('?') && l.len() < 60) && lines.last().is_some_and(|l| l.contains("enter to confirm")) {
+        return (Status::Waiting, l.to_string());
     }
     // With its message box open the agent asks nothing: a menu stands in the box's place. What looks like one is its own text.
     let has_choice = !box_open(screen) && lines.iter().any(|l| is_choice_line(l));
@@ -169,6 +170,11 @@ mod tests {
         assert_eq!(classify(s), (Status::Waiting, "Trust this folder?".into()));
         let q = crate::chat::question(s).unwrap();
         assert_eq!(q.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["No, exit", "Yes, I trust this folder"]);
+        // A second folder of a repository: other words, and a line more.
+        let s = " Trust this repository?\n\n /home/ana/app\n Opened from /home/ana/app-two\n\n Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions\n\n ❯ No, exit\n   Yes, I trust this repository\n\n enter to confirm · esc to cancel";
+        assert_eq!(classify(s), (Status::Waiting, "Trust this repository?".into()));
+        let q = crate::chat::question(s).unwrap();
+        assert_eq!((q.pointer, q.choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>()), (0, vec!["No, exit", "Yes, I trust this repository"]));
         assert_eq!(classify("⏺ It asks \"Trust this folder?\"\n❯ ").0, Status::Idle);
     }
 

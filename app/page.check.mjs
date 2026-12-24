@@ -1410,6 +1410,10 @@ try {
       await cmd.locator('nav button[aria-label^="footbridge"]').click();
       await cmd.getByRole("heading", { name: "footbridge" }).waitFor();
       await say.pressSequentially("half a sen");
+      // A question of Claude's that Marigold doesn't know, and whose last line names only Enter: the second line can be reached too.
+      await cmd.evaluate(() => window.say.menu({ session: "footbridge", menu: { text: "Something new?\n\n❯ No, exit\n  Yes, go on", hint: "enter to confirm · esc to cancel", question: null } }));
+      await cmd.getByRole("button", { name: "Move: Down" }).click();
+      await cmd.waitForFunction(() => window.calls.some((c) => c === "key footbridge down"));
       await cmd.evaluate(() => window.say.menu({ session: "footbridge", menu: { text: "Settings", hint: "esc to close", question: null } }));
       await cmd.getByRole("region", { name: "Menu open in footbridge" }).waitFor();
       await say.pressSequentially("tence");

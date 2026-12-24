@@ -48,7 +48,9 @@ export function MenuCard({ name, agent, title, menu, onMenu, onError }: { name: 
   const [whole, setWhole] = useState(false);
   useEffect(() => setBusy(false), [menu]);
   const q = whole ? null : menu.question;
-  const said = menuKeys(menu.hint);
+  const named = menuKeys(menu.hint);
+  // It names only Enter, and has a line that is pointed at: then the pointer moves too, or only the first could be taken.
+  const said = named.length && !named.some((k) => k.keys.includes("up")) && named.some((k) => k.keys[0] === "enter") && /^\s*❯ \S/m.test(menu.text) ? [{ keys: ["up", "down"], label: t.move }, ...named] : named;
   // A screen of Gemini's that nobody here knows says none: those that move and choose.
   const keys = said.length || agent !== t.agents.gemini || /\besc\b/.test(menu.hint) ? said : ANY_KEYS;
   const forOnce = keys.some((k) => k.keys[0] === "s" && k.label === HERE);
