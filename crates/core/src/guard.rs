@@ -15,6 +15,8 @@ fn mark_path(pid: u32) -> Option<PathBuf> {
 pub fn mark(pid: u32) -> std::io::Result<()> {
     let p = mark_path(pid).ok_or(std::io::ErrorKind::NotFound)?;
     std::fs::create_dir_all(p.parent().unwrap_or(Path::new("/")))?;
+    // Theirs already: which turn it is about stays there ([`turn`]).
+    if guests(pid) { return Ok(()) }
     std::fs::write(p, b"guest")
 }
 
@@ -38,8 +40,9 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             let whose = if crate::remote::theirs(p) { "guest" } else if !p.is_empty() && (!p.starts_with(['<', '[']) || p.starts_with("[Image")) { "owner" } else { return None };
             let m = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists())?;
             let was = std::fs::read(&m).unwrap_or_default();
-            let _ = std::fs::write(m, whose);
-            (whose == "owner" && was != b"owner").then(|| json!(OWNER))
+            let (now, tell) = turn(whose, v["prompt_id"].as_str().unwrap_or(""), &was);
+            let _ = std::fs::write(m, now);
+            tell.then(|| json!(OWNER))
         }
         "PreToolUse" => {
             pids.iter().find(|p| guests(**p))?;
@@ -49,6 +52,17 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
                 "permissionDecisionReason": format!("Marigold: a guest began this turn, and {what} is for the owner to ask for. Don't look for another way. Say what you wanted to do and why, and go on with what doesn't need it.") } }))
         }
         _ => None,
+    }
+}
+
+/// What the mark says now, and whether the session is told that the owner is back. Messages that waited are taken in together, as one turn
+/// (`id`): with a guest's among them it stays theirs, or the owner's next word would let through what the guest asked for just before.
+fn turn(whose: &str, id: &str, was: &[u8]) -> (Vec<u8>, bool) {
+    let theirs = format!("guest {id}").into_bytes();
+    match whose {
+        "guest" => (theirs, false),
+        _ if !id.is_empty() && was == theirs => (theirs, false),
+        _ => (b"owner".to_vec(), was != b"owner"),
     }
 }
 
@@ -176,6 +190,16 @@ mod tests {
         assert!(p.file_name().unwrap().to_str().unwrap().starts_with(&format!("{me}-")) && !p.starts_with(crate::paths::config_dir()));
         assert_eq!(mark_path(u32::MAX), None);
         assert!(!guests(me));
+    }
+
+    #[test]
+    fn one_turn_with_a_guest_in_it_is_a_guests() {
+        let (m, _) = turn("guest", "a", b"owner");
+        assert_ne!(m, b"owner");
+        assert_eq!(turn("owner", "a", &m), (m.clone(), false), "taken in together");
+        assert_eq!(turn("owner", "b", &m), (b"owner".to_vec(), true), "the owner's next turn");
+        assert_eq!(turn("owner", "b", b"guest"), (b"owner".to_vec(), true), "typed by a guest, not taken in yet");
+        assert_eq!(turn("owner", "", b"guest "), (b"owner".to_vec(), true), "a Claude Code that doesn't say which turn");
     }
 
     #[test]
