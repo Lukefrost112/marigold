@@ -51,8 +51,14 @@ windows_places() {
     [ -x "$d/Windows/System32/cmd.exe" ] && { SYS=$d/Windows/System32; break; }
   done
   [ -n "$SYS" ] || stop "can't find Windows from here (C: isn't mounted in Linux)."
-  local_app=$(cd "$SYS" && ./cmd.exe /d /c 'echo %LOCALAPPDATA%' 2>/dev/null </dev/null | tr -d '\r') || local_app=
-  case $local_app in ?:\\*) ;; *) stop "Linux can't start Windows programs here. In /etc/wsl.conf, [interop] enabled must not be false." ;; esac
+  # On a busy computer Windows sometimes doesn't answer Linux: asked again, a few times.
+  local_app=
+  for _ in 1 2 3 4 5; do
+    local_app=$(cd "$SYS" && timeout 8 ./cmd.exe /d /c 'echo %LOCALAPPDATA%' 2>/dev/null </dev/null | tr -d '\r') || local_app=
+    case $local_app in ?:\\*) break ;; esac
+    sleep 1
+  done
+  case $local_app in ?:\\*) ;; *) stop "Linux can't start Windows programs here. Close what keeps the computer busy and try again. If it stays: in /etc/wsl.conf, [interop] enabled must not be false." ;; esac
   APP="$(wslpath "$local_app")/Programs/Marigold"
 }
 powershell() { (cd "$SYS" && ./WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$1" </dev/null | tr -d '\r'); }
