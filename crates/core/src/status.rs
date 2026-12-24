@@ -35,7 +35,8 @@ pub fn classify(screen: &str) -> (Status, String) {
     if lines.iter().any(|l| *l == "Trust this folder?") && lines.last().is_some_and(|l| l.contains("enter to confirm")) {
         return (Status::Waiting, "Trust this folder?".into());
     }
-    let has_choice = lines.iter().any(|l| is_choice_line(l));
+    // With its message box open the agent asks nothing: a menu stands in the box's place. What looks like one is its own text.
+    let has_choice = !box_open(screen) && lines.iter().any(|l| is_choice_line(l));
     for l in lines.iter().rev() {
         let low = l.to_lowercase();
         if question_markers.iter().any(|m| low.contains(m)) && (has_choice || low.contains("press enter")) {
@@ -79,6 +80,14 @@ pub fn classify(screen: &str) -> (Status, String) {
         None => String::new(),
     };
     (Status::Idle, activity)
+}
+
+/// The message box between the last two lines across the screen: `❯`, with nothing or what somebody types. A menu's `❯ 1. Yes` isn't one.
+fn box_open(screen: &str) -> bool {
+    let raw: Vec<&str> = screen.lines().map(str::trim).collect();
+    let rules: Vec<usize> = raw.iter().enumerate().filter(|(_, l)| l.starts_with("────")).map(|(i, _)| i).collect();
+    let [.., top, bottom] = rules[..] else { return false };
+    raw.get(top + 1).is_some_and(|l| top + 1 < bottom && l.starts_with(['❯', '>']) && !is_choice_line(l)) && !raw[top + 1..].iter().any(|l| is_choice_line(l))
 }
 
 /// `❯ 1. Yes`, `  2. No` and similar numbered menu lines.
@@ -167,5 +176,30 @@ mod tests {
     fn question_text_without_menu_is_not_waiting() {
         // Claude writing "Do you want to..." in prose must not flip the status.
         assert_eq!(classify("⏺ Do you want to use serde for this?\n│ > │").0, Status::Idle);
+        // Nor with a numbered list, as long as the message box is there.
+        let list = "● Done.\n\n  Questions for you:\n  1. Do you want to let them in this morning? I'd say yes.\n  2. Should both be open?\n\n✻ Worked for 3m\n\n";
+        let line = "─".repeat(60);
+        for typed in ["❯ ", "❯ yes, and the second", "❯ yes\n  and more"] {
+            assert_eq!(classify(&format!("{list}{line} Bridge ─\n{typed}\n{line}\n  ⏵⏵ auto mode on")).0, Status::Idle, "{typed}");
+        }
+        // A real one below the same text still counts, with lines around it or without.
+        let menu = " Bash command\n\n   rm x\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel";
+        assert_eq!(classify(&format!("{list}{line}\n{menu}")), (Status::Waiting, "Do you want to proceed?".into()));
+        assert_eq!(classify(&format!("{list}{line}\n❯ earlier\n{line}\n{menu}")).0, Status::Waiting);
+        assert_eq!(classify(&format!("{line}\nWould you like to go on?\n\n❯ 1. Yes\n  2. No\n{line}\n  3. Chat about this\n")).0, Status::Waiting);
+    }
+
+    #[test]
+    fn every_question_on_file_still_waits() {
+        let mut seen = 0;
+        for d in ["claude", "agy"] {
+            for e in std::fs::read_dir(format!("{}/tests/fixtures/{d}", env!("CARGO_MANIFEST_DIR"))).unwrap().flatten() {
+                let Ok(s) = std::fs::read_to_string(e.path()) else { continue };
+                if crate::chat::question(&s).is_none_or(|q| q.choices.is_empty()) { continue }
+                assert_eq!(classify(&s).0, Status::Waiting, "{:?}", e.path());
+                seen += 1;
+            }
+        }
+        assert!(seen > 2, "only {seen} screens looked at");
     }
 }
