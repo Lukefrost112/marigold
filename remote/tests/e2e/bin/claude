@@ -5,9 +5,9 @@ import sys, os, json, re, tty, subprocess
 tty.setraw(0); i = sys.argv[sys.argv.index("--resume") + 1] if "--resume" in sys.argv else "99999999-1111-1111-1111-111111111111"
 d = os.environ["HOME"] + "/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()); os.makedirs(d, exist_ok=True); f = open(f"{d}/{i}.jsonl", "a")
 n = 0
-def put(k, c):
+def put(k, c, **more):
     global n; n += 1
-    f.write(json.dumps({"type": k, "uuid": str(n), "timestamp": "2026-12-23T20:00:00Z", "sessionId": i, "message": {"role": k, "content": c, **({"id": f"m{n}", "model": "x"} if k == "assistant" else {})}}, separators=(",", ":")) + "\n"); f.flush()
+    f.write(json.dumps({**more, "type": k, "uuid": str(n), "timestamp": "2026-12-23T20:00:00Z", "sessionId": i, "message": {"role": k, "content": c, **({"id": f"m{n}", "model": "x"} if k == "assistant" else {})}}, separators=(",", ":")) + "\n"); f.flush()
 def hook(e, **k): subprocess.run(["marigold", "hook"], input=json.dumps({"hook_event_name": e, "session_id": i, "cwd": os.getcwd(), "transcript_path": f.name, **k}).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 def draw(s): sys.stdout.write("\x1b[?2004h\x1b[2J\x1b[H" + s.replace("\n", "\r\n")); sys.stdout.flush()
 PROMPT = "─" * 60 + "\n❯ \n" + "─" * 60 + "\n  " + ("⏵⏵ auto mode on" if os.getcwd().endswith("free") else "⏸ manual mode on") + " (shift+tab to cycle)"
@@ -34,7 +34,9 @@ while True:
         # As Claude Code does: a line that is the path of a picture is the picture.
         L=t.split("\n"); un=lambda x: re.sub(r"\\(.)", r"\1", x.strip().strip("'")); im=[x for x in L if re.search(r"\.(png|jpe?g)$",un(x),re.I) and os.path.isfile(un(x))]
         if im: t="".join(f"[Image #{k+1}] " for k in range(len(im)))+"\n".join(x for x in L if x not in im).rstrip()
-        put("user", t); subprocess.run(["marigold","hook"],input=json.dumps({"hook_event_name":"UserPromptSubmit","session_id":i,"cwd":os.getcwd(),"transcript_path":f.name,"prompt":t}),capture_output=True,text=True)
+        put("user", [{"type":"text","text":t}]+[{"type":"image","source":{"type":"base64","media_type":"image/png","data":""}} for _ in im] if im else t)
+        if im: put("user", [{"type":"text","text":f"[Image: source: {un(x)}]"} for x in im], isMeta=True)
+        subprocess.run(["marigold","hook"],input=json.dumps({"hook_event_name":"UserPromptSubmit","session_id":i,"cwd":os.getcwd(),"transcript_path":f.name,"prompt":t}),capture_output=True,text=True)
         asked = next((a for a in ASK if t.endswith("ask " + a)), None)
         if asked:
             tool, given, screen = ASK[asked]

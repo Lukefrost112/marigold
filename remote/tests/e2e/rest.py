@@ -25,14 +25,14 @@ try:
     r = g.do("proj", {"get": {"path": "notes.txt"}}); import base64
     ok(r["ok"]["name"] == "notes.txt" and base64.b64decode(r["ok"]["data"]) == b"all of the notes", "a whole file to keep")
     ok(g.do("proj", {"get": {"path": "../proj2/x"}})["error"] == "that file isn't shared", "and none from elsewhere")
-    ok(g.do("proj", {"say": {"text": "hello"}})["error"] is None and turn() == "guest", "their message makes it their turn")
+    ok(g.do("proj", {"say": {"text": "hello"}})["error"] is None and turn().startswith("guest"), "their message makes it their turn")
     time.sleep(1); g.do("proj", {"say": {"text": "try ssh box"}})
     g.until(lambda v: "hook said" in text(v) and "deny" in text(v) and v, "the hook's no in the chat"); ok(True, "ssh in their turn: stopped by the session's own hook")
     ask0 = g.do("proj", {"say": {"text": "ask run"}}); ok(ask0["error"] is None, "it asks for something only the owner may allow")
     g.until(lambda v: "later" in text(v) and "Marigold: the owner is away" in text(v) and v, "the answer for now", 30); k = ctl(do="state")["kept"]
     ok(len(k) == 1 and "rm notes.txt" in k[0]["what"] and os.path.exists(T + "/p/a/proj/notes.txt"), "said no for now, and kept for the owner")
     ok(any("got key 3" in l for l in g.all), "the No was pressed, not a yes"); ok(ctl(do="kept", at=k[0]["at"])["kept"] == [], "and done with")
-    ok(turn() == "guest", "still the guest's turn")
+    ok(turn().startswith("guest"), "still the guest's turn")
     P2 = {"session": {"name": "proj2", "cwd": f"{T}/p/a/proj2"}}; ctl(do="give", of=P2, can=["see"]); time.sleep(1.5)
     def wish(name, what): g.id += 1; g.say({"wish": {"id": g.id, "name": name, "what": what}}); return g.until(lambda v: v.get("done") and v["done"]["id"] == g.id and v["done"], "a wish")
     ok(wish("proj2", "write")["error"] is None and wish("proj2", "write")["error"] is None and ctl(do="state")["wishes"] == [{"name": "proj2", "what": "write", "no": False}], "they ask for more, twice: one question for the owner")
