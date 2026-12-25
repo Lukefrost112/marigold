@@ -119,9 +119,11 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
       const s = await act<Shown & { data: string | null }>(open!, { file: { path } });
       shown.set(s.path, s.stamp);
       const image = s.data && s.kind === "image" ? `data:image/${/\.(\w+)$/.exec(s.name)?.[1]?.toLowerCase().replace("jpg", "jpeg")};base64,${s.data}` : null;
-      return { ...s, kind: s.kind === "page" || (s.kind === "image" && !image) ? "text" : s.kind, served: image };
+      // A PDF has no address here that the window may open: it can be saved.
+      return { ...s, kind: s.kind === "page" || (s.kind === "image" && !image) ? "text" : s.kind === "pdf" ? "other" : s.kind, served: image };
     },
-    servedUrl: (served) => served,
+    // The stamp that comes behind it is no part of the picture: after a # it is left out.
+    servedUrl: (served) => `${served}#`,
     onSessions: (f) => (lists.add(f), () => void lists.delete(f)),
     onChat: (f) => (chats.add(f), () => void chats.delete(f)),
     onQuestion: (f) => (questions.add(f), () => void questions.delete(f)),

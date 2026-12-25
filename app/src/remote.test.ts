@@ -33,3 +33,23 @@ test("what was on its way when the line broke comes to an end, and the next one 
   tell({ done: { id: asked.at(-1)!.do!.id, ok: null, error: null } } as never);
   expect(await next).toBeNull();
 });
+
+test("a picture from over there can be drawn, a PDF is offered to be saved", async () => {
+  let say: (l: Line) => void = () => {}, tell: (t: never) => void = () => {};
+  const file = { path: "/home/ana/notes/a.jpg", name: "a.jpg", kind: "image", text: null, cut: false, served: null, stamp: "17-4", data: "/9j/4AAQ" };
+  const wire = {
+    ask: async (a: { do?: { id: number; what: { file?: { path: string } } } }) => {
+      const pdf = a.do?.what.file?.path.endsWith(".pdf");
+      if (a.do) queueMicrotask(() => tell({ done: { id: a.do!.id, ok: pdf ? { ...file, kind: "pdf", name: "a.pdf" } : file, error: null } } as never));
+    },
+    onLine: (f: typeof say) => ((say = f), () => {}), onTell: (f: typeof tell) => ((tell = f), () => {}),
+  } as unknown as Wire;
+  const b = overTheLine({} as never, wire);
+  say({ line: "on" });
+  await b.select("notes", null as never);
+  const s = await b.showFile("a.jpg", "/");
+  // The panel puts the stamp behind every address: here that must not end up in the picture.
+  const got = await fetch(`${b.servedUrl(s.served!)}?${s.stamp}`).then((r) => r.arrayBuffer(), String);
+  expect(got).toEqual(Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0)).buffer);
+  expect((await b.showFile("a.pdf", "/")).kind).toBe("other");
+});
