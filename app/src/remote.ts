@@ -75,6 +75,8 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
   const pick = (name: string) => (open = name, wire.ask({ open: { name, n } }).catch(() => {}));
   wire.onLine((l) => {
     line = l;
+    // What went out on the line before gets no answer on this one: without an end to it, that session could never be written to again.
+    if (l.line !== "on") for (const [i, w] of [...waiting]) (waiting.delete(i), w.no("The connection broke. It may not have arrived."));
     // Another line: what was open is asked for again, from its beginning.
     if (l.line === "on" && open) (n++, void pick(open), lost.forEach((f) => f(n)));
     listeners.forEach((f) => f());

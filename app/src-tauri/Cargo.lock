@@ -2833,7 +2833,7 @@ dependencies = [
 
 [[package]]
 name = "marigold"
-version = "0.1.45"
+version = "0.1.46"
 dependencies = [
  "anyhow",
  "marigold-core",
@@ -2851,7 +2851,7 @@ dependencies = [
 
 [[package]]
 name = "marigold-core"
-version = "0.1.45"
+version = "0.1.46"
 dependencies = [
  "anyhow",
  "libc",
@@ -5661,7 +5661,7 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 
 [[package]]
 name = "tracing"
-version = "0.1.45"
+version = "0.1.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
