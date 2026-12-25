@@ -45,9 +45,27 @@ fn git(d: &Path, args: &[&str]) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+/// Written by people, for a compiler: a word in the name says what it is about, not that one is in it.
+const CODE: [&str; 24] = ["kt", "kts", "java", "rs", "go", "c", "h", "cc", "cpp", "hpp", "cs", "swift", "py", "rb", "ts", "tsx", "js", "jsx", "mjs", "svelte", "vue", "css", "scss", "svg"];
+const WORDS: [&str; 4] = ["secret", "credential", "password", "token"];
+
+/// "PdfPasswordDialog.kt" and "design-tokens.svg", but not "secrets.py", "api_token.ts" or ".token.js": those are more often the thing itself.
+fn about(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_string();
+    let rest = WORDS.iter().fold(stem, |s, w| s.replace(w, "")).chars().filter(|c| c.is_alphabetic()).count();
+    // Its other words are what it is about; with a key's name in it, nothing helps.
+    !name.starts_with('.') && rest >= 5 && !["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "service-account"].iter().any(|w| name.contains(w))
+}
+
+/// Something in quotes that looks like a key: long, in one piece, letters and figures.
+fn keyed(b: &[u8]) -> bool {
+    b.split(|c| matches!(c, b'"' | b'\'' | b'`')).any(|s| s.len() >= 24 && s.iter().all(|c| c.is_ascii_alphanumeric() || b"_-+/=.".contains(c)) && s.iter().any(u8::is_ascii_digit) && s.iter().any(u8::is_ascii_alphabetic))
+}
+
 fn secret(p: &str) -> bool {
     let l = p.to_ascii_lowercase();
-    l.split('/').any(|c| crate::owner::secret(c) && !matches!(c, ".github" | ".cargo" | ".config" | ".gitignore" | ".gitattributes" | ".editorconfig" | ".npmrc.example" | ".nvmrc" | ".node-version" | ".python-version" | ".rustfmt.toml" | ".prettierrc" | ".eslintrc.json" | ".prettierignore" | ".dockerignore"))
+    let code = CODE.contains(&l.rsplit_once('.').map_or("", |(_, e)| e));
+    l.split('/').any(|c| crate::owner::secret(c) && !(code && about(c)) && !matches!(c, ".github" | ".icons" | ".cargo" | ".config" | ".gitignore" | ".gitattributes" | ".editorconfig" | ".npmrc.example" | ".nvmrc" | ".node-version" | ".python-version" | ".rustfmt.toml" | ".prettierrc" | ".eslintrc.json" | ".prettierignore" | ".dockerignore"))
         || [".npmrc", ".pypirc", ".netrc", "credentials.toml", ".cargo/credentials"].iter().any(|e| l.ends_with(e)) || l.contains("service-account") || l.ends_with(".ovpn")
 }
 
@@ -79,6 +97,11 @@ fn named(top: &Path, only: &[String], most: usize) -> Result<(Vec<One>, Vec<Stri
         let mut b = Vec::new();
         (&mut f).take(4096).read_to_end(&mut b)?;
         if b.windows(11).any(|w| w == b"PRIVATE KEY") { stay.push(p.into()); continue }
+        // One that goes although its name has such a word is looked through first.
+        if WORDS.iter().any(|w| p.to_ascii_lowercase().contains(w)) {
+            f.read_to_end(&mut b)?;
+            if keyed(&b) { stay.push(p.into()); continue }
+        }
         let mut h = blake3::Hasher::new();
         h.update(&b);
         std::io::copy(&mut f, &mut h)?;
@@ -319,6 +342,15 @@ mod tests {
         assert_eq!(go, [".github/ci.yml", ".gitignore", "src/a.rs"]);
         let mut stay = stay; stay.sort();
         assert_eq!(stay, [".env", ".env.local", ".npmrc", "api-token.txt", "link", "notes", "x.pem"]);
+        // Code that is about such things goes, unless it has one in it; the thing itself stays.
+        std::fs::create_dir_all(d.join("ui")).unwrap();
+        for (f, t) in [("ui/PdfPasswordDialog.kt", "val hint = \"Password\""), ("ui/OwnerTokens.kt", "class OwnerTokens"), ("ui/design-tokens.svg", "<svg/>"),
+            ("ui/LoginTokenCache.kt", "val t = \"a1b2c3d4e5f6a7b8c9d0e1f2a3b4\""), ("ui/secrets.py", "x"), ("ui/api_token.ts", "x"), ("ui/PdfPasswordDialog.json", "{}"), ("ui/.token.js", "x")] { std::fs::write(d.join(f), t).unwrap(); }
+        let (go, stay) = files(&d, &["ui".into()]).unwrap();
+        let mut go: Vec<_> = go.into_iter().map(|f| f.p).collect(); go.sort();
+        assert_eq!(go, ["ui/OwnerTokens.kt", "ui/PdfPasswordDialog.kt", "ui/design-tokens.svg"]);
+        assert_eq!(stay.len(), 5, "{stay:?}");
+        std::fs::remove_dir_all(d.join("ui")).unwrap();
         // More than can go at once: it can still be looked at and allowed, and a part of it goes.
         assert_eq!(look(d.to_str().unwrap()).unwrap()["part"], false);
         std::fs::create_dir(d.join("many")).unwrap();

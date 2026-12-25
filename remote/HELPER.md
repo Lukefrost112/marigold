@@ -12,7 +12,7 @@ A session of the owner runs one heavy command (a build, a test) on the guest's c
 6. The command's code comes back. **75** means it didn't run or didn't finish; the text says to ask the person: wait, or run it here? It is never run here instead by itself.
 
 ## What goes, what comes back
-- Files under git, or new and not ignored, that are inside the folder. Not: names that usually hold secrets (`.env`, keys, logins), links out of the folder, anything ignored.
+- Files under git, or new and not ignored, that are inside the folder. Not: names that usually hold secrets (`.env`, keys, logins; code that is only about them, like `PdfPasswordDialog.kt`, goes, unless it has something in quotes that looks like a key), links out of the folder, anything ignored.
   At most 20,000 files and 400 MB; above 20 MB it wants `--big`, as the line does about 50 KB a second.
 - `--only` sends just the files and folders it names, for a project that is too big. The same rules hold for them, and the yes is still for the whole project.
   The copy there becomes what was sent, so name the same ones each time.
