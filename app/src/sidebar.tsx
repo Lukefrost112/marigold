@@ -95,7 +95,7 @@ export function Sidebar({ data, selected, folded, lost, now, onSelect, onFold, o
         {/* It is placed in the pixels of the pointer, so the text size of the settings stays out of it, and is only in what it shows. */}
         <DragOverlay dropAnimation={null} style={{ zoom: 1 / zoom() }}>{held && <div className="row held" style={{ zoom: zoom() }}><Face row={held} />{!folded && <span className="name cut" dir="auto">{held.name}</span>}</div>}</DragOverlay>
       </DndContext>
-      {!folded && <Foot onSettings={onSettings} />}
+      {!folded && <Foot heavy={data?.heavy} now={now} onSession={onSelect} onSettings={onSettings} />}
     </nav>
   );
 }

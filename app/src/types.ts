@@ -57,7 +57,9 @@ export interface AgentChat { update: { from: number; items: Item[]; earlier: boo
 /** `can_type`: the running keeper takes messages from this window. */
 /** What ran before the last restart and can be opened again. */
 export interface Before { name: string; cwd: string }
-export interface Sessions { rows: Row[]; projects?: Project[]; left?: Before[]; error: string | null; can_type: boolean }
+/** A heavy job in the queue all sessions share (core/src/heavy.rs). `session` null: started outside of them. */
+export interface Heavy { pid: number; session: string | null; what: string; command: string; mb: number; since_ms: number; waits: boolean }
+export interface Sessions { rows: Row[]; projects?: Project[]; left?: Before[]; heavy?: Heavy[]; error: string | null; can_type: boolean }
 
 export interface Text { text: string; cut: boolean }
 export interface ToolItem {

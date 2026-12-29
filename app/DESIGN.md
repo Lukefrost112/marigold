@@ -316,6 +316,10 @@ It looks again every four seconds, so nobody presses "Try again". `?setup=no-cla
 - **Claude that waits for its subagents doesn't look like Claude that thinks.** "It's the same thing and it messes with my head." Thinking
   moves: bodies on an orbit, or one of six things that turn in space (`scripts/shapes.mjs`), another one each minute. Waiting for others
   stands still: three small lights that take turns, and "Waiting for 2 subagents". All of it grey.
+- **What turns is drawn with lines, as heavy as those of the icons.** It was a cloud of points, each smaller than a pixel: "way too
+  pixelated". Look at a new one at 24 pixels on a screen at 100 % (not enlarged, not at 200 %) before it goes in.
+- **The last line of the chat is one line**: "Hatching… · 3s · 2.1k tokens", one size, one weight, one grey, and its words begin where those
+  of the steps above it do. The same for the first line of a notification.
 - **The dots keep their size at every text size** (`--size`): a strip of pictures only holds still when each is a whole number of pixels.
 - **A question at the end of an answer needs you too**, though no menu is open: the row goes to the top in yellow with the question as its
   line, and the message box stays open. "No reply needed" puts it back. What counts is in `question_in` (`live.rs`): the last thing said, with
@@ -324,7 +328,10 @@ It looks again every four seconds, so nobody presses "Try again". `?setup=no-cla
   its words. Yellow only on the one that needs you. They never take the keyboard, stay 14 s when something waits and 7 s when it is done, longer
   under the pointer, and go when it is answered elsewhere. None while Marigold is in front, nor over a game, a film or a presentation.
   A session has one card: what is new in it takes the place of what was there.
-- **A lower model is said twice**: where it happened, and beside the model's name for as long as it answers. In red, not yellow: it is
+- **A lower model is said twice**: where it happened, and beside the model's name for as long as it answers. In red but not bold, not yellow: it is
   something to know, and nothing waits.
+- **Heavy jobs are listed in the foot of the sidebar**, for all sessions together: they share the computer. One line each: moving dots or a clock,
+  whose it is, what it does, how long. A press goes to that session. Only while there are some, four at most (`heavy.rs` in the core says what
+  a queue has to write for it).
 - **+ and − are lines of the file**, counted in the whole change, also where only its beginning is shown.
 - **Your own messages are Markdown as well**, but what you typed keeps its lines, and `<div>` or `C:\_x` stay what they are.

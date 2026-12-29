@@ -1951,6 +1951,7 @@ try {
       await row(p, "notes").click();
       await p.getByText("Its answer ends with a question for you.").waitFor();
       await p.screenshot({ path: `shots/asks-${colorScheme}.png` });
+      assert.equal(await p.getByRole("region", { name: "Heavy jobs" }).count(), 0, "no queue, no list");
       // Emoji: from a list, and written out.
       const box = p.getByRole("textbox", { name: "Message notes" });
       await box.click();
@@ -1988,6 +1989,14 @@ try {
       const w = await open("?waits");
       await row(w, "footbridge").click();
       assert.equal(await w.locator("[role=log] .dots[data-others]").count(), 1);
+      // The last line is one line: one size and colour, and its words begin where those of the step above do.
+      const now = await w.locator(".now").evaluate((e) => {
+        const [says, much] = [...e.querySelectorAll(":scope > span:not(.dots, .sr-only)")], kind = document.querySelector("[role=log] .kind"), at = kind.getBoundingClientRect();
+        const look = (x) => { const c = getComputedStyle(x); return [c.fontSize, c.fontFamily, c.color, c.fontWeight].join(); };
+        return { same: look(says) === look(much), text: says.textContent + much.textContent, off: says.getBoundingClientRect().left - e.getBoundingClientRect().left - at.width - 10 * 0.9 };
+      });
+      assert(now.same && /^Waiting for 2 subagents · \d+s · 3\.4k tokens$/.test(now.text), JSON.stringify(now));
+      assert(Math.abs(now.off) < 0.6, JSON.stringify(now));
       await w.getByRole("button", { name: "Open Check the plot code" }).click();
       const drawer = w.getByRole("dialog", { name: "Check the plot code" });
       await drawer.locator("button.file-link, .file-link").first().click();
@@ -2009,6 +2018,16 @@ try {
       assert(await l.locator(".instead").evaluate((e) => getComputedStyle(e).fontSize === getComputedStyle(e.parentElement).fontSize), "as small as the line it stands in");
       await l.screenshot({ path: `shots/lower-${colorScheme}.png` });
       await l.close();
+
+      // Heavy jobs of all sessions: who runs what, who waits; a press goes to that session. None: nothing there.
+      const h = await open("?heavy"), jobs = h.getByRole("region", { name: "Heavy jobs" });
+      await jobs.getByRole("button", { name: /^footbridge: Build the installer for Windows, running for 3m/ }).waitFor();
+      assert.equal(await jobs.getByRole("listitem").count(), 4);
+      await jobs.getByText("and 1 more waiting").waitFor();
+      await h.screenshot({ path: `shots/heavy-${colorScheme}.png` });
+      await jobs.getByRole("button", { name: /^research: Read the scans, waiting/ }).click();
+      await h.locator('nav button.row[aria-label^="research ("][aria-current]').waitFor();
+      await h.close();
 
       // The notification window.
       const n = await open("?note");

@@ -422,11 +422,12 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
           ))}
           {/* There from the moment you send; it opens and closes, so the chat above it moves and doesn't jump. */}
           <Opens>{(row.status === "working" || running || sent) && (
-            <div className="flex min-w-0 items-center gap-2.5 pt-5 text-dim" role="status">
+            <div className="now" role="status">
               <Dots still={!!calm} others={others > 0} shape={running || calm ? undefined : shape(row.name, now)} />
               {/* The word changes for the eye only: it isn't read out each time. */}
               {running ? <span className="cut">{t.running}</span> : calm ? <span className="cut" dir="auto">{calm === "step" ? t.quiet : t.stillAt(row.activity)}</span> : others ? <span className="cut">{t.waitsFor(others)}</span> : <Doing text={lively(row.status === "working" ? row.activity : "", row.name, row.status === "working" ? row.since_ms : sent ?? null, now)} said={(row.status === "working" && row.activity) || t.working} />}
-              <small className="flex-none tabular-nums" aria-hidden>{since(running ?? (row.status === "working" ? row.since_ms : sent) ?? null, now)}{!!tokens && row.status === "working" && <> · <Counting to={tokens} /></>}</small>
+              {/* One line, one size: what it does, for how long, how much. */}
+              <span className="flex-none tabular-nums" aria-hidden>{[since(running ?? (row.status === "working" ? row.since_ms : sent) ?? null, now)].filter(Boolean).map((x) => ` · ${x}`)}{!!tokens && row.status === "working" && <> · <Counting to={tokens} /></>}</span>
             </div>
           )}</Opens>
         </div>

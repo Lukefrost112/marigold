@@ -1,7 +1,7 @@
 import type { Bridge } from "./bridge";
 import { fileKind } from "./logic";
 import type { Line, Of, Remote, Wire, Lent } from "./remote";
-import type { Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work, Talk } from "./types";
+import type { Heavy, Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work, Talk } from "./types";
 
 const now = Date.now();
 /** A Gemini session's conversation, read from agy's transcript like Claude's. */
@@ -40,6 +40,14 @@ const tool = (id: string, name: string, summary: string, detail: string, result:
 /** ?asks: one ends its answer with a question. ?waits: Claude only waits for its subagents. */
 if (location.search.includes("asks")) Object.assign(rows[2]!, { asks: true, note: "All 12 tests pass. Shall I push it to the branch?" });
 if (location.search.includes("waits")) Object.assign(rows[0]!, { tool: "Agent", activity: "Agent: Check the plot code", doing: null });
+/** ?heavy: the queue of heavy jobs all sessions share. */
+const heavy: Heavy[] = !location.search.includes("heavy") ? [] : [
+  { pid: 11, session: "footbridge", what: "Build the installer for Windows", command: "npm run installer", mb: 3072, since_ms: Date.now() - 200_000, waits: false },
+  { pid: 12, session: "notes", what: "Run every test", command: "npm run check", mb: 3072, since_ms: Date.now() - 41_000, waits: false },
+  { pid: 13, session: "research", what: "Read the scans", command: "python3 ocr.py", mb: 2048, since_ms: Date.now() - 65_000, waits: true },
+  { pid: 14, session: null, what: "make", command: "make", mb: 500, since_ms: Date.now() - 9_000, waits: true },
+  { pid: 15, session: "notes", what: "Run it once more", command: "npm run check", mb: 3072, since_ms: Date.now() - 5_000, waits: true },
+];
 let noted = false;
 let hooks_ = !location.search.includes("nohooks");
 /** ?arranged: a sidebar somebody has put in order. */
@@ -191,7 +199,7 @@ const talks: Talk[] = [
 (window as unknown as { talk: (m: Partial<Talk>) => void }).talk = (m) => void talks.push({ at: Date.now(), from: "notes", to: "footbridge", text: "", cut: false, state: "arrived", ...m });
 
 export const fake: Bridge = {
-  sessions: async () => ({ rows: location.search.includes("setup=") || location.search.includes("first") ? [] : rows, projects: location.search.includes("setup=") || location.search.includes("first") ? [] : projects, error: /setup=no-(wsl|linux|helper)/.test(location.search) ? "could not start wsl.exe" : null, left, can_type: !location.search.includes("locked") }),
+  sessions: async () => ({ heavy, rows: location.search.includes("setup=") || location.search.includes("first") ? [] : rows, projects: location.search.includes("setup=") || location.search.includes("first") ? [] : projects, error: /setup=no-(wsl|linux|helper)/.test(location.search) ? "could not start wsl.exe" : null, left, can_type: !location.search.includes("locked") }),
   // ?away: something is written in the sessions you are not looking at. The page has the rest, so only that comes.
   select: async (name, have) => {
     const g = ++generation;

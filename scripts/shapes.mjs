@@ -1,41 +1,76 @@
 // Draws app/src/shapes/*.svg: node scripts/shapes.mjs. Things in space that turn, seen from a little above, as strips of 96
-// pictures side by side, 24 by 24 each, like orbit.svg. What is further away is smaller and fainter; that is all the depth there is.
-// Every strip ends where it began. Points fall into five distances, one path for each, so a picture is five things to draw.
+// pictures side by side, 24 by 24 each, like orbit.svg. Lines, as heavy as those of the icons: at this size a cloud of points is
+// only noise on a screen at 100 %. What is further away is thinner and fainter; that is all the depth there is.
+// Every strip ends where it began.
 import { mkdirSync, writeFileSync } from "node:fs";
-const FRAMES = 96, S = 24, TAU = Math.PI * 2;
-const n = (v) => +v.toFixed(1);
+const FRAMES = 96, S = 24, TAU = Math.PI * 2, SIZE = 9.4;
+/** How near something is, from 0 to 1, in steps: each is a path of its own. */
+const STEPS = 4, step = (near) => Math.round(Math.max(0, Math.min(1, near)) * STEPS) / STEPS;
+const n = (v) => +v.toFixed(2), short = (v) => String(v).replace(/^(-?)0\./, "$1.");
+const range = (k, f) => Array.from({ length: k }, (_, i) => f(i));
 /** Turned round the upright axis by `a`, then tipped towards you by `tip`. */
 const turn = ([x, y, z], a, tip = 0.42) => {
   const x1 = x * Math.cos(a) + z * Math.sin(a), z1 = z * Math.cos(a) - x * Math.sin(a);
   return [x1, y * Math.cos(tip) - z1 * Math.sin(tip), y * Math.sin(tip) + z1 * Math.cos(tip)];
 };
-const range = (k, f) => Array.from({ length: k }, (_, i) => f(i));
+/** A line through what `at` gives from 0 to 1. */
+const line = (k, at) => range(k + 1, (i) => at(i / k));
 
+// Each gives the lines of the picture at `f`, from 0 to 1. `near`: as near as this all along, from 0 to 1.
 const shapes = {
-  // Points spread evenly over a ball (the golden angle).
-  globe: { r: 1.5, at: (f) => range(34, (i) => { const y = 1 - (2 * i + 1) / 34, w = Math.sqrt(1 - y * y), a = i * 2.39996; return turn([w * Math.cos(a), y, w * Math.sin(a)], TAU * f); }) },
-  // Its edges, as points on them: a quarter turn brings it back to itself.
-  cube: { r: 1.35, at: (f) => { const c = 0.62, out = []; for (const [i, j, k] of [[0, 1, 2], [1, 0, 2], [2, 0, 1]]) for (const a of [-c, c]) for (const b of [-c, c]) for (let s = i ? 0 : -1; s <= (i ? 3 : 4); s++) { const p = [0, 0, 0]; p[i] = -c + (2 * c * (s + (i ? 0.5 : 1))) / (i ? 4 : 5); p[j] = a; p[k] = b; out.push(turn(p, (TAU / 4) * f, 0.55)); } return out; } },
-  // Two strands round each other, with the steps between them.
-  helix: { r: 1.6, at: (f) => range(11, (i) => i / 10 * 2 - 1).flatMap((y, i) => [0, Math.PI].map((p) => turn([0.5 * Math.cos(y * 3.1 + p), y, 0.5 * Math.sin(y * 3.1 + p)], TAU * f, 0.15)).concat(i % 2 ? [] : [turn([0, y, 0], 0, 0.15)])) },
-  // A ring that tumbles, and a point that runs round in it.
-  ring: { r: 1.5, at: (f) => [...range(22, (i) => { const a = (TAU * i) / 22; return turn([Math.cos(a), Math.sin(a) * Math.cos(TAU * f), Math.sin(a) * Math.sin(TAU * f)], 0.5, 0.3); }), ...range(3, (i) => { const a = TAU * (2 * f - i * 0.035); return turn([0.45 * Math.cos(a), 0, 0.45 * Math.sin(a)], 0, 0.6); })] },
-  // Water, from the side: rows of points that a wave goes through.
-  wave: { r: 1.4, at: (f) => range(6, (i) => range(7, (j) => { const x = (j - 3) / 3, z = (i - 2.5) / 2.5; return turn([x * 0.74, 0.24 * Math.sin(TAU * f - x * 2.2 - z * 1.6), z * 0.74], 0.6, 0.62); })).flat() },
-  // A flower that opens and closes while it turns: two rings of petals.
-  bloom: { r: 1.6, at: (f) => { const o = 0.5 - 0.5 * Math.cos(TAU * f); return [[8, 1, 0], [6, 0.62, 0.4]].flatMap(([k, far, off]) => range(k, (i) => [0.4, 0.72, 1].map((l) => { const a = (TAU * i) / k + off, up = (1 - o) * 1.15 + (far < 1 ? 0.35 : 0); return turn([far * l * Math.cos(up) * Math.cos(a), far * l * Math.sin(up) - 0.32 * (1 - o), far * l * Math.cos(up) * Math.sin(a)], (TAU / 2) * f, 0.75); })).flat()).concat([[0, 0, 0.1]]); } },
+  // A ball: its edge, and two circles through the poles. Half a turn brings them back.
+  globe: (f) => [
+    { near: 0.5, p: line(24, (s) => [Math.cos(TAU * s), Math.sin(TAU * s), 0]) },
+    ...range(2, (i) => ({ p: line(24, (s) => turn([Math.cos(TAU * s), Math.sin(TAU * s), 0], (TAU / 2) * f + (i * TAU) / 4, 0.4)) })),
+  ],
+  // A quarter turn brings it back to itself.
+  cube: (f) => {
+    const c = 0.6, out = [];
+    for (const [i, j, k] of [[0, 1, 2], [1, 0, 2], [2, 0, 1]]) for (const a of [-c, c]) for (const b of [-c, c]) {
+      const end = (v) => { const p = [0, 0, 0]; p[i] = v; p[j] = a; p[k] = b; return turn(p, (TAU / 4) * f, 0.55); };
+      const [p, q] = [end(-c), end(c)];
+      // One edge, one weight: that of its middle.
+      out.push({ near: (p[2] + q[2]) / 2 + 0.75, p: [p, q] });
+    }
+    return out;
+  },
+  // Two strands round each other.
+  helix: (f) => [0, Math.PI].map((p) => ({ p: line(18, (s) => { const y = s * 2 - 1, a = y * 3.6 + p; return turn([0.56 * Math.cos(a), y, 0.56 * Math.sin(a)], TAU * f, 0.12); }) })),
+  // A planet with a ring that sways, and a moon that runs round on it.
+  ring: (f) => {
+    const on = (a, r) => { const [x, y, z] = turn([r * Math.cos(a), 0, r * Math.sin(a)], 0, 0.48), b = 0.42 + 0.1 * Math.sin(TAU * f); return [x * Math.cos(b) - y * Math.sin(b), x * Math.sin(b) + y * Math.cos(b), z]; };
+    const moon = on(-TAU * f, 0.97);
+    return [{ near: 0.5, w: 8, p: [[0, 0, 0], [0, 0, 0]] }, { p: line(24, (s) => on(TAU * s, 0.97)) }, { near: (moon[2] + 1) / 2, w: 4.4, p: [moon, moon] }];
+  },
+  // Water: three lines one behind the other, and a wave that goes through them.
+  wave: (f) => range(3, (i) => ({ near: [0.1, 0.5, 1][i], p: line(12, (s) => { const x = s * 2 - 1; return [x * (0.8 + i * 0.09), 0.52 - i * 0.52 + 0.24 * Math.sin(TAU * f - x * 3 + i * 0.9), 0]; }) })),
+  // A flower that opens and closes while it turns: eight petals.
+  bloom: (f) => {
+    const up = 0.45 + 0.45 * Math.cos(TAU * f);
+    return range(8, (i) => {
+      const p = line(1, (s) => { const a = (TAU * i) / 8, l = 0.38 + 0.56 * s; return turn([l * Math.cos(up) * Math.cos(a), l * Math.sin(up) - 0.45 * Math.sin(up), l * Math.cos(up) * Math.sin(a)], (TAU / 4) * f, 1.2); });
+      return { near: 0.65 + p[1][2] * 0.4, w: 2.4, p };
+    });
+  },
 };
 const dir = new URL("../app/src/shapes/", import.meta.url);
 mkdirSync(dir, { recursive: true });
-for (const [name, { r, at }] of Object.entries(shapes)) {
-  const far = Array.from({ length: 5 }, () => "");
-  for (let f = 0; f < FRAMES; f++) for (const [x, y, z] of at(f / FRAMES)) {
-    const near = Math.max(0, Math.min(0.999, (z + 1) / 2)), k = 1 + (near - 0.5) * 0.16;
-    // An empty edge all round: between two pixels of the screen, what touches it shows as a sliver in the next picture.
-    const px = S / 2 + x * k * 9.4, py = S / 2 - y * k * 9.4;
-    if (px < 1.2 || px > S - 1.2 || py < 1.2 || py > S - 1.2) throw new Error(`${name} leaves its picture: ${px} ${py}`);
-    far[Math.floor(near * 5)] += `M${n(f * S + px)} ${n(py)}h0`;
+for (const [name, at] of Object.entries(shapes)) {
+  const paths = new Map();
+  for (let f = 0; f < FRAMES; f++) for (const { near, w, p } of at(f / FRAMES)) {
+    const on = p.map(([x, y, z]) => {
+      const k = 1 + z * 0.08, px = S / 2 + x * k * SIZE, py = S / 2 - y * k * SIZE;
+      // An empty edge all round: between two pixels of the screen, what touches it shows as a sliver in the next picture.
+      if (px < 1.3 || px > S - 1.3 || py < 1.3 || py > S - 1.3) throw new Error(`${name} leaves its picture: ${px} ${py}`);
+      return [n(f * S + px), n(py)];
+    });
+    // A line is cut where it goes from one depth into the next.
+    const level = (i) => step(near ?? (p[i][2] + p[i + 1][2] + 1.6) / 3.2);
+    for (let i = 0, was = -1; i < p.length - 1; was = level(i++)) {
+      const l = level(i), key = `${n(0.28 + 0.72 * l)} ${n((w ?? 1.8) * (0.8 + 0.2 * l))}`;
+      paths.set(key, (paths.get(key) ?? "") + (l === was ? "" : `M${on[i].join(" ")}`) + `l${on[i + 1].map((v, j) => short(n(v - on[i][j]))).join(" ").replace(" -", "-")}`);
+    }
   }
-  const paths = far.map((d, i) => d && `<path d="${d}" stroke-width="${n(r * (0.75 + i * 0.16))}" opacity="${[0.16, 0.3, 0.5, 0.75, 1][i]}"/>`).join("");
-  writeFileSync(new URL(`${name}.svg`, dir), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${FRAMES * S} ${S}" fill="none" stroke="#000" stroke-linecap="round">${paths}</svg>\n`);
+  const drawn = [...paths].sort(([a], [b]) => parseFloat(a) - parseFloat(b)).map(([key, d]) => { const [o, w] = key.split(" "); return `<path d="${d}" stroke-width="${w}" opacity="${o}"/>`; }).join("");
+  writeFileSync(new URL(`${name}.svg`, dir), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${FRAMES * S} ${S}" fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">${drawn}</svg>\n`);
 }

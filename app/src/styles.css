@@ -366,12 +366,17 @@
    pixels at 125, 150 and 175 % too. */
 .dots { display: block; width: 24px; height: 12px; flex: none; overflow: hidden; }
 .dots i { display: block; width: 9600%; height: 100%; background: currentColor; mask: url("./orbit.svg") 0 0 / 100% 100% no-repeat; }
-.row small .dots, .queue header .dots { width: 16px; height: 8px; }
+.row small .dots, .queue header .dots, .heavy .dots { width: 16px; height: 8px; }
 /* The text size of the settings is a zoom, and at 90 % a picture would be 21.6 pixels: each a little further to the side than the one
    before. So these keep their own size. */
 .dots { zoom: calc(1 / var(--size, 1)); }
 /* In space, beside the words in the chat (scripts/shapes.mjs): higher than a line, which doesn't grow for it. */
 .dots[data-shape] { height: 24px; margin-block: -2px; }
+/* The last line of a chat, what goes on right now. Its words begin where those of the steps above it do, though the picture doesn't
+   shrink with the text. */
+.now { display: flex; align-items: center; min-width: 0; padding-top: 20px; color: var(--dim); }
+.now > :not(.dots) { white-space: pre; }
+.now > .dots { margin-inline-end: calc(36px * var(--size, 1) - 24px); }
 .dots[data-shape="globe"] i { mask-image: url("./shapes/globe.svg"); }
 .dots[data-shape="cube"] i { mask-image: url("./shapes/cube.svg"); }
 .dots[data-shape="helix"] i { mask-image: url("./shapes/helix.svg"); }
@@ -379,15 +384,15 @@
 .dots[data-shape="wave"] i { mask-image: url("./shapes/wave.svg"); }
 .dots[data-shape="bloom"] i { mask-image: url("./shapes/bloom.svg"); }
 /* It waits, and what it has sent out works: three lights that stay where they are and take turns. */
-.dots[data-others] { display: flex; align-items: center; justify-content: space-between; padding-inline: 2px; }
-.dots[data-others] b { width: 5px; height: 5px; border-radius: 1.5px; background: currentColor; opacity: 0.25; }
+.dots[data-others] { display: flex; align-items: center; justify-content: space-between; padding-inline: 1px; }
+.dots[data-others] b { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.35; }
 .row small .dots[data-others] { padding-inline: 0; }
-.row small .dots[data-others] b { width: 4px; height: 4px; border-radius: 1px; }
+.row small .dots[data-others] b { width: 4px; height: 4px; }
 .dots[data-others] b { animation: turns 2.4s step-end infinite; }
 .dots[data-others] b:nth-child(2) { animation-name: turns-2; }
 .dots[data-others] b:nth-child(3) { animation-name: turns-3; }
-@keyframes turns { 0% { opacity: 1; } 33% { opacity: 0.25; } }
-@keyframes turns-2 { 33% { opacity: 1; } 66% { opacity: 0.25; } }
+@keyframes turns { 0% { opacity: 1; } 33% { opacity: 0.35; } }
+@keyframes turns-2 { 33% { opacity: 1; } 66% { opacity: 0.35; } }
 @keyframes turns-3 { 66% { opacity: 1; } }
 /* Nothing has come from it for a while. */
 .dots[data-still] { opacity: 0.4; }
@@ -577,6 +582,15 @@
   .foot .btn[data-wants] { background: var(--tint); }
   .foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 14px; border-top: 1px solid var(--outline); }
   .small-text { align-self: flex-start; min-height: 32px; padding: 2px 12px; font-size: 13px; color: var(--dim); }
+  .heavy { padding: 6px 0 8px; font-size: 13px; line-height: 20px; color: var(--dim); }
+  .heavy h3 { padding-inline: 12px; font-size: inherit; font-weight: 400; color: var(--text); }
+  .heavy li > * { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding-inline: 12px; border-radius: 10px; text-align: start; }
+  .heavy li > button:hover { background: var(--lift); }
+  .heavy li > button:focus-visible { outline-offset: -2px; }
+  .heavy b { flex: 0 1 auto; max-width: 45%; font-size: inherit; font-weight: 400; color: var(--text); }
+  .heavy time { flex: none; font-variant-numeric: tabular-nums; }
+  .heavy > small { display: block; padding-inline: 36px 12px; }
+  .heavy-state { display: grid; place-items: center; flex: none; width: 16px; }
   .limits { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px 0; }
   .limit-words { display: flex; gap: 10px; font-size: 13px; line-height: 20px; color: var(--dim); font-variant-numeric: tabular-nums; }
   .limit-words > :first-child { color: var(--text); }
@@ -849,7 +863,7 @@
   .commands [cmdk-item] { display: flex; align-items: baseline; gap: 16px; min-height: 36px; padding: 6px 14px; border-radius: 14px; }
   .commands [cmdk-item][data-selected="true"] { background: color-mix(in srgb, var(--text) 9%, transparent); }
   .commands .sign { flex: none; font-size: 20px; line-height: 24px; }
-  .commands .sign + code { flex: 1; }
+  .commands .sign + code { flex: 1; font-family: inherit; font-size: 16px; }
   .commands code { flex: 0 0 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 14px/24px var(--font-mono); }
   .commands code span { color: var(--dim); }
   .commands small.cut { flex: 1; min-width: 0; }
@@ -871,7 +885,7 @@
 /* A lower model took over: said where it happened, and beside the model's name for as long as it is so. Not yellow: nothing waits for you. */
 .lowered { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--outline-strong); }
 .lowered svg { flex: none; color: var(--danger); }
-.instead { margin-inline: 6px; font-size: inherit; font-weight: 600; color: var(--danger); }
+.instead { margin-inline-start: 4px; font-size: inherit; font-weight: inherit; color: var(--danger); }
 .strip.asks { display: flex; align-items: center; gap: 10px; background: var(--row); color: var(--row-text); }
 .strip.asks svg { flex: none; color: var(--row-icon); }
 
@@ -880,14 +894,15 @@
 .notes { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .note { position: relative; display: flex; align-items: flex-start; border-radius: 18px; background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--outline-strong), 0 4px 10px rgb(0 0 0 / 0.28); overflow: hidden; }
 .note[data-kind="needs"] { background: var(--row); color: var(--row-text); }
-.note[data-kind="needs"] :is(small, .note-text, .btn) { color: inherit; }
+.note[data-kind="needs"] :is(.note-says, .note-text, .btn) { color: inherit; }
 .note[data-kind="stopped"] .note-head svg { color: var(--danger); }
 .note-go { display: flex; flex: 1; min-width: 0; align-items: flex-start; gap: 12px; padding: 14px 0 14px 14px; text-align: start; }
 .note:hover { background: color-mix(in srgb, var(--panel) 92%, var(--text)); }
 .note[data-kind="needs"]:hover { background: color-mix(in srgb, var(--row) 90%, var(--text)); }
 .note > .btn { margin: 8px; }
-.note-head { display: flex; align-items: center; gap: 6px; }
+.note-head { display: flex; align-items: center; gap: 5px; }
 .note-head svg { flex: none; }
+.note-says { flex: none; color: var(--dim); }
 .note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 2px; overflow-wrap: anywhere; text-wrap: pretty; color: var(--dim); }
 .note-more { align-self: center; padding: 4px 12px; border-radius: 12px; background: var(--panel); }
 @media (prefers-reduced-motion: no-preference) { .note { animation: step-in var(--m) var(--spring) backwards; } }

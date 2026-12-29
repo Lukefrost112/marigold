@@ -1,22 +1,45 @@
-import { Settings02Icon } from "@hugeicons/core-free-icons";
+import { Clock01Icon, Settings02Icon } from "@hugeicons/core-free-icons";
 import { UpdateLine, usePrefs } from "./settings";
 import { HereLine } from "./share";
 import { useEffect, useState } from "react";
 import { bridge } from "./bridge";
 import { t } from "./words";
-import type { Limits } from "./types";
-import { IconButton } from "./ui";
+import { since } from "./logic";
+import { Opens } from "./motion";
+import type { Heavy, Limits } from "./types";
+import { Dots, Icon, IconButton } from "./ui";
 
 /** The bottom of the sidebar: how much of the week each agent here has used, and Settings. */
-export function Foot({ onSettings }: { onSettings: (page?: "remote") => void }) {
+export function Foot({ heavy, now, onSession, onSettings }: { heavy?: Heavy[]; now: number; onSession: (name: string) => void; onSettings: (page?: "remote") => void }) {
   const p = usePrefs();
   return (
     <footer className="foot">
       <HereLine onLook={() => onSettings("remote")} />
       <UpdateLine />
+      <Opens>{!!heavy?.length && <HeavyJobs all={heavy} now={now} onSession={onSession} />}</Opens>
       {p.limits && <LimitsLines />}
       <IconButton className="foot-settings" label={t.keyed(t.settings, "Ctrl+,")} i={Settings02Icon} size={18} onClick={() => onSettings()} />
     </footer>
+  );
+}
+
+/** So many are shown; of the ones that wait further back only how many. */
+const MOST = 4;
+
+/** Builds and test runs that the sessions share a few places for: which run, who waits for a place, and since when. */
+function HeavyJobs({ all, now, onSession }: { all: Heavy[]; now: number; onSession: (name: string) => void }) {
+  return (
+    <section className="heavy" aria-label={t.heavy}>
+      <h3>{t.heavy}</h3>
+      <ul>
+        {all.slice(0, MOST).map((h) => {
+          const time = since(h.since_ms, now), words = <><span className="heavy-state">{h.waits ? <Icon i={Clock01Icon} size={14} /> : <Dots />}</span><b className="cut" dir="auto">{h.session ?? t.heavyNobody}</b><span className="cut flex-1" dir="auto">{h.what}</span><time>{time}</time></>;
+          const title = t.heavyTip(h.waits, h.command, h.mb), label = t.heavySaid(h.session ?? t.heavyNobody, h.what, h.waits, time);
+          return <li key={h.pid}>{h.session ? <button type="button" title={title} aria-label={label} onClick={() => onSession(h.session!)}>{words}</button> : <span title={title}>{words}</span>}</li>;
+        })}
+      </ul>
+      {all.length > MOST && <small>{t.heavyMore(all.length - MOST)}</small>}
+    </section>
   );
 }
 

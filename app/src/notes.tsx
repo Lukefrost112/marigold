@@ -58,7 +58,7 @@ export function Notes() {
             <button type="button" className="note-go" onClick={() => (close(n.name), void bridge.noteOpen(n.name))}>
               {row && <Face row={row} />}
               <span className="min-w-0 flex-1">
-                <span className="note-head"><b className="cut" dir="auto">{n.name}</b><Icon i={k.i} size={16} /><small className="flex-none">{k.says}</small></span>
+                <span className="note-head"><b className="cut" dir="auto">{n.name}</b><span className="note-says">{k.says}</span><Icon i={k.i} size={16} /></span>
                 {n.text && <span className="note-text" dir="auto">{n.text}</span>}
               </span>
             </button>

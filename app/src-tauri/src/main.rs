@@ -7,6 +7,7 @@ mod remote;
 
 use marigold_core::agent::Agent;
 use marigold_core::chat::{self, Question, Tail, Update};
+use marigold_core::heavy::Heavy;
 use marigold_core::live::{self, HookRecord};
 use marigold_core::prefs::{Change, Project, SessionPrefs, TagColor};
 use marigold_core::proto::{Request, SessionInfo, Status};
@@ -72,6 +73,8 @@ struct Sessions {
     projects: Vec<Project>,
     /// What ran before the last restart and can be opened again.
     left: Vec<Before>,
+    /// The heavy jobs of all sessions, where a queue for them is in use.
+    heavy: Vec<Heavy>,
     error: Option<String>,
     /// The running keeper takes typed messages (it knows `Request::Input`).
     can_type: bool,
@@ -86,6 +89,7 @@ struct Shared {
     have: Option<Stamp>,
     sessions: Vec<SessionInfo>,
     left: Vec<marigold_core::again::Left>,
+    heavy: Vec<Heavy>,
     records: HashMap<String, HookRecord>,
     last: Option<Sessions>,
     /// Questions that need no answer: which session, and when it asked.
@@ -122,7 +126,7 @@ fn show_list(app: &AppHandle, db: &mut Shared, error: Option<String>, can_type: 
     let prefs = desk::prefs();
     desk::in_order(&mut db.sessions, &prefs.order);
     // With an error the rows are the last ones known: they go on in Linux, and the page says that it connects again.
-    let now = Sessions { rows: db.sessions.iter().map(|s| row(s, &prefs, &db.let_be)).collect(), projects: prefs.projects.clone(), left: if error.is_none() { db.left.iter().map(|l| Before { name: l.name.clone(), cwd: l.cwd.clone() }).collect() } else { Vec::new() }, error, can_type };
+    let now = Sessions { rows: db.sessions.iter().map(|s| row(s, &prefs, &db.let_be)).collect(), projects: prefs.projects.clone(), left: if error.is_none() { db.left.iter().map(|l| Before { name: l.name.clone(), cwd: l.cwd.clone() }).collect() } else { Vec::new() }, heavy: db.heavy.clone(), error, can_type };
     if db.last.as_ref() != Some(&now) {
         ask_for_you(app, db.last.as_ref(), &now);
         db.last = Some(now.clone());
@@ -175,6 +179,7 @@ fn follow_sessions(app: AppHandle) {
         };
         live::look_again(&mut sessions);
         let records = live::apply_from_disk(&mut sessions);
+        let heavy = marigold_core::heavy::now(&sessions, &records);
         if error.is_none() {
             desk::follow_renames(&desk::prefs(), &sessions);
         }
@@ -189,6 +194,7 @@ fn follow_sessions(app: AppHandle) {
             db.sessions = sessions;
             db.left = left;
             db.records = records;
+            db.heavy = heavy;
         }
         show_list(&app, &mut db, error, can_type.unwrap_or(true));
         drop(db);
