@@ -2,7 +2,7 @@ import { lively } from "./verbs";
 import { ArrowRight01Icon, ArrowUp01Icon, BotIcon, FileEditIcon, TerminalIcon, Tick02Icon, WorkflowCircle03Icon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { baseName, fileKind, shortPath, since, type Change } from "./logic";
+import { baseName, fileKind, shortPath, since, type Change, unmarked } from "./logic";
 import { Glide, Opens, useCalm } from "./motion";
 import { FILE_ICON, type View } from "./side";
 import type { Flow, Helper, Item, Job, Output, Row, Which, Work } from "./types";
@@ -152,7 +152,7 @@ export function Overview({ row, now, items, made, changes, onOpen, onShow, onJum
           <span className="run-icon"><Icon i={FileEditIcon} size={18} /></span><span className="cut flex-1" dir="ltr">{baseName(c.path)}</span><small className="tabular-nums" dir="ltr">+{c.add} −{c.del}</small>
         </button></li>
       )}</Part>
-      <Part title={t.youAsked} list={yours}>{(y) => <li key={y.i}><button type="button" className="run asked" onClick={() => onJump(y.i)} aria-label={t.goTo(y.text)}><span dir="auto">{y.text}</span></button></li>}</Part>
+      <Part title={t.youAsked} list={yours}>{(y) => <li key={y.i}><button type="button" className="run asked" onClick={() => onJump(y.i)} aria-label={t.goTo(y.text)}><span dir="auto">{unmarked(y.text)}</span></button></li>}</Part>
     </aside>
   );
 }

@@ -118,7 +118,18 @@ export function quiet(r: Row, now: number): "step" | "tool" | null {
   return thinks ? (gone > 4 * MIN ? "step" : null) : gone > 10 * MIN ? "tool" : null;
 }
 
+/** It waits for you: a menu on its screen, or a question at the end of what it said. */
+export const needs = (r: Pick<Row, "status" | "asks">): boolean => r.status === "waiting" || !!r.asks;
+/** How it stands, for the eye. */
+export const seen = (r: Row): Row["status"] => (needs(r) ? "waiting" : r.status);
+/** Claude itself does nothing: it waits for what it has sent out. How many those are; 0 when it works itself. */
+export function waitsFor(r: Row): number {
+  if (r.status !== "working" || !/^(Agent|Task|TaskOutput|Workflow)$/.test(r.tool ?? "")) return 0;
+  return r.work.helpers.filter((h) => h.ended === null).length + r.work.flows.filter((f) => f.ended === null).length;
+}
+
 export function statusLine(r: Row): string {
+  if (r.asks) return r.note || words.needsYou;
   if (r.status === "waiting") return r.activity || words.needsYou;
   if (r.status === "exited") return words.exited;
   if (r.failed && r.status === "idle") return words.errored(r.note);
@@ -126,6 +137,8 @@ export function statusLine(r: Row): string {
   if (still) return still === "step" ? words.quiet : words.stillAt(r.activity);
   // Its own words say more than the command that runs right now: that one is in the chat.
   if (r.doing) return r.doing;
+  const others = waitsFor(r);
+  if (others) return words.waitsFor(others);
   if (r.status === "working") return lively(r.activity, r.name, r.since_ms, Date.now());
   // Its heading already says it is ready: its folder says more, unless it has the same name.
   const at = shortPath(r.cwd);
@@ -311,6 +324,22 @@ export function middles(lines: Line[]): ([number, number] | undefined)[] {
 /** What came after your own last message: not a guest's, nor another agent's. */
 export const sinceYours = (items: Item[]): Item[] => items.slice(items.findLastIndex((i) => i.kind === "you" && !i.from) + 1);
 
+/** How many lines a step added and took away in its file. An older service sends only what is shown, which can be cut. */
+export function counted(tool: ToolItem): [add: number, del: number] {
+  if (tool.lines) return tool.lines;
+  const lines = group(tool.name) === "edit" ? changed(tool.detail.text, tool.detail.cut) : [];
+  return [lines.filter((l) => l.sign === "+").length, lines.filter((l) => l.sign === "-").length];
+}
+
+/** The model that answers now took the place of this one, because that one refused. */
+export function loweredFrom(items: Item[], now: string | null | undefined): string | null {
+  const last = items.findLast((i) => i.kind === "note" && !!i.model);
+  return last?.kind === "note" && last.model?.lowered && last.model.to === now ? last.model.from : null;
+}
+
+/** 950, 3.4k, 128k */
+export const short = (n: number): string => (n < 1000 ? `${n}` : n < 99_950 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : n < 999_500 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
+
 export interface Change { path: string; edits: { lines: Line[]; cut: boolean }[]; add: number; del: number }
 /** What was changed in each file of this conversation; the file changed last comes first. */
 export function changes(items: Item[]): Change[] {
@@ -319,11 +348,12 @@ export function changes(items: Item[]): Change[] {
     if (t.kind !== "tool" || group(t.name) !== "edit" || !t.result || t.result.error) continue;
     const lines = changed(t.detail.text, t.detail.cut);
     for (const path of t.files) {
+      const [add, del] = counted(t);
       const c = by.get(path) ?? { path, edits: [], add: 0, del: 0 };
       by.delete(path);
       by.set(path, c);
       c.edits.push({ lines, cut: t.detail.cut });
-      for (const l of lines) l.sign === "+" ? c.add++ : l.sign === "-" && c.del++;
+      (c.add += add), (c.del += del);
     }
   }
   return [...by.values()].reverse();
@@ -370,3 +400,6 @@ export function windowsToWsl(p: string): string {
   if (wsl) return wsl[1]!.replaceAll("\\", "/") || "/";
   return p.replaceAll("\\", "/");
 }
+
+/** Markdown in one line of a list: its words, without the marks around them. What stands in `code` keeps its own. */
+export const unmarked = (text: string) => text.split(/(`[^`\n]+`)/).map((p, i) => (i % 2 ? p.slice(1, -1) : p.replace(/(\*\*|~~)(?=\S)([^\n]*?\S)\1/g, "$2").replace(/^(?:#{1,6}|>) /gm, ""))).join("");

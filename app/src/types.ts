@@ -9,6 +9,8 @@ export interface Row {
   status: Status;
   /** At its prompt because of an error, which `note` names. */
   failed?: boolean;
+  /** Its answer ended with a question, which is its `note`: it waits for you, with no menu open. */
+  asks?: boolean;
   activity: string;
   note: string;
   /** What it is doing, in its own few words (`marigold doing`). */
@@ -65,6 +67,8 @@ export interface ToolItem {
   summary: string;
   detail: Text;
   files: string[];
+  /** How many lines came and went, counted in the file and not in `detail`. */
+  lines?: [add: number, del: number] | null;
   made: { title: string; url: string | null } | null;
   result: { text: Text; error: boolean; images: number } | null;
 }
@@ -73,7 +77,8 @@ export type Item =
   | { kind: "you"; text: string; cut: boolean; from: string | null; pics?: string[]; going?: boolean }
   | ({ kind: "reply" } & Text)
   | ToolItem
-  | { kind: "note"; text: string }
+  /** `model`: another one answers from here on; `lowered` when Claude Code did that by itself. */
+  | { kind: "note"; text: string; model?: { from: string; to: string; lowered: boolean } }
   /** Claude asked its advisor. `text`: what it said, if Claude Code wrote it down in the clear (mostly it doesn't). */
   | { kind: "advice"; model: string | null; since_ms: number; until_ms: number | null; failed: boolean; text: Text | null }
   /** "/context" or "! ls", and what it said. `going`: only here, for one that is on its way. */
@@ -89,7 +94,7 @@ export interface ChatEvent {
   stamp?: Stamp;
   missing: boolean;
   /** `queue`: sent while Claude works, and not read by it yet. `wordless`: how many more there are that Claude Code doesn't give the words of. */
-  update: { from: number; items: Item[]; earlier: boolean; queue?: string[]; wordless?: number; /** Who answered last ("claude-opus-5-5"). */ model?: string | null } | null;
+  update: { from: number; items: Item[]; earlier: boolean; queue?: string[]; wordless?: number; /** Written in this turn so far. */ tokens?: number; /** Who answered last ("claude-opus-5-5"). */ model?: string | null } | null;
 }
 export interface Choice { key: string; label: string; detail: string }
 export interface Question { text: string; choices: Choice[]; pointer: number; anchor: string; /** Nothing to choose: an answer in your own words. */ write?: boolean }

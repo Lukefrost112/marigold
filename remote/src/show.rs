@@ -27,6 +27,7 @@ pub fn item(i: &ChatItem, can: &BTreeSet<Can>) -> Option<Value> {
                 c.summary = if c.name == "Bash" { String::new() } else { c.summary.rsplit('/').next().unwrap_or("").chars().take(80).collect() };
                 if !matches!(c.name.as_str(), "Bash" | "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "Glob" | "Grep") { c.summary.clear(); }
                 c.detail = Text::default();
+                c.lines = None;
                 c.files.clear();
                 c.made = None;
                 if let Some(r) = &mut c.result { r.text = Text::default(); r.images = 0; }
@@ -104,7 +105,7 @@ mod tests {
 
     #[test]
     fn words_but_no_secrets() {
-        let tool = |name: &str| ChatItem::Tool(ToolCall { id: "1".into(), name: name.into(), summary: "/home/x/SECRET-dir/a.rs".into(), detail: Text { text: "SECRET".into(), cut: false }, files: vec!["/SECRET".into()], made: None, result: Some(ToolResult { text: Text { text: "SECRET".into(), cut: false }, error: false, images: 1 }) });
+        let tool = |name: &str| ChatItem::Tool(ToolCall { id: "1".into(), name: name.into(), summary: "/home/x/SECRET-dir/a.rs".into(), detail: Text { text: "SECRET".into(), cut: false }, lines: None, files: vec!["/SECRET".into()], made: None, result: Some(ToolResult { text: Text { text: "SECRET".into(), cut: false }, error: false, images: 1 }) });
         let items = [you("hi", None), you("SECRET", Some("Other")), you("mine", Some("guest:Sam")), ChatItem::Command { input: "! SECRET".into(), output: Some("SECRET".into()), cut: false }, tool("Read"), tool("Bash"), tool("mcp__hub__send_message")];
         let s = all(&[Can::See, Can::Write], &items);
         assert!(!s.contains("SECRET") && !s.contains("send_message") && !s.contains("p.png"), "{s}");

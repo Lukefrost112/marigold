@@ -12,7 +12,7 @@ export function asCommand(text: string): { shell: boolean; name: string; input: 
   return m && { shell: false, name: m[1]!, input: [m[1], m[2]].filter(Boolean).join(" ") };
 }
 
-export interface Cmd { name: string; takes: string; what: string; skill: boolean }
+export interface Cmd { name: string; takes: string; what: string; skill: boolean; /** An emoji: this is what is put in. */ sign?: string }
 const own = (list: typeof t.commands): Cmd[] => list.map(([name, takes, what]) => ({ name, takes, what, skill: false }));
 const OWN = own(t.commands), AGY = own(t.geminiCommands);
 /** Gemini's own, which leave nothing in its conversation; its skills do, as the message they are. */

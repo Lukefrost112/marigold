@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 vi.mock("./bridge", () => ({ bridge: {} }));
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-import { applyUpdate, asked, grouped, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine } from "./logic";
+import { applyUpdate, asked, grouped, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine, needs, seen, waitsFor, loweredFrom, short, unmarked } from "./logic";
 import orbit from "./orbit.svg?raw";
 import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
@@ -9,8 +9,10 @@ import { ICONS } from "./icons";
 import { asCommand, began, came, ended, leave, goingIn as goingOf, menuKeys, suggest, went } from "./commands";
 import { stillOnWay, withPaths, type OnWay } from "./drafts";
 import type { Flow, Helper, Item, Row, Talk, ToolItem } from "./types";
-import { follow, type Sound } from "./sounds";
+import { change, follow, type Sound } from "./sounds";
 import { lively, VERBS, verb } from "./verbs";
+import { emojiAt, findEmoji, written, type Emoji } from "./emoji";
+import emoji from "./data/emoji.json";
 
 const tool = (name: string, summary = ""): ToolItem => ({ kind: "tool", id: name + summary, name, summary, detail: { text: "", cut: false }, files: [], made: null, result: null });
 test("a command without what comes before it", () => {
@@ -357,4 +359,44 @@ test("a sound for what is new, one at a time", () => {
   look(r("a", "idle", { note: "" }), r("b", "idle", { failed: true })); expect(then()).toEqual(["stopped"]);
   look(r("a", "idle", { note: "" }), r("b", "idle", { failed: true })); expect(then()).toEqual([]);
   vi.useRealTimers();
+});
+
+const sess = (more: Partial<Row>): Row => ({ name: "a", cwd: "/x", agent: "claude", status: "idle", activity: "", note: "", tool: null, since_ms: 1, agents: 0, work: { helpers: [], flows: [], jobs: [] }, ...more });
+test("a question at the end of an answer waits for you like a menu does", () => {
+  const asks = sess({ name: "q", asks: true, note: "Shall I push?" });
+  expect([needs(asks), seen(asks), statusLine(asks)]).toEqual([true, "waiting", "Shall I push?"]);
+  expect(sections([sess({}), asks]).map((s) => [s.key, s.rows.length])).toEqual([["waiting", 1], ["rest", 1]]);
+  expect(change(sess({ name: "q", status: "working" }), asks)).toBe("needs");
+  expect(change(asks, asks)).toBeNull();
+});
+test("Claude that waits for its subagents isn't Claude that thinks", () => {
+  const h = { id: "1", desc: "x", kind: "", activity: "", started: 1, ended: null };
+  const work = { helpers: [h, { ...h, ended: 5 }], flows: [], jobs: [] };
+  expect(waitsFor(sess({ status: "working", tool: "Agent", work }))).toBe(1);
+  for (const not of [{ status: "working", tool: null }, { status: "working", tool: "Bash" }, { status: "idle", tool: "Agent" }] as const) expect(waitsFor(sess({ ...not, work }))).toBe(0);
+  expect(statusLine(sess({ status: "working", tool: "Agent", activity: "Agent: x", work }))).toBe("Waiting for 1 subagent");
+});
+test("lines are the file's, not the ones shown", () => {
+  const tool = { kind: "tool", id: "1", name: "Write", summary: "", detail: { text: "+a\n", cut: true }, files: ["/a"], lines: [819, 3], made: null, result: { text: { text: "", cut: false }, error: false, images: 0 } } as Item;
+  expect(changes([tool]).map((c) => [c.add, c.del])).toEqual([[819, 3]]);
+});
+test("a lower model is said for as long as it answers", () => {
+  const to = (from: string, to: string, lowered: boolean): Item => ({ kind: "note", text: "", model: { from, to, lowered } });
+  const down = to("claude-opus-5-6", "claude-opus-4-8", true), up = to("claude-opus-4-8", "claude-opus-5-6", false);
+  expect(loweredFrom([down], "claude-opus-4-8")).toBe("claude-opus-5-6");
+  expect(loweredFrom([down, up], "claude-opus-5-6")).toBeNull();
+  expect(loweredFrom([], "claude-opus-4-8")).toBeNull();
+});
+test("short numbers", () => expect([950, 3400, 4000, 99_960, 128_400, 1_250_000].map(short)).toEqual(["950", "3.4k", "4k", "100k", "128k", "1.3M"]));
+test("a list shows your words without their marks", () => {
+  expect(unmarked("Two **things** in `a**b**`, ~~no~~\n# Title\n2 ** 3 ** 4")).toBe("Two things in a**b**, no\nTitle\n2 ** 3 ** 4");
+});
+test("emoji by their names", () => {
+  const list = emoji as Emoji[];
+  expect(findEmoji(list, "fir")[0]!.sign).toBe("🔥");
+  expect(emojiAt("see :joy", 8)).toEqual({ start: 4, query: "joy" });
+  for (const no of ["10:30", "https:aa", "a::bb", ":j", ": x"]) expect(emojiAt(no, no.length)).toBeNull();
+  expect(findEmoji(list, "joy")[0]!.sign).toBe("😂");
+  expect(written(list, "ha :joy: x", 8)).toEqual({ text: "ha 😂 x", cursor: 5 });
+  expect(written(list, "ha :nothing_like_it:", 20)).toBeNull();
 });

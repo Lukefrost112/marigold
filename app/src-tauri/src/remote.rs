@@ -76,7 +76,7 @@ fn charging() -> bool {
 
 /// A game, a film or a presentation has the whole screen.
 #[cfg(windows)]
-fn full_screen() -> bool {
+pub fn full_screen() -> bool {
     use windows_sys::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
     let mut s = 0;
     // SAFETY: it writes one number.
@@ -86,7 +86,7 @@ fn full_screen() -> bool {
 #[cfg(not(windows))]
 fn charging() -> bool { true }
 #[cfg(not(windows))]
-fn full_screen() -> bool { false }
+pub fn full_screen() -> bool { false }
 
 #[tauri::command(async)]
 pub fn remote_join(app: AppHandle, joined: State<'_, Joined>, invite: String) -> Result<(), String> {

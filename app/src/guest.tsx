@@ -7,7 +7,7 @@ import { Ask, Conversation, Problem, Queue } from "./chat";
 import { Composer } from "./composer";
 import { arrived, stillOnWay, useOnWay } from "./drafts";
 import { settle } from "./focus";
-import { applyUpdate, baseName, outputs, since, statusLine, quiet } from "./logic";
+import { applyUpdate, baseName, outputs, seen, since, statusLine, quiet } from "./logic";
 import { Open } from "./markdown";
 import { Leaving, Opens, useCalm } from "./motion";
 import { Face } from "./projects";
@@ -111,7 +111,7 @@ export function GuestApp() {
           {starting && rooms.length > 0 && <Start rooms={rooms} onStarted={pick} />}
           <div className="rows scroller">
             {connected || had ? rows.map((r) => (
-              <button key={r.name} type="button" className="row" data-s={r.status} aria-current={(!lending && r.name === selected) || undefined} onClick={() => pick(r.name)}>
+              <button key={r.name} type="button" className="row" data-s={seen(r)} aria-current={(!lending && r.name === selected) || undefined} onClick={() => pick(r.name)}>
                 <Face row={r} />
                 <span className="words">
                   <span className="name cut" dir="auto">{r.name}</span>

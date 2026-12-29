@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which, Update, Talk } from "./types";
 import { isGuest, overTheLine, type Ctl, type Glance, type Remote, type Wire } from "./remote";
 
+export interface Note { name: string; kind: "needs" | "stopped" | "finished"; text: string }
 /** Everything the page asks of the program behind it. */
 export interface Bridge {
   sessions(): Promise<Sessions | null>;
@@ -22,6 +23,17 @@ export interface Bridge {
   screen(name: string): Promise<string>;
   openLink(url: string): Promise<void>;
   hideBar(): Promise<void>;
+  /** What it asked at the end of its answer needs no reply. */
+  letBe(name: string): Promise<void>;
+  /** Say it in the corner of the screen. */
+  notify(news: Note): Promise<void>;
+  /** The notification window: what is new, how high it is now, and one that was pressed. */
+  notes(): Promise<Note[]>;
+  noteSize(height: number): Promise<void>;
+  noteOpen(name: string): Promise<void>;
+  onNote(f: () => void): () => void;
+  /** Go to this session: its notification was pressed. */
+  onGo(f: (name: string) => void): () => void;
   /** A file named in the conversation; `cwd` is the session's folder. */
   showFile(path: string, cwd: string): Promise<Shown>;
   /** Changes when the file does; null when it is gone. */
@@ -148,6 +160,13 @@ const tauri: Bridge = {
   screen: (name) => invoke("screen", { name }),
   openLink: (url) => invoke("open_link", { url }),
   hideBar: () => invoke("hide_bar"),
+  letBe: (name) => invoke("let_be", { name }),
+  notify: (news) => invoke("notify", { news }),
+  notes: () => invoke("notes"),
+  noteSize: (height) => invoke("note_size", { height }),
+  noteOpen: (name) => invoke("note_open", { name }),
+  onNote: (f) => on("note", () => f()),
+  onGo: (f) => on("go", f),
   showFile: (path, cwd) => invoke("show_file", { path, cwd }),
   fileStamp: (path) => invoke("file_stamp", { path }),
   openOutside: (path) => invoke("open_outside", { path }),

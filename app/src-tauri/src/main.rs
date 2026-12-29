@@ -18,7 +18,7 @@ use marigold_host::skills;
 use marigold_host::term::{self, Event, Terms};
 use marigold_host::voice::{self, Recording, Whisper};
 use marigold_host::work;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -43,6 +43,8 @@ struct Row {
     status: Status,
     /// At its prompt because of an error; `note` says which.
     failed: bool,
+    /// Its answer ended with a question, `note`, and nobody has answered it.
+    asks: bool,
     activity: String,
     note: String,
     /// What it is doing, in its own words.
@@ -86,17 +88,20 @@ struct Shared {
     left: Vec<marigold_core::again::Left>,
     records: HashMap<String, HookRecord>,
     last: Option<Sessions>,
+    /// Questions that need no answer: which session, and when it asked.
+    let_be: HashMap<String, Option<u64>>,
 }
 
 type Db = Mutex<Shared>;
 
-fn row(s: &SessionInfo, p: &SessionPrefs) -> Row {
+fn row(s: &SessionInfo, p: &SessionPrefs, let_be: &HashMap<String, Option<u64>>) -> Row {
     Row {
         name: s.name.clone(),
         cwd: s.cwd.clone(),
         agent: Agent::of(&s.argv),
         status: work::shown_status(s),
         failed: live::failed(s),
+        asks: live::asks(s) && let_be.get(&s.name) != Some(&s.since_ms),
         activity: s.activity.clone(),
         note: s.note.clone(),
         doing: s.doing.clone(),
@@ -117,7 +122,7 @@ fn show_list(app: &AppHandle, db: &mut Shared, error: Option<String>, can_type: 
     let prefs = desk::prefs();
     desk::in_order(&mut db.sessions, &prefs.order);
     // With an error the rows are the last ones known: they go on in Linux, and the page says that it connects again.
-    let now = Sessions { rows: db.sessions.iter().map(|s| row(s, &prefs)).collect(), projects: prefs.projects.clone(), left: if error.is_none() { db.left.iter().map(|l| Before { name: l.name.clone(), cwd: l.cwd.clone() }).collect() } else { Vec::new() }, error, can_type };
+    let now = Sessions { rows: db.sessions.iter().map(|s| row(s, &prefs, &db.let_be)).collect(), projects: prefs.projects.clone(), left: if error.is_none() { db.left.iter().map(|l| Before { name: l.name.clone(), cwd: l.cwd.clone() }).collect() } else { Vec::new() }, error, can_type };
     if db.last.as_ref() != Some(&now) {
         ask_for_you(app, db.last.as_ref(), &now);
         db.last = Some(now.clone());
@@ -138,7 +143,7 @@ fn badge(n: usize) -> Option<tauri::image::Image<'static>> {
 /// How many wait for you stands in the window's title and on its taskbar button, so also in Alt+Tab. One that begins to wait while
 /// you are in another program makes the taskbar button flash: no sound, and nothing in the way.
 fn ask_for_you(app: &AppHandle, before: Option<&Sessions>, now: &Sessions) {
-    let waits = |s: &Sessions| s.rows.iter().filter(|r| r.status == Status::Waiting).map(|r| r.name.clone()).collect::<Vec<_>>();
+    let waits = |s: &Sessions| s.rows.iter().filter(|r| r.status == Status::Waiting || r.asks).map(|r| r.name.clone()).collect::<Vec<_>>();
     let (was, is) = (before.map(waits), waits(now));
     let Some(w) = app.get_webview_window("main").filter(|_| was.as_ref() != Some(&is)) else { return };
     let _ = w.set_title(&match &is[..] {
@@ -481,6 +486,108 @@ fn arrange(app: AppHandle, change: Change) -> Result<(), String> {
         show_list(&app, &mut db, None, can_type);
     }
     Ok(())
+}
+
+/// What it asked at the end of its answer needs no reply.
+#[tauri::command(async)]
+fn let_be(app: AppHandle, name: String) {
+    let db = app.state::<Db>();
+    let mut db = db.lock().unwrap();
+    let Some(asked) = db.sessions.iter().find(|s| s.name == name).map(|s| s.since_ms) else { return };
+    db.let_be.insert(name, asked);
+    if let Some((None, can_type)) = db.last.as_ref().map(|l| (l.error.clone(), l.can_type)) {
+        show_list(&app, &mut db, None, can_type);
+    }
+}
+
+/// One thing to say in Marigold's own notification window: which session, what kind of news, and what it wants.
+#[derive(Clone, Serialize, Deserialize)]
+struct News {
+    name: String,
+    kind: String,
+    text: String,
+}
+
+/// What the window hasn't taken yet: it is made at the first one, and its page needs a moment.
+type Notes = Mutex<Vec<News>>;
+
+/// Say it in the corner of the screen. Not in a test run, and not over a game, a film or a presentation.
+#[tauri::command(async)]
+fn notify(app: AppHandle, news: News) -> Result<(), String> {
+    if test_run() || remote::full_screen() {
+        return Ok(());
+    }
+    app.state::<Notes>().lock().unwrap().push(news);
+    if app.get_webview_window("note").is_some() {
+        return app.emit_to("note", "note", ()).map_err(|e| e.to_string());
+    }
+    let args = app.config().app.windows[0].additional_browser_args.clone().unwrap_or_default();
+    // It never takes the keyboard: whoever is typing goes on typing.
+    WebviewWindowBuilder::new(&app, "note", WebviewUrl::App("index.html?note".into()))
+        .additional_browser_args(&args)
+        .title("Marigold notifications")
+        .inner_size(NOTE_WIDTH, 100.0)
+        .decorations(false)
+        .resizable(false)
+        .shadow(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .focusable(false)
+        .visible(false)
+        .build()
+        .map(drop)
+        .map_err(|e| e.to_string())
+}
+
+/// The page of the notification window takes what is new.
+#[tauri::command]
+fn notes(notes: State<'_, Notes>) -> Vec<News> {
+    std::mem::take(&mut *notes.lock().unwrap())
+}
+
+const NOTE_WIDTH: f64 = 392.0;
+
+/// As high as what is in it, at the lower end corner of the main screen, over the taskbar; 0: nothing is left to say.
+#[tauri::command]
+fn note_size(app: AppHandle, height: f64) {
+    let Some(w) = app.get_webview_window("note") else { return };
+    if height <= 0.0 {
+        return appears(&w, false);
+    }
+    if let Ok(Some(m)) = w.primary_monitor() {
+        let (area, k) = (m.work_area(), m.scale_factor());
+        let size = tauri::PhysicalSize::new((NOTE_WIDTH * k).round() as u32, ((height * k).ceil() as u32).min(area.size.height));
+        let _ = w.set_size(size);
+        let _ = w.set_position(tauri::PhysicalPosition::new(area.position.x + area.size.width as i32 - size.width as i32, area.position.y + area.size.height as i32 - size.height as i32));
+    }
+    appears(&w, true);
+}
+
+/// `show()` would take the keyboard from the program you are in.
+#[cfg(windows)]
+fn appears(w: &WebviewWindow, on: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow};
+    if let Ok(h) = w.hwnd() {
+        // SAFETY: our own window, which lives as long as `w`.
+        unsafe { ShowWindow(h.0 as _, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
+    }
+}
+#[cfg(not(windows))]
+fn appears(w: &WebviewWindow, on: bool) {
+    let _ = if on { w.show() } else { w.hide() };
+}
+
+/// A notification was pressed: Marigold comes to the front with that session.
+#[tauri::command]
+fn note_open(app: AppHandle, name: String) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = w.emit_to("main", "go", name);
+    }
 }
 
 /// Choice `index` of the question the person saw, and of no other ([`chat::answer`]).
@@ -1269,13 +1376,14 @@ fn main() {
                 .build(),
         )
         .manage(Db::default())
+        .manage(Notes::default())
         .manage(Read::default())
         .manage(Served::default())
         .manage(Terms::default())
         .manage(Voice::default())
         .manage(remote::Joined::default())
         .invoke_handler(tauri::generate_handler![
-            sessions, select, send, send_now, arrange, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, open_terminal, term_open, term_input, term_resize,
+            sessions, select, send, send_now, arrange, let_be, notify, notes, note_size, note_open, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, open_terminal, term_open, term_input, term_resize,
             term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, talks, suggest_name, start_session, limits, update, reopen, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output,
             remote::remote_ctl, remote::remote_glance, remote::remote_join, remote::remote_ask, remote::remote_page, remote::remote_save, remote::remote_files, remote::remote_lend, remote::remote_leave
         ])

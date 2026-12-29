@@ -367,6 +367,28 @@
 .dots { display: block; width: 24px; height: 12px; flex: none; overflow: hidden; }
 .dots i { display: block; width: 9600%; height: 100%; background: currentColor; mask: url("./orbit.svg") 0 0 / 100% 100% no-repeat; }
 .row small .dots, .queue header .dots { width: 16px; height: 8px; }
+/* The text size of the settings is a zoom, and at 90 % a picture would be 21.6 pixels: each a little further to the side than the one
+   before. So these keep their own size. */
+.dots { zoom: calc(1 / var(--size, 1)); }
+/* In space, beside the words in the chat (scripts/shapes.mjs): higher than a line, which doesn't grow for it. */
+.dots[data-shape] { height: 24px; margin-block: -2px; }
+.dots[data-shape="globe"] i { mask-image: url("./shapes/globe.svg"); }
+.dots[data-shape="cube"] i { mask-image: url("./shapes/cube.svg"); }
+.dots[data-shape="helix"] i { mask-image: url("./shapes/helix.svg"); }
+.dots[data-shape="ring"] i { mask-image: url("./shapes/ring.svg"); }
+.dots[data-shape="wave"] i { mask-image: url("./shapes/wave.svg"); }
+.dots[data-shape="bloom"] i { mask-image: url("./shapes/bloom.svg"); }
+/* It waits, and what it has sent out works: three lights that stay where they are and take turns. */
+.dots[data-others] { display: flex; align-items: center; justify-content: space-between; padding-inline: 2px; }
+.dots[data-others] b { width: 5px; height: 5px; border-radius: 1.5px; background: currentColor; opacity: 0.25; }
+.row small .dots[data-others] { padding-inline: 0; }
+.row small .dots[data-others] b { width: 4px; height: 4px; border-radius: 1px; }
+.dots[data-others] b { animation: turns 2.4s step-end infinite; }
+.dots[data-others] b:nth-child(2) { animation-name: turns-2; }
+.dots[data-others] b:nth-child(3) { animation-name: turns-3; }
+@keyframes turns { 0% { opacity: 1; } 33% { opacity: 0.25; } }
+@keyframes turns-2 { 33% { opacity: 1; } 66% { opacity: 0.25; } }
+@keyframes turns-3 { 66% { opacity: 1; } }
 /* Nothing has come from it for a while. */
 .dots[data-still] { opacity: 0.4; }
 .dots[data-still] i { animation: none !important; }
@@ -819,6 +841,7 @@
   section[data-onto] { border-radius: 16px; box-shadow: 0 0 0 2px var(--accent); }
 
   /* A command: its own letters, what it does under them, and the list of them while you type "/". */
+  .you .prose :not(pre) > code { background: color-mix(in srgb, var(--lift) 80%, var(--text)); }
   .you code, .say textarea.code { font-family: var(--font-mono); font-size: 14px; }
   .says { flex-basis: 100%; padding: 8px 14px 0; color: var(--dim); }
   .ran { margin: 0; }
@@ -826,6 +849,8 @@
   .commands [cmdk-list] { max-height: min(272px, 36vh); overflow-y: auto; padding: 8px; scroll-padding-block: 8px; }
   .commands [cmdk-item] { display: flex; align-items: baseline; gap: 16px; min-height: 36px; padding: 6px 14px; border-radius: 14px; }
   .commands [cmdk-item][data-selected="true"] { background: color-mix(in srgb, var(--text) 9%, transparent); }
+  .commands .sign { flex: none; font-size: 20px; line-height: 24px; }
+  .commands .sign + code { flex: 1; }
   .commands code { flex: 0 0 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 14px/24px var(--font-mono); }
   .commands code span { color: var(--dim); }
   .commands small.cut { flex: 1; min-width: 0; }
@@ -843,3 +868,27 @@
   .queue li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; padding: 6px 14px; border-radius: 16px; background: color-mix(in srgb, var(--text) 8%, transparent); overflow-wrap: anywhere; }
   .queue li.text-dim { background: none; }
 }
+
+/* A lower model took over: said where it happened, and beside the model's name for as long as it is so. Not yellow: nothing waits for you. */
+.lowered { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--outline-strong); }
+.lowered svg { flex: none; color: var(--danger); }
+.instead { margin-inline: 6px; font-weight: 600; color: var(--danger); }
+.strip.asks { display: flex; align-items: center; gap: 10px; background: var(--row); color: var(--row-text); }
+.strip.asks svg { flex: none; color: var(--row-icon); }
+
+/* The notification window: transparent, as high as its cards. */
+[data-note], [data-note] body, [data-note] #root { background: transparent; height: auto; }
+.notes { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.note { position: relative; display: flex; align-items: flex-start; border-radius: 18px; background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--outline-strong), 0 4px 10px rgb(0 0 0 / 0.28); overflow: hidden; }
+.note[data-kind="needs"] { background: var(--row); color: var(--row-text); }
+.note[data-kind="needs"] :is(small, .note-text, .btn) { color: inherit; }
+.note[data-kind="stopped"] .note-head svg { color: var(--danger); }
+.note-go { display: flex; flex: 1; min-width: 0; align-items: flex-start; gap: 12px; padding: 14px 0 14px 14px; text-align: start; }
+.note:hover { background: color-mix(in srgb, var(--panel) 92%, var(--text)); }
+.note[data-kind="needs"]:hover { background: color-mix(in srgb, var(--row) 90%, var(--text)); }
+.note > .btn { margin: 8px; }
+.note-head { display: flex; align-items: center; gap: 6px; }
+.note-head svg { flex: none; }
+.note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 2px; overflow-wrap: anywhere; text-wrap: pretty; color: var(--dim); }
+.note-more { align-self: center; padding: 4px 12px; border-radius: 12px; background: var(--panel); }
+@media (prefers-reduced-motion: no-preference) { .note { animation: step-in var(--m) var(--spring) backwards; } }

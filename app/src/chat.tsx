@@ -2,13 +2,13 @@ import { Alert02Icon, ArrowDown02Icon, ArrowRight01Icon, BotIcon, CommandLineIco
 import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bridge } from "./bridge";
 import { t } from "./words";
-import { asked, bareCommand, baseName, blocks, cards, changed, commandIn, fileKind, group, modelName, pressed, quiet, since, toolsLine, toolWords, type Block } from "./logic";
+import { asked, bareCommand, baseName, blocks, cards, changed, commandIn, counted, fileKind, group, modelName, pressed, quiet, short, since, toolsLine, toolWords, waitsFor, type Block } from "./logic";
 import { CopyButton, Markdown, Open } from "./markdown";
 import { coloured, FILE_ICON, Lines } from "./side";
 import type { Item, Output, Question, Row, ToolItem } from "./types";
 import { focusChat, sinceOnward } from "./focus";
 import { appear, glide, Opens, Presence, resize, still, zoom } from "./motion";
-import { lively } from "./verbs";
+import { lively, shape } from "./verbs";
 import { Find, ranges, type Hit } from "./find";
 import { Button, cn, Dots, Icon, IconButton } from "./ui";
 
@@ -24,10 +24,7 @@ function Tool({ tool }: { tool: ToolItem }) {
   const [verb, what] = toolWords(tool);
   const command = g === "bash" && verb && tool.detail.text ? bareCommand(tool.detail.text) : "";
   const html = useMemo(() => (command ? coloured(command.slice(0, 200), "bash") : null), [command]);
-  const [add, del] = useMemo(() => {
-    const lines = g === "edit" && !tool.detail.cut ? changed(tool.detail.text, false) : [];
-    return [lines.filter((l) => l.sign === "+").length, lines.filter((l) => l.sign === "-").length];
-  }, [g, tool.detail]);
+  const [add, del] = useMemo(() => (g === "edit" && (tool.lines || !tool.detail.cut) ? counted(tool) : [0, 0]), [g, tool]);
   return (
     <div className="step">
       <div className="flex items-center gap-1">
@@ -125,6 +122,10 @@ const Tools = memo(
 );
 
 const Turn = memo(function Turn({ item }: { item: Exclude<Item, ToolItem | { kind: "advice" }> }) {
+  if (item.kind === "note" && item.model) {
+    const { from, to, lowered } = item.model;
+    return lowered ? <p className="lowered"><Icon i={ArrowDown02Icon} size={18} /><span>{t.lowered(modelName(from), modelName(to))}</span></p> : <small className="block text-center">{t.nowAnswers(modelName(to))}</small>;
+  }
   if (item.kind === "note") return <small className="cut block text-center" dir="auto" title={item.text}>{item.text}</small>;
   if (item.kind === "reply") {
     return (
@@ -198,8 +199,8 @@ function Said({ item }: { item: Extract<Item, { kind: "you" }> }) {
       {item.from && <small>{item.from.startsWith("guest:") ? t.fromGuest(item.from.slice(6)) : t.from(item.from === "owner" ? t.ownerSays : item.from)}</small>}
       {pics.length > 0 && <div className="shots">{pics.map((p) => <Shot key={p} path={p} />)}</div>}
       {text && <div className={cn("you", item.from && "from")} data-going={item.going || undefined} title={item.going ? t.onItsWay : undefined}>
-        <div dir="auto" className={cn("each whitespace-pre-wrap select-text cursor-auto [overflow-wrap:anywhere]", long && !all && "folded")}>
-          {text}{item.cut && <span className="text-dim"> {t.cutHere}</span>}
+        <div dir="auto" className={cn("each select-text cursor-auto [overflow-wrap:anywhere]", long && !all && "folded")}>
+          <Markdown text={text} typed />{item.cut && <span className="text-dim"> {t.cutHere}</span>}
         </div>
         {long && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="link mt-1.5">{all ? t.showLess : t.showAll}</button>}
       </div>}
@@ -225,7 +226,7 @@ const PAGE = 80;
 const spots = new Map<string, { count: number; end: boolean; key: string; off: number }>();
 
 /** `running`: a command is on its way since then, and Claude's status doesn't say so yet. `jump`: go to this one of `items`. */
-export function Conversation({ items, loading, earlier, row, now, running, sent, jump, news = -1, own }: { items: Item[]; loading: boolean; earlier: boolean; row: Row; now: number; running?: number; /** You sent something, and Claude hasn't begun. */ sent?: number; jump?: { item: number } | null; /** What came while you were elsewhere begins with this one of `items`. */ news?: number; /** The session's own chat: it keeps your place, and can be searched. */ own?: boolean }) {
+export function Conversation({ items, loading, earlier, row, now, running, sent, jump, news = -1, own, tokens }: { items: Item[]; loading: boolean; earlier: boolean; row: Row; now: number; running?: number; /** You sent something, and Claude hasn't begun. */ sent?: number; jump?: { item: number } | null; /** What came while you were elsewhere begins with this one of `items`. */ news?: number; /** Written in this turn so far. */ tokens?: number; /** The session's own chat: it keeps your place, and can be searched. */ own?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -382,7 +383,7 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
     })));
     if (!still() && go.off === undefined && !go.hit) el.querySelector(".you")?.animate([{ boxShadow: "0 0 0 2px var(--focus)" }, { boxShadow: "0 0 0 2px var(--focus)", offset: 0.5 }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1200 });
   });
-  const calm = quiet(row, now);
+  const calm = quiet(row, now), others = waitsFor(row);
   return (
     <div className="relative min-h-0 flex-1">
       {own && <Find list={list} drawn={drawn} box={box} inner={inner} earlier={earlier} onGo={goTo} />}
@@ -422,10 +423,10 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
           {/* There from the moment you send; it opens and closes, so the chat above it moves and doesn't jump. */}
           <Opens>{(row.status === "working" || running || sent) && (
             <div className="flex min-w-0 items-center gap-2.5 pt-5 text-dim" role="status">
-              <Dots still={!!calm} />
+              <Dots still={!!calm} others={others > 0} shape={running || calm ? undefined : shape(row.name, now)} />
               {/* The word changes for the eye only: it isn't read out each time. */}
-              {running ? <span className="cut">{t.running}</span> : calm ? <span className="cut" dir="auto">{calm === "step" ? t.quiet : t.stillAt(row.activity)}</span> : <Doing text={lively(row.status === "working" ? row.activity : "", row.name, row.status === "working" ? row.since_ms : sent ?? null, now)} said={(row.status === "working" && row.activity) || t.working} />}
-              <small className="flex-none tabular-nums" aria-hidden>{since(running ?? (row.status === "working" ? row.since_ms : sent) ?? null, now)}</small>
+              {running ? <span className="cut">{t.running}</span> : calm ? <span className="cut" dir="auto">{calm === "step" ? t.quiet : t.stillAt(row.activity)}</span> : others ? <span className="cut">{t.waitsFor(others)}</span> : <Doing text={lively(row.status === "working" ? row.activity : "", row.name, row.status === "working" ? row.since_ms : sent ?? null, now)} said={(row.status === "working" && row.activity) || t.working} />}
+              <small className="flex-none tabular-nums" aria-hidden>{since(running ?? (row.status === "working" ? row.since_ms : sent) ?? null, now)}{!!tokens && row.status === "working" && <> · <Counting to={tokens} /></>}</small>
             </div>
           )}</Opens>
         </div>
@@ -448,6 +449,22 @@ function Loading() {
       {["w-full", "w-10/12", "w-11/12", "w-1/2"].map((w) => <span key={w} className={cn("bone", w)} />)}
     </div>
   );
+}
+
+/** The number goes up to what it is now. Claude Code says it after each step, so it comes in jumps; so many a frame, the eye sees it grow. */
+function Counting({ to }: { to: number }) {
+  const at = useRef(to), [shown, show] = useState(to);
+  useEffect(() => {
+    if (still() || to < at.current) return show((at.current = to));
+    let frame = 0;
+    const step = () => {
+      show((at.current = Math.min(to, at.current + Math.max(1, Math.ceil((to - at.current) / 24)))));
+      if (at.current < to) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [to]);
+  return <span title={t.tokensHint}>{t.tokens(short(shown))}</span>;
 }
 
 const Doing = ({ text, said }: { text: string; said: string }) => text === said ? <span className="cut" dir="auto">{text}</span> : <><span key={text} className="cut verb" aria-hidden>{text}</span><span className="sr-only">{said}</span></>;

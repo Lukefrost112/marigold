@@ -4,6 +4,7 @@ import { bridge } from "./bridge";
 import { asCommand, ended, suggest, useCommands, type Cmd } from "./commands";
 import { addPics, picsOf, removePic, setDraft, sendDraft, useDraft, usePics, useSending } from "./drafts";
 import { baseName, shortPath, windowsToWsl } from "./logic";
+import { emojiAt, findEmoji, useEmoji, written } from "./emoji";
 import { Commands } from "./menu";
 import { ModePick } from "./mode";
 import { useSetup } from "./first";
@@ -84,13 +85,23 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
   const [put, setPut] = useState("");
   const typing = !!agent && !compact && !menu && !blocked && /^\/[\w:-]*$/.test(text) && put !== text;
   const all = useCommands(typing, agent ?? "claude");
-  const list = typing ? suggest(text, all) : [];
+  // ":smi": an emoji. Where the cursor stands decides, so it is remembered.
+  const [cursor, setCursor] = useState(0);
+  const colon = !typing && !gone && !locked && put !== text ? emojiAt(text, Math.min(cursor, text.length)) : null;
+  const emoji = useEmoji(text.includes(":"));
+  const list = typing ? suggest(text, all) : colon ? findEmoji(emoji, colon.query) : [];
   const [at, setAt] = useState("");
   // What is marked is what Enter takes. Something that only has the word in it is marked when you go to it: "/help" is
   // a command too, though not in the list.
-  const on = list.find((c) => c.name === at) ?? (list[0]?.name.startsWith(text) ? list[0] : undefined);
+  const on = list.find((c) => c.name === at) ?? (list[0]?.sign || list[0]?.name.startsWith(text) ? list[0] : undefined);
   useEffect(() => setAt(""), [text]);
+  const type = (now: string, at: number) => {
+    setDraft(row.name, now);
+    setCursor(at);
+    requestAnimationFrame(() => ref.current?.setSelectionRange(at, at));
+  };
   const take = (c: Cmd) => {
+    if (c.sign && colon) return type(text.slice(0, colon.start) + c.sign + text.slice(cursor), colon.start + c.sign.length), ref.current?.focus();
     setDraft(row.name, c.name + " ");
     ref.current?.focus();
   };
@@ -151,7 +162,14 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
         placeholder={hint}
         aria-label={t.message(row.name)}
         className={cn("scroller", (command || typing) && "code")}
-        onChange={(e) => (setDraft(row.name, e.target.value), clearVoiceError())}
+        onChange={(e) => {
+          const el = e.target, end = el.selectionStart, done = el.value[end - 1] === ":" && el.value.length > text.length ? written(emoji, el.value, end) : null;
+          clearVoiceError();
+          if (done) return type(done.text, done.cursor);
+          setDraft(row.name, el.value);
+          setCursor(end);
+        }}
+        onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
         onPaste={paste}
         onKeyUp={hold.up}
         onKeyDown={(e) => {

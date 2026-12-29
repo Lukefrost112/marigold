@@ -14,13 +14,13 @@ import { Button, Icon, IconButton, cn, searchFirst } from "./ui";
 // General settings: kept in this window (localStorage), applied at once. No Save button.
 // ---------------------------------------------------------------------------
 
-export interface Prefs { theme: "system" | "light" | "dark"; size: 90 | 100 | 110 | 125; limits: boolean; updates: boolean; sounds: boolean }
+export interface Prefs { theme: "system" | "light" | "dark"; size: 90 | 100 | 110 | 125; limits: boolean; updates: boolean; sounds: boolean; notify: boolean; notifyDone: boolean; notifyText: boolean }
 const KEY = "marigold-prefs";
 // What it was called before 0.1.4: moved once.
 const OLD = "omni-prefs", old = localStorage.getItem(OLD);
 if (old && !localStorage.getItem(KEY)) localStorage.setItem(KEY, old);
 localStorage.removeItem(OLD);
-const DEFAULT: Prefs = { theme: "system", size: 100, limits: true, updates: true, sounds: true };
+const DEFAULT: Prefs = { theme: "system", size: 100, limits: true, updates: true, sounds: true, notify: true, notifyDone: true, notifyText: true };
 let prefs: Prefs = (() => {
   try {
     return { ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
@@ -35,6 +35,7 @@ function apply(p: Prefs) {
   if (p.theme === "system") delete root.dataset.theme;
   else root.dataset.theme = p.theme;
   root.style.zoom = p.size === 100 ? "" : String(p.size / 100);
+  root.style.setProperty("--size", String(p.size / 100));
   window.dispatchEvent(new Event("marigold-theme"));
 }
 apply(prefs);
@@ -44,6 +45,11 @@ export function setPrefs(change: Partial<Prefs>) {
   localStorage.setItem(KEY, JSON.stringify(prefs));
   apply(prefs);
   listeners.forEach((f) => f());
+}
+export const prefsNow = () => prefs;
+/** Another window of Marigold's changed them. */
+export function rereadPrefs(key: string | null) {
+  if (key === KEY) setPrefs(JSON.parse(localStorage.getItem(KEY) ?? "{}"));
 }
 export const usePrefs = () => useSyncExternalStore((f) => (listeners.add(f), () => void listeners.delete(f)), () => prefs);
 
@@ -109,6 +115,9 @@ function General() {
       <Choice label={t.theme} value={p.theme} options={[["system", t.themeSystem], ["light", t.themeLight], ["dark", t.themeDark]]} onChange={(theme) => setPrefs({ theme })} />
       <Choice label={t.size} value={p.size} options={[[90, "90%"], [100, "100%"], [110, "110%"], [125, "125%"]]} onChange={(size) => setPrefs({ size })} />
       <Toggle label={t.sounds} hint={t.soundsHint} on={p.sounds} onChange={(sounds) => (setPrefs({ sounds }), void play("sent"))} />
+      <Toggle label={t.notifications} hint={t.notificationsHint} on={p.notify} onChange={(notify) => setPrefs({ notify })} />
+      {p.notify && <Toggle label={t.notifyDone} hint={t.notifyDoneHint} on={p.notifyDone} onChange={(notifyDone) => setPrefs({ notifyDone })} />}
+      {p.notify && <Toggle label={t.notifyText} hint={t.notifyTextHint} on={p.notifyText} onChange={(notifyText) => setPrefs({ notifyText })} />}
       <h3 className="label mt-4 px-1">{t.sidebar}</h3>
       <Toggle label={t.limitsName} hint={has.limits ? t.limitsHint : setup && !setup.claude && setup.gemini ? t.limitsHowGemini : t.limitsHow} on={p.limits} onChange={(limits) => setPrefs({ limits })} />
       {setup && <><h3 className="label mt-4 px-1">{t.claudeCode}</h3><Toggle label={t.hooksName} hint={failed ?? t.hooksHint} on={setup.hooks} onChange={(on) => (setFailed(null), void setHooks(on).catch((e) => setFailed(String(e))))} /></>}

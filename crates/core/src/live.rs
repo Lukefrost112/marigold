@@ -61,6 +61,9 @@ pub struct HookRecord {
     /// First line of Claude's last reply (Stop's `last_assistant_message`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply: Option<String>,
+    /// The question its last reply ends with ([`question_in`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asks: Option<String>,
     /// The hook process's ancestors (the session's program is one of them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pids: Vec<u32>,
@@ -589,6 +592,7 @@ pub fn record_from_hook(v: &Value, prev: Option<&HookRecord>, now: u64) -> Optio
         "Stop" => {
             rec.turn_start = None;
             rec.reply = s(v, "last_assistant_message").map(|m| reply_line(m, 120)).filter(|m| !m.is_empty());
+            rec.asks = s(v, "last_assistant_message").and_then(question_in);
         }
         "StopFailure" => {
             rec.turn_start = None;
@@ -740,6 +744,31 @@ fn reply_line(text: &str, max: usize) -> String {
     first_line(line, max)
 }
 
+/// The question a reply ends with, in one line. Its choices may stand under it; more text may not: then it was answered, or it was
+/// only a way of saying something. What is in code is no question.
+fn question_in(text: &str) -> Option<String> {
+    let mut code = false;
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| {
+        let fence = l.starts_with("```");
+        code ^= fence;
+        !fence && !code && !l.is_empty()
+    }).collect();
+    let choice = |l: &str| l.starts_with(['-', '*', '•', '|']) && !l.starts_with("**") || l.split_once(['.', ')']).is_some_and(|(n, r)| r.starts_with(' ') && (n.len() == 1 || n.parse::<u8>().is_ok()));
+    for l in lines.iter().rev().take(12) {
+        let plain: String = l.chars().filter(|c| !matches!(c, '*' | '`')).collect();
+        let marks: Vec<(usize, usize)> = plain.char_indices().filter(|(i, c)| matches!(c, '?' | '؟') && plain[i + c.len_utf8()..].chars().next().is_none_or(|n| n.is_whitespace() || matches!(n, ')' | '"' | '”' | '_'))).map(|(i, c)| (i, i + c.len_utf8())).collect();
+        if let Some(&(mark, end)) = marks.last() {
+            let from = [". ", "! ", "? ", "؟ "].iter().filter_map(|e| plain[..mark].rfind(e).map(|i| i + e.len())).max().unwrap_or(0);
+            let q = plain[from..end].trim_start_matches(['#', '>', '-', '•', ' ']).trim();
+            return (q.chars().count() > 3).then(|| first_line(q, 200));
+        }
+        if !choice(l) {
+            return None;
+        }
+    }
+    None
+}
+
 /// First non-empty line, cut to `max` chars with "…".
 /// What a command is about, without the steps that only prepare it: `cd app; export X=1; cargo test` → `cargo test`.
 /// The whole of it when there is nothing else.
@@ -805,6 +834,12 @@ const FAILED: &str = "Stopped with an error";
 /// Its last turn ended by an error, not because it was done or you stopped it. Only after [`apply`]: a screen can't tell.
 pub fn failed(s: &SessionInfo) -> bool {
     s.live && s.status == Status::Idle && s.activity == FAILED
+}
+
+const ASKS: &str = "Waiting for your answer";
+/// Its turn is over and its reply ends with a question, which is its `note`: it waits for you, with no menu on its screen.
+pub fn asks(s: &SessionInfo) -> bool {
+    s.live && s.status == Status::Idle && s.activity == ASKS
 }
 
 /// The status a session shows.
@@ -882,6 +917,10 @@ pub fn derive(rec: Option<&HookRecord>, info: &SessionInfo, now: u64) -> Derived
         "Stop" => {
             let mut d = from_hook(Status::Idle, "Done".into());
             d.note = r.reply.clone().unwrap_or_default();
+            if let Some(q) = &r.asks {
+                d.activity = ASKS.into();
+                d.note = q.clone();
+            }
             d
         }
         "StopFailure" => {
@@ -913,6 +952,8 @@ pub fn derive(rec: Option<&HookRecord>, info: &SessionInfo, now: u64) -> Derived
         }
         // Answered: the screen moved on (spinner back) after the request.
         Status::Waiting if info.status == Status::Working && last_output_ms > r.ts + 3000 => screen,
+        // Its turn is over and the spinner still turns: for the subagents it left at work. Told as the tool that starts them.
+        Status::Idle if info.status == Status::Working && age > 3000 && r.agents.iter().any(|a| a.ended.is_none()) => Derived { tool: Some("Agent".into()), since_ms: Some(r.ts), live: true, ..screen },
         Status::Idle | Status::Exited if info.status == Status::Working && age > 3000 => screen,
         _ => d,
     }
@@ -1707,5 +1748,41 @@ mod tests {
         // Asked once: the next events remember it.
         let r = record_from_hook(&json!({"hook_event_name": "Stop"}), Some(&HookRecord { icon_asked: true, ..Default::default() }), 5).unwrap();
         assert!(r.icon_asked);
+    }
+
+    #[test]
+    fn a_reply_that_ends_with_a_question_waits_for_you() {
+        let q = |t: &str| question_in(t);
+        for (text, is) in [
+            ("All done.\n\nWant me to push it?", Some("Want me to push it?")),
+            ("I can do both. **Which one first?**", Some("Which one first?")),
+            ("Which one?\n\n1. The fast one\n2. The safe one", Some("Which one?")),
+            ("Should I delete it? I would keep it.", Some("Should I delete it?")),
+            ("هل أكمل؟", Some("هل أكمل؟")),
+            ("Why did it fail? The path was wrong.\n\nIt is fixed now.", None),
+            ("See https://example.com/?a=1", None),
+            ("Look:\n```\nwhat is x?\n```", None),
+            ("Done.", None),
+            ("", None),
+        ] {
+            assert_eq!(q(text).as_deref(), is, "{text}");
+        }
+        let now = 100_000;
+        let stop = record_from_hook(&json!({"hook_event_name":"Stop","last_assistant_message":"Done.\nShall I push?"}), None, now).unwrap();
+        let mut idle = SessionInfo { status: Status::Idle, ..Default::default() };
+        let d = derive(Some(&stop), &idle, now);
+        assert_eq!((d.status, d.note.as_str()), (Status::Idle, "Shall I push?"));
+        (idle.live, idle.activity) = (d.live, d.activity);
+        assert!(asks(&idle));
+        let next = record_from_hook(&json!({"hook_event_name":"UserPromptSubmit","prompt":"yes"}), Some(&stop), now + 1).unwrap();
+        assert_eq!(next.asks, None);
+    }
+
+    #[test]
+    fn a_spinner_that_turns_for_subagents_says_so() {
+        let stop = HookRecord { event: "Stop".into(), ts: 1000, agents: vec![SubAgent { desc: "Look".into(), started: 500, ts: 9_000, ..Default::default() }], ..Default::default() };
+        let busy = SessionInfo { status: Status::Working, ..Default::default() };
+        assert_eq!(derive(Some(&stop), &busy, 10_000).tool.as_deref(), Some("Agent"));
+        assert_eq!(derive(Some(&HookRecord { agents: vec![], ..stop }), &busy, 10_000).tool, None);
     }
 }

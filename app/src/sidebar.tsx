@@ -7,10 +7,10 @@ import { drop, type Section } from "./arrange";
 import { Face, ProjectHead, useArrange } from "./projects";
 import { AgainCard } from "./first";
 import { t } from "./words";
-import { since, statusLine, quiet } from "./logic";
+import { seen, since, statusLine, quiet, waitsFor } from "./logic";
 import type { Change, Project, Row, Sessions, Which } from "./types";
 import { count, ICON, running, said, size } from "./work";
-import { Glide, useFinished, useUnseen } from "./motion";
+import { Glide, useFinished, useUnseen, zoom } from "./motion";
 import { Icon, IconButton, State, Tip } from "./ui";
 
 interface Props {
@@ -92,7 +92,8 @@ export function Sidebar({ data, selected, folded, lost, now, onSelect, onFold, o
           {!folded && data && !data.error && data.rows.length > 0 && <button type="button" className="part-new" data-glide="new" onClick={() => onProject("new")}><Icon i={FolderAddIcon} size={18} />{projects.length ? t.newProjectMore : t.newProject}</button>}
         </Glide>
         </div>
-        <DragOverlay dropAnimation={null}>{held && <div className="row held"><Face row={held} />{!folded && <span className="name cut" dir="auto">{held.name}</span>}</div>}</DragOverlay>
+        {/* It is placed in the pixels of the pointer, so the text size of the settings stays out of it, and is only in what it shows. */}
+        <DragOverlay dropAnimation={null} style={{ zoom: 1 / zoom() }}>{held && <div className="row held" style={{ zoom: zoom() }}><Face row={held} />{!folded && <span className="name cut" dir="auto">{held.name}</span>}</div>}</DragOverlay>
       </DndContext>
       {!folded && <Foot onSettings={onSettings} />}
     </nav>
@@ -126,14 +127,14 @@ function Session({ row, part, mark, finished, fresh, hint, folded, on, now, onSe
     <button
       ref={(el) => (drag.setNodeRef(el), place.setNodeRef(el))}
       {...drag.listeners}
-      type="button" className="row" data-glide={`row ${row.name}`} data-s={row.status} data-new={fresh || undefined} data-mark={mark} data-held={drag.isDragging || undefined} aria-current={on || undefined} aria-label={[t.session(row.name, t.agents[row.agent], line), ...(fresh ? [t.isNew] : []), ...(folded ? said(live).map((p) => p.text) : [])].join(", ")} onClick={() => onSelect(row.name)}
+      type="button" className="row" data-glide={`row ${row.name}`} data-s={seen(row)} data-new={fresh || undefined} data-mark={mark} data-held={drag.isDragging || undefined} aria-current={on || undefined} aria-label={[t.session(row.name, t.agents[row.agent], line), ...(fresh ? [t.isNew] : []), ...(folded ? said(live).map((p) => p.text) : [])].join(", ")} onClick={() => onSelect(row.name)}
     >
       <Face row={row} />
       {folded && runs > 0 && <b className="badge" aria-hidden>{runs}</b>}
-      {folded ? <State status={row.status} failed={row.failed} still={!!quiet(row, now)} finished={finished} /> : (
+      {folded ? <State status={seen(row)} others={!!waitsFor(row)} failed={row.failed} still={!!quiet(row, now)} finished={finished} /> : (
         <span className="words">
           <span className="name cut" dir="auto">{row.name}</span>
-          <small><State status={row.status} failed={row.failed} still={!!quiet(row, now)} finished={finished} /><span className="line" dir="auto" title={line}>{(row.status === "waiting" && /^Run (.+)\?$/s.exec(line)?.[1]) || line || t.ready}</span>{hint ? <kbd dir="ltr">{hint}</kbd> : <time>{since(row.since_ms, now)}</time>}</small>
+          <small><State status={seen(row)} others={!!waitsFor(row)} failed={row.failed} still={!!quiet(row, now)} finished={finished} /><span className="line" dir="auto" title={line}>{(row.status === "waiting" && /^Run (.+)\?$/s.exec(line)?.[1]) || line || t.ready}</span>{hint ? <kbd dir="ltr">{hint}</kbd> : <time>{since(row.since_ms, now)}</time>}</small>
         </span>
       )}
     </button>

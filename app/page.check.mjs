@@ -1933,6 +1933,95 @@ try {
     await pc.getByRole("list", { name: "Going with the message" }).waitFor({ state: "detached" });
     await pc.close();
     }],
+    ["asks", async () => {
+      // At a text size of 90 %: what follows the pointer and what turns are where they go wrong.
+      const open = async (query) => {
+        const p = await browser.newPage({ colorScheme, viewport: { width: 1400, height: 900 } });
+        p.on("pageerror", (x) => problems.push(String(x)));
+        await p.addInitScript(() => localStorage.getItem("marigold-prefs") ?? localStorage.setItem("marigold-prefs", JSON.stringify({ size: 90 })));
+        await p.goto(at + query);
+        return p;
+      };
+      const calls = (p) => p.evaluate(() => window.calls ?? []);
+      const row = (p, n) => p.locator(`nav button.row[aria-label^="${n} ("]`);
+      const p = await open("?asks");
+      // An answer that ends with a question: up with the ones that need you, and it can be put back.
+      await row(p, "notes").getByText("Shall I push it to the branch?").waitFor();
+      assert.deepEqual((await p.locator("nav button.row .name").allInnerTexts()).slice(0, 2).sort(), ["notes", "shopfront"]);
+      await row(p, "notes").click();
+      await p.getByText("Its answer ends with a question for you.").waitFor();
+      await p.screenshot({ path: `shots/asks-${colorScheme}.png` });
+      // Emoji: from a list, and written out.
+      const box = p.getByRole("textbox", { name: "Message notes" });
+      await box.click();
+      await box.pressSequentially("Yes :fir");
+      await p.getByText(":fire:", { exact: true }).waitFor();
+      await p.keyboard.press("Enter");
+      await p.keyboard.type(" :joy: at 10:30");
+      assert.equal(await box.inputValue(), "Yes 🔥 😂 at 10:30");
+      assert(!(await calls(p)).some((c) => c.startsWith("send")), "Enter took the emoji and sent nothing");
+      await p.getByRole("button", { name: "No reply needed" }).click();
+      await p.getByText("Its answer ends with a question for you.").waitFor({ state: "detached" });
+      assert((await calls(p)).includes("let be notes"));
+      // Dragged, a row stays under the pointer.
+      await p.waitForTimeout(600);
+      const from = await row(p, "footbridge").boundingBox(), x = from.x + 60, y = from.y + 20;
+      await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + 8, { steps: 2 }); await p.mouse.move(x, y + 300);
+      await p.waitForTimeout(250);
+      const held = await p.locator(".row.held").boundingBox();
+      assert(Math.abs(held.y - from.y - 300) < 2 && Math.abs(held.width - from.width) < 2, `the row in the hand is ${Math.round(held.y - from.y)} px down for 300, ${held.width} wide for ${from.width}`);
+      await p.keyboard.press("Escape"); await p.mouse.up();
+      // A picture of the dots is a whole number of pixels wide, or they walk to the side.
+      const wide = await p.locator("nav .dots i").first().evaluate((e) => e.parentElement.getBoundingClientRect().width);
+      assert(Math.abs(wide - Math.round(wide)) < 0.01, `a picture of the dots is ${wide} px`);
+      // Only when Marigold isn't in front does it say so in the corner; without the words if you want none.
+      const news = async (more) => { await p.evaluate((more) => window.say.sessions({ rows: window.say.rows.map((r) => (r.name === "research" ? { ...r, status: "idle", ...more } : r)) }), more); await p.waitForTimeout(700); };
+      const said = async () => (await calls(p)).filter((c) => /^note /.test(c));
+      await news({ status: "working" }); await news({ asks: true, note: "Which of the two?" });
+      assert.deepEqual(await said(), [], "nothing while you look");
+      await p.evaluate(() => (document.hasFocus = () => false));
+      await news({ status: "working" }); await news({ asks: true, note: "Which of the two?" });
+      assert.deepEqual(await said(), ["note needs research: Which of the two?"]);
+      await p.close();
+
+      // Only its subagents work: another look, that stands still. A file of a subagent opens, and closing it leads back.
+      const w = await open("?waits");
+      await row(w, "footbridge").click();
+      assert.equal(await w.locator("[role=log] .dots[data-others]").count(), 1);
+      await w.getByRole("button", { name: "Open Check the plot code" }).click();
+      const drawer = w.getByRole("dialog", { name: "Check the plot code" });
+      await drawer.locator("button.file-link, .file-link").first().click();
+      await drawer.waitFor({ state: "detached" });
+      const close = w.locator(`section[aria-label="Beside the chat"]`).getByRole("button", { name: "Close" });
+      await close.waitFor();
+      await w.screenshot({ path: `shots/agent-file-${colorScheme}.png` });
+      await close.click();
+      await drawer.waitFor();
+      await w.close();
+
+      // A lower model, and your own Markdown.
+      const l = await open("?lower");
+      await row(l, "footbridge").click();
+      await l.getByText("instead of Opus 5.6").waitFor();
+      await l.locator(".you strong", { hasText: "before" }).waitFor();
+      await l.getByText("the <div> in C:\\_site stays").waitFor();
+      await l.screenshot({ path: `shots/lower-${colorScheme}.png` });
+      await l.close();
+
+      // The notification window.
+      const n = await open("?note");
+      await n.getByText("Run git push origin fix-support?").waitFor();
+      await n.getByText("All 12 tests pass; README updated.").waitFor();
+      assert((await calls(n)).some((c) => /^note size [1-9]/.test(c)));
+      await n.screenshot({ path: `shots/note-${colorScheme}.png`, omitBackground: true });
+      await n.locator(".note[data-kind=finished]").getByRole("button", { name: "Close" }).click();
+      assert.equal(await n.locator(".note").count(), 1);
+      await n.locator(".note-go").click();
+      assert((await calls(n)).includes("note open shopfront"));
+      await n.waitForTimeout(100);
+      assert.equal((await calls(n)).at(-1), "note size 0", "empty, it goes");
+      await n.close();
+    }],
     ["runs", async () => {
     // What runs under a busy session shows under its name, with what each one does in its tooltip.
     {

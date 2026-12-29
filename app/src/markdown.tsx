@@ -54,8 +54,9 @@ const notTooDeep = () => (tree: Node) => {
 const folder = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
 
 /** `from`: the file this text is, so its relative links work. */
-export const Markdown = memo(function Markdown({ text, from }: { text: string; from?: string }) {
-  return <Boundary of={text} fallback={<p dir="auto" className="whitespace-pre-wrap select-text [overflow-wrap:anywhere]">{text}</p>}><Formatted text={text} from={from} /></Boundary>;
+/** `typed`: by a person, in the message box. */
+export const Markdown = memo(function Markdown({ text, from, typed }: { text: string; from?: string; typed?: boolean }) {
+  return <Boundary of={text} fallback={<p dir="auto" className="whitespace-pre-wrap select-text [overflow-wrap:anywhere]">{text}</p>}><Formatted text={text} from={from} typed={typed} /></Boundary>;
 });
 
 const From = createContext<string | undefined>(undefined);
@@ -91,7 +92,18 @@ const PARTS: Components = {
   pre: ({ children }) => <Code>{children}</Code>,
   table: ({ children }) => <div dir="auto" className="scroller overflow-x-auto" tabIndex={0}><table>{children}</table></div>,
 };
-const REMARK = [remarkGfm];
+/** What a person types, or pastes from a terminal, means what it looks like: each line stays a line, <div> is seen, C:\_x keeps its
+ *  backslash, a line of --- under a text doesn't turn it into a heading, and four spaces don't make it code. */
+function asTyped(this: { data: () => object }) {
+  const data = this.data() as { micromarkExtensions?: object[] };
+  (data.micromarkExtensions ??= []).push({ disable: { null: ["setextUnderline", "codeIndented", "htmlFlow", "htmlText", "characterEscape", "characterReference", "hardBreakEscape"] } });
+  return (tree: Said) => lines(tree);
+}
+interface Said { type: string; value?: string; children?: Said[] }
+function lines(n: Said) {
+  n.children = n.children?.flatMap((c) => c.type !== "text" ? (lines(c), [c]) : c.value!.split("\n").flatMap((value, i): Said[] => [...(i ? [{ type: "break" }] : []), { type: "text", value }]));
+}
+const REMARK = [remarkGfm], TYPED = [remarkGfm, asTyped];
 const REHYPE: Options["rehypePlugins"] = [notTooDeep, [rehypeHighlight, { detect: false }], directions];
 // Keep file:// and C:\ links: they open beside the chat, never as a page.
 const link = (u: string) => (/^(javascript|vbscript|data):/i.test(u.trim()) ? "" : u);
@@ -99,14 +111,14 @@ const link = (u: string) => (/^(javascript|vbscript|data):/i.test(u.trim()) ? ""
 /** Reading a text takes most of the time of drawing it, so what came out is kept: a chat you go back to is not read again. */
 const KEPT = 400;
 const done = new Map<string, ReactElement>();
-function formatted(text: string): ReactElement {
-  const had = done.get(text);
-  const it = had ?? ReactMarkdown({ children: text, remarkPlugins: REMARK, rehypePlugins: REHYPE, urlTransform: link, components: PARTS });
-  done.delete(text);
+function formatted(text: string, typed = false): ReactElement {
+  const key = typed ? `\0${text}` : text, had = done.get(key);
+  const it = had ?? ReactMarkdown({ children: text, remarkPlugins: typed ? TYPED : REMARK, rehypePlugins: REHYPE, urlTransform: link, components: PARTS });
+  done.delete(key);
   // A file shown beside the chat can be a megabyte: that one isn't worth the room.
-  if (text.length < 50_000) done.set(text, it);
+  if (text.length < 50_000) done.set(key, it);
   if (done.size > KEPT) done.delete(done.keys().next().value!);
   return it;
 }
 
-const Formatted = ({ text, from }: { text: string; from?: string }) => <From.Provider value={from}><div className="prose">{formatted(text)}</div></From.Provider>;
+const Formatted = ({ text, from, typed }: { text: string; from?: string; typed?: boolean }) => <From.Provider value={from}><div className="prose">{formatted(text, typed)}</div></From.Provider>;

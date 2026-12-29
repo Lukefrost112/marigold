@@ -1,4 +1,4 @@
-import { BubbleChatIcon, UserMultiple02Icon, LinkSquare02Icon, Add01Icon, AiBrain01Icon, FolderAddIcon, Mic01Icon, PinIcon, PinOffIcon, Settings02Icon, SmileIcon, StopIcon, SparklesIcon, ComputerTerminal01Icon, DashboardSquare02Icon, Files01Icon, Search01Icon, SidebarLeftIcon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
+import { HelpCircleIcon, BubbleChatIcon, UserMultiple02Icon, LinkSquare02Icon, Add01Icon, AiBrain01Icon, FolderAddIcon, Mic01Icon, PinIcon, PinOffIcon, Settings02Icon, SmileIcon, StopIcon, SparklesIcon, ComputerTerminal01Icon, DashboardSquare02Icon, Files01Icon, Search01Icon, SidebarLeftIcon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import { Command } from "cmdk";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -8,7 +8,7 @@ import { began, came, ended, leave, slow, useGoing } from "./commands";
 import { MenuCard } from "./menu";
 import { Ask, Conversation, Problem, Queue } from "./chat";
 import { Composer } from "./composer";
-import { applyUpdate, baseName, changes as allChanges, fileKind, found, madeBy, modelName, outputs, pressed, shortPath, sinceYours, statusLine, quiet } from "./logic";
+import { applyUpdate, baseName, changes as allChanges, fileKind, found, loweredFrom, madeBy, modelName, outputs, pressed, shortPath, sinceYours, statusLine, quiet } from "./logic";
 import { ordered, sections, step } from "./arrange";
 import { Arrange, Face, ProjectDialog } from "./projects";
 import { onward, settle } from "./focus";
@@ -23,7 +23,7 @@ import { Start } from "./start";
 import { NoSessions, OldService, OpenAgain, SetUp, useSetup } from "./first";
 import { Talks, TalksRow, useTalks } from "./talks";
 import { follow, play } from "./sounds";
-import { Settings, useUpdates, type SettingsPage } from "./settings";
+import { prefsNow, Settings, useUpdates, type SettingsPage } from "./settings";
 import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
 import { RunThere } from "./share";
@@ -34,7 +34,7 @@ import type { Act } from "./actions";
 import type { Change, ChatEvent, Found, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
 import { IconButton, Boundary, Button, Dots, Icon, State, Tip } from "./ui";
 
-interface Chat { session: string; missing: boolean; items: Item[]; earlier: boolean; queue: string[]; wordless: number; model: string | null; stamp: Stamp | null; /** From this one of `items` on it came while you were in another session. */ news?: number }
+interface Chat { session: string; missing: boolean; items: Item[]; earlier: boolean; queue: string[]; wordless: number; tokens: number; model: string | null; stamp: Stamp | null; /** From this one of `items` on it came while you were in another session. */ news?: number }
 
 function useNow(): number {
   const [now, set] = useState(Date.now);
@@ -86,7 +86,11 @@ export function App() {
   useEffect(() => setVoiceNames([...(data?.rows ?? []).map((r) => r.name), ...(data?.projects ?? []).map((p) => p.name)]), [data]);
   const setup = useSetup();
   const looksAt = useRef<string | null>(null);
-  const listen = useRef(follow((s) => void play(s), (name) => document.hasFocus() && looksAt.current === name));
+  const listen = useRef(follow((s) => void play(s), (name) => document.hasFocus() && looksAt.current === name, (r, kind) => {
+    // As long as Marigold is in front, its list says it.
+    const p = prefsNow();
+    if (p.notify && !document.hasFocus() && (kind !== "finished" || p.notifyDone)) void bridge.notify({ name: r.name, kind, text: p.notifyText ? (kind === "needs" ? statusLine(r) : r.note.replaceAll("_", " ")) : "" }).catch(() => {});
+  }));
   useEffect(() => listen.current(data), [data]);
   const now = useNow();
   const [selected, setSelected] = useState<string | null>(() => localStorage.getItem("selected"));
@@ -151,7 +155,9 @@ export function App() {
     setPalette(true);
   }, []);
   useEffect(() => (palette ? () => settle(before.current) : undefined), [palette]);
+  const backTo = useRef<typeof agentView>(null);
   const show = useCallback((o: View) => {
+    backTo.current = null;
     opener.current = document.activeElement;
     setSide(o);
     setBetween(false);
@@ -159,7 +165,9 @@ export function App() {
   }, [setTerminal]);
   const hideSide = useCallback(() => {
     setSide(null);
-    settle(opener.current);
+    if (backTo.current) setAgentView(backTo.current);
+    else settle(opener.current);
+    backTo.current = null;
   }, []);
   const [tab, setTab] = useState<TermTab>("mine");
   // The shell takes the keyboard only when you ask for it. Changing the session must
@@ -233,8 +241,8 @@ export function App() {
     const grew = e.update ? from + e.update.items.length > had.length : false;
     const news = e.first ? (had.length && grew ? had.length : undefined) : old?.news;
     const now: Chat = e.missing || !e.update
-      ? { session: e.session, missing: e.missing, items: [], earlier: false, queue: [], wordless: 0, model: null, stamp: null }
-      : { session: e.session, missing: false, items: e.update.items.length || from < had.length ? applyUpdate(had, e.update) : had, earlier: e.update.earlier, queue: e.update.queue ?? [], wordless: e.update.wordless ?? 0, model: e.update.model ?? old?.model ?? null, stamp: e.stamp ?? old?.stamp ?? null, news };
+      ? { session: e.session, missing: e.missing, items: [], earlier: false, queue: [], wordless: 0, model: null, tokens: 0, stamp: null }
+      : { session: e.session, missing: false, items: e.update.items.length || from < had.length ? applyUpdate(had, e.update) : had, earlier: e.update.earlier, queue: e.update.queue ?? [], wordless: e.update.wordless ?? 0, tokens: e.update.tokens ?? 0, model: e.update.model ?? old?.model ?? null, stamp: e.stamp ?? old?.stamp ?? null, news };
     kept.current.delete(e.session); // the last one looked at stands last
     kept.current.set(e.session, now);
     if (kept.current.size > 12) kept.current.delete(kept.current.keys().next().value!);
@@ -443,6 +451,10 @@ export function App() {
   const model = chat?.model ? modelName(chat.model) : row?.agent === "gemini" ? t.agents.gemini : "";
   // Its menu opens over the agent's prompt, so there has to be one.
   const canType = !!row && (row.agent === "claude" || row.agent === "gemini") && !locked && row.status === "idle" && !menu;
+  const lower = useMemo(() => loweredFrom(items ?? [], chat?.model), [items, chat?.model]);
+  useEffect(() => bridge.onGo(choose), [choose]);
+  // A file that a subagent names opens where all files do. The drawer would cover it, so that makes room, and comes back when you close the file.
+  const openFrom = (a: NonNullable<typeof agentView>) => ({ ...open, file: (path: string) => (setAgentView(null), a.session === row?.name ? (open.file(path), (backTo.current = a)) : void bridge.openOutside(path).catch((e) => setError(String(e)))) });
   const openWork = (which: Which) => setAgentView({ session: row!.name, which });
   const folders = useMemo(() => new Set(rows.map((r) => r.cwd)), [rows]);
   // One of Gemini's menus counts as waiting for its service; here it is the menu that you opened.
@@ -477,9 +489,9 @@ export function App() {
       <div className="room">
         <Sidebar talks={talked.length > 0 && <TalksRow last={talked.at(-1)!} on={between} folded={folded} now={now} onOpen={() => (setBetween(true), setPeek(false))} />} data={data} selected={between ? null : selected} folded={folded} lost={unanswered} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={(p) => setSettings(p ?? "general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
         {!folded && <Edge onWidth={setListWidth} />}
-        <Leaving turns of={agentView && rows.some((r) => r.name === agentView.session) ? agentView : null}>{(a, open) => {
+        <Leaving turns of={agentView && rows.some((r) => r.name === agentView.session) ? agentView : null}>{(a, shown) => {
           const of = rows.find((r) => r.name === a.session);
-          return of && <Details open={open} session={of} which={a.which} now={now} onOpen={(which) => setAgentView({ session: a.session, which, from: a.which })} onBack={a.from && (() => setAgentView({ session: a.session, which: a.from! }))} onClose={() => setAgentView(null)} />;
+          return of && <Open.Provider value={openFrom(a)}><Details open={shown} session={of} which={a.which} now={now} onOpen={(which) => setAgentView({ session: a.session, which, from: a.which })} onBack={a.from && (() => setAgentView({ session: a.session, which: a.from! }))} onClose={() => setAgentView(null)} /></Open.Provider>;
         }}</Leaving>
         {acts.dialog}
         <Leaving of={editing}>{(p, open) => <ProjectDialog open={open} project={p === "new" ? undefined : p} onClose={() => setEditing(null)} />}</Leaving>
@@ -505,7 +517,7 @@ export function App() {
                       <Face row={row} />
                       <div>
                         <h1 className="cut" dir="auto">{row.name}</h1>
-                        <small className="cut" title={row.cwd}>{model && canType ? <><button type="button" className="model" aria-label={t.changeModelNow(model)} title={t.changeModelNow(model)} onClick={changeModel}>{model}</button>{t.agentIn("", shortPath(row.cwd))}</> : t.agentIn(model || t.agents[row.agent], shortPath(row.cwd))}</small>
+                        <small className="cut" title={row.cwd}>{model && canType ? <><button type="button" className="model" aria-label={t.changeModelNow(model)} title={t.changeModelNow(model)} onClick={changeModel}>{model}</button>{lower && <b className="instead">{t.loweredHere(modelName(lower))}</b>}{t.agentIn("", shortPath(row.cwd))}</> : <>{model || t.agents[row.agent]}{lower && <b className="instead">{t.loweredHere(modelName(lower))}</b>}{t.agentIn("", shortPath(row.cwd))}</>}</small>
                       </div>
                       {wide && <Flip name={t.overview} keys="Ctrl+I" i={DashboardSquare02Icon} on={showOverview} onClick={() => shortcut("i")} />}
                       {(first || side) && <Flip name={t.files} more={files.length ? t.nChanged(files.length) : undefined} keys="Ctrl+." i={Files01Icon} on={side !== null && !terminal} onClick={() => shortcut(".")} />}
@@ -522,12 +534,13 @@ export function App() {
                         {row.agent === "other" && <Button className="soft mt-4" onClick={() => (pickTab("claude", false), setSide(null), setTerminal(() => true))}>{t.showScreen}</Button>}
                       </Empty>
                     ) : (
-                      <Boundary of={items} fallback={<Empty title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} running={running} sent={onWay.find((w) => !w.queued)?.at} jump={jump} news={news} own /></Boundary>
+                      <Boundary of={items} fallback={<Empty title={t.notDrawn} text={t.notDrawnText} />}><Conversation key={row.name} items={items ?? []} loading={!items} earlier={chat?.earlier ?? false} row={row} now={now} running={running} sent={onWay.find((w) => !w.queued)?.at} jump={jump} news={news} own tokens={chat?.tokens} /></Boundary>
                     )}
                     <div className="dock">
                       <Opens>{unanswered && <p role="status" className="strip" title={data?.error ?? undefined}><Dots />{t.reconnecting}</p>}</Opens>
                       <Opens>{error && <Problem onClose={() => (setError(null), settle())}>{error}</Problem>}</Opens>
                       <Opens>{waiting && question && <Ask name={row.name} agent={t.agents[row.agent]} question={question} items={items ?? []} locked={locked} onError={setError} />}</Opens>
+                      <Opens>{row.asks && <p className="strip asks"><Icon i={HelpCircleIcon} /><span className="min-w-0 flex-1">{t.asksYou}</span><Button onClick={() => void bridge.letBe(row.name).then(() => settle())}>{t.letBe}</Button></p>}</Opens>
                       <Opens>{unreadable && <p className="strip bg-(--tint)">{t.unreadable(statusLine(row), row.name)}</p>}</Opens>
                       <Opens>{!waiting && menu && <MenuCard name={row.name} agent={t.agents[row.agent]} title={shown.at(-1)?.input} menu={menu} onMenu={turn} onError={setError} />}</Opens>
                       <Strip show={!showOverview} key={`runs ${row.name}`} row={row} now={now} onOpen={openWork} />

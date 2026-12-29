@@ -33,7 +33,12 @@ pub enum ChatItem {
     Tool(ToolCall),
     Advice(crate::transcript::Advice),
     /// A quiet line: an interruption, a summary.
-    Note { text: String },
+    Note {
+        text: String,
+        /// Another model answers from here on. A window that doesn't know this shows the text.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model: Option<crate::transcript::Switched>,
+    },
     /// "/model opus" or "! ls", and what it said (Claude Code writes a "!" down only when it has ended).
     Command { input: String, output: Option<String>, cut: bool },
 }
@@ -132,7 +137,7 @@ fn user_item(t: &Text) -> Option<ChatItem> {
         }
     }
     let s = text.trim();
-    let note = |text: String| Some(ChatItem::Note { text });
+    let note = |text: String| Some(ChatItem::Note { text, model: None });
     let command = |input: String| Some(ChatItem::Command { input, output: None, cut: false });
     if let Some(cmd) = between(s, "command-name") {
         return command(format!("{cmd} {}", between(s, "command-args").unwrap_or("")).trim().to_string());
@@ -174,7 +179,8 @@ pub fn chat_item(i: &Item) -> Option<ChatItem> {
         }),
         Item::Reply(t) => Some(ChatItem::Reply(t.clone())),
         Item::Tool(c) => Some(ChatItem::Tool(c.clone())),
-        Item::Note(t) => Some(ChatItem::Note { text: t.text.clone() }),
+        Item::Note(t) => Some(ChatItem::Note { text: t.text.clone(), model: None }),
+        Item::Switched(s) => Some(ChatItem::Note { text: format!("{} → {}", s.from, s.to), model: Some(s.clone()) }),
         Item::Advice(a) => Some(ChatItem::Advice(a.clone())),
     }
 }
@@ -191,6 +197,8 @@ pub struct Update {
     /// Waiting too, but its words are nowhere before Claude reads it: sent by another agent, or by remote control and
     /// not on the screen ([`queued_on_screen`]).
     pub wordless: usize,
+    /// Written in this turn so far, in tokens.
+    pub tokens: u64,
     /// Who answered last ("claude-opus-5-5").
     pub model: Option<String>,
 }
@@ -202,6 +210,8 @@ struct Queue {
     waiting: Vec<Waiting>,
     /// agy's, which is only on its screen.
     on_screen: Vec<String>,
+    /// What the last "dequeue" took and where it stood, until the message itself says which one it was.
+    taken: Option<(usize, Waiting)>,
 }
 
 struct Waiting {
@@ -244,7 +254,31 @@ fn same_words(a: &str, b: &str) -> bool {
 }
 
 impl Queue {
+    /// "dequeue" doesn't say which one Claude took, and it need not be the oldest: your message goes before a note that waited
+    /// longer. The message that starts the turn comes next, and says it.
+    fn started(&mut self, line: &str) {
+        if self.taken.is_none() || !line.contains("\"type\":\"user\"") {
+            return;
+        }
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { return };
+        if v.get("type").and_then(serde_json::Value::as_str) != Some("user") || v.get("promptSource").is_none() {
+            return;
+        }
+        let Some((at, was)) = self.taken.take() else { return };
+        let said = match v.pointer("/message/content") {
+            Some(serde_json::Value::String(s)) => s.clone(),
+            Some(serde_json::Value::Array(b)) => b.iter().filter_map(|b| b.get("text")?.as_str()).collect::<Vec<_>>().join("\n"),
+            _ => return,
+        };
+        let is = |w: &Waiting| w.text.as_deref().or(w.seen.as_deref()).is_some_and(|t| same_words(t, &said));
+        if !is(&was) && let Some(i) = self.waiting.iter().position(is) {
+            self.waiting.remove(i);
+            self.waiting.insert(at.min(self.waiting.len()), was);
+        }
+    }
+
     fn line(&mut self, line: &str) {
+        self.started(line);
         if !line.contains("\"queue-operation\"") {
             return;
         }
@@ -256,7 +290,10 @@ impl Queue {
         let text = field("content");
         match field("operation") {
             Some("enqueue") => self.waiting.push(Waiting { text: text.map(str::to_string), at: field("timestamp").and_then(crate::transcript::parse_iso_ms).unwrap_or(0), seen: None }),
-            Some("dequeue") if !self.waiting.is_empty() => drop(self.waiting.remove(0)),
+            Some("dequeue") if !self.waiting.is_empty() => {
+                let yours = self.waiting.iter().position(|w| w.text.as_deref().is_some_and(|t| !t.starts_with('<'))).unwrap_or(0);
+                self.taken = Some((yours, self.waiting.remove(yours)));
+            }
             // By its text; an entry that came without one is taken out by the text it had after all.
             Some("remove") => {
                 let find = |is: &dyn Fn(&Waiting) -> bool| self.waiting.iter().position(is);
@@ -267,7 +304,10 @@ impl Queue {
                 at.map(|i| self.waiting.remove(i));
             }
             // Taken back into the prompt with the up key.
-            Some("popAll") => self.waiting.clear(),
+            Some("popAll") => {
+                self.waiting.clear();
+                self.taken = None;
+            }
             _ => {}
         }
     }
@@ -322,7 +362,7 @@ pub struct Tail {
     /// A subagent's own transcript: every line is a sidechain one, and they are its words.
     side: bool,
     queue: Queue,
-    sent_queue: (Vec<String>, usize),
+    sent_queue: (Vec<String>, usize, u64),
 }
 
 impl Tail {
@@ -420,7 +460,7 @@ impl Tail {
     pub fn poll(&mut self) -> Option<Update> {
         let mut changed = self.take_in() == Some(true);
         changed |= std::mem::take(&mut self.first);
-        let queue = (self.queue.shown(), self.queue.wordless(crate::live::now_ms()));
+        let queue = (self.queue.shown(), self.queue.wordless(crate::live::now_ms()), self.transcript.spent);
         changed |= queue != self.sent_queue;
         if !changed {
             return None;
@@ -431,7 +471,7 @@ impl Tail {
         let items = now[from..].to_vec();
         self.sent = now;
         self.given += 1;
-        Some(Update { from, items, earlier: self.earlier, queue: queue.0, wordless: queue.1, model: self.transcript.model.clone() })
+        Some(Update { from, items, earlier: self.earlier, queue: queue.0, wordless: queue.1, tokens: queue.2, model: self.transcript.model.clone() })
     }
 
     /// The next part of the file: whether it changed what is shown; `None` when there is nothing new in it.
@@ -1548,7 +1588,7 @@ mod tests {
         ].join("\n"));
         let items: Vec<ChatItem> = t.items.iter().filter_map(chat_item).collect();
         let you = |s: &str| ChatItem::You { text: s.into(), cut: false, from: None, pics: vec![] };
-        let note = |s: &str| ChatItem::Note { text: s.into() };
+        let note = |s: &str| ChatItem::Note { text: s.into(), model: None };
         assert_eq!(items, [you("first"), note("Earlier conversation summarised"), you("look: \nline one"), ChatItem::Command { input: "! ls".into(), output: None, cut: false }]);
     }
 
@@ -1715,6 +1755,24 @@ mod tests {
         let mixed = "! echo hi\n❯ /context\n  ⎿  Queued · ctrl+x ctrl+s to send now\n";
         assert_eq!(queued_on_screen(mixed), ["! echo hi", "/context"]);
         assert_eq!(queued_on_screen("❯ an old prompt\n  ⎿  Interrupted\n\n❯ \n"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_message_that_claude_took_before_an_older_note_waits_no_more() {
+        let q = |op: &str, more: &str| format!(r#"{{"type":"queue-operation","operation":"{op}","timestamp":"2026-12-20T08:00:00.000Z"{more}}}"#);
+        let said = |t: &str| format!(r#"{{"type":"user","promptSource":"queued","message":{{"role":"user","content":"{t}"}}}}"#);
+        let note = r#"<task-notification> x"#;
+        let run = |lines: &[String]| { let mut w = Queue::default(); lines.iter().for_each(|l| w.line(l)); w };
+        let (a, b, n) = (q("enqueue", r#","content":"answer him""#), q("enqueue", r#","content":"then push""#), q("enqueue", &format!(r#","content":"{note}""#)));
+        // As it was on 28 December: the note first, the message after it.
+        let w = run(&[n.clone(), a.clone(), q("dequeue", ""), said("answer him")]);
+        assert!(w.shown().is_empty() && w.waiting.len() == 1);
+        // The note was taken after all: the message still waits, in its place.
+        let w = run(&[a.clone(), n, b, q("dequeue", ""), said(note)]);
+        assert_eq!(w.shown(), ["answer him", "then push"]);
+        // A tool's result between the two says nothing about it.
+        let w = run(&[a, q("dequeue", ""), r#"{"type":"user","message":{"content":[]}}"#.into()]);
+        assert!(w.shown().is_empty() && w.taken.is_some());
     }
 
     #[test]

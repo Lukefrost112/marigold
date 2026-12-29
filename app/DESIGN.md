@@ -310,3 +310,21 @@ It looks again every four seconds, so nobody presses "Try again". `?setup=no-cla
 - **Never write into Claude Code's settings unasked.** Without its hooks the window can't tell who needs you; it says so above the list and
   offers the switch. The same switch takes them out, and a copy of the file stays beside it.
 - **What isn't set up isn't there**: Gemini, talking, the feed, the limits. No grey promises.
+
+## Who works, who waits, and telling you (29 Dec)
+
+- **Claude that waits for its subagents doesn't look like Claude that thinks.** "It's the same thing and it messes with my head." Thinking
+  moves: bodies on an orbit, or one of six things that turn in space (`scripts/shapes.mjs`), another one each minute. Waiting for others
+  stands still: three small lights that take turns, and "Waiting for 2 subagents". All of it grey.
+- **The dots keep their size at every text size** (`--size`): a strip of pictures only holds still when each is a whole number of pixels.
+- **A question at the end of an answer needs you too**, though no menu is open: the row goes to the top in yellow with the question as its
+  line, and the message box stays open. "No reply needed" puts it back. What counts is in `question_in` (`live.rs`): the last thing said, with
+  at most its choices under it.
+- **Notifications are Marigold's own** (`notes.tsx`): a card for each session at the corner of the screen, which one it is, what kind of news, and
+  its words. Yellow only on the one that needs you. They never take the keyboard, stay 14 s when something waits and 7 s when it is done, longer
+  under the pointer, and go when it is answered elsewhere. None while Marigold is in front, nor over a game, a film or a presentation.
+  A session has one card: what is new in it takes the place of what was there.
+- **A lower model is said twice**: where it happened, and beside the model's name for as long as it answers. In red, not yellow: it is
+  something to know, and nothing waits.
+- **+ and − are lines of the file**, counted in the whole change, also where only its beginning is shown.
+- **Your own messages are Markdown as well**, but what you typed keeps its lines, and `<div>` or `C:\_x` stay what they are.

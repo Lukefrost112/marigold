@@ -37,6 +37,10 @@ const rows: Row[] = [
 const tool = (id: string, name: string, summary: string, detail: string, result: string | null, error = false, more: Partial<ToolItem> = {}): Item => ({
   kind: "tool", id, name, summary, detail: { text: detail, cut: false }, files: /file_path": "([^"]+)/.exec(detail)?.slice(1) ?? [], made: null, ...more, result: result === null ? null : { text: { text: result, cut: false }, error, images: 0 },
 });
+/** ?asks: one ends its answer with a question. ?waits: Claude only waits for its subagents. */
+if (location.search.includes("asks")) Object.assign(rows[2]!, { asks: true, note: "All 12 tests pass. Shall I push it to the branch?" });
+if (location.search.includes("waits")) Object.assign(rows[0]!, { tool: "Agent", activity: "Agent: Check the plot code", doing: null });
+let noted = false;
 let hooks_ = !location.search.includes("nohooks");
 /** ?arranged: a sidebar somebody has put in order. */
 let projects: Project[] = [];
@@ -68,6 +72,8 @@ const chat: Item[] = [
 ];
 // ?ticks: a question of Gemini's where several may be chosen, then "Write-in...".
 const TICKS = (on: number[]): Question => ({ text: "Question 1/2: Which drinks would you like?", pointer: 0, anchor: `ticks ${on}`, choices: [...["tea", "coffee", "water"].map((l, i) => ({ key: `${i + 1}`, label: `[${on.includes(i) ? "x" : " "}] ${l}`, detail: "" })), { key: "4", label: "Write-in...", detail: "" }, { key: "enter", label: "Next", detail: "" }] });
+// ?lower: a lower model took over, and a message that was typed in Markdown.
+if (location.search.includes("lower")) chat.splice(-1, 0, { kind: "note", text: "", model: { from: "claude-opus-5-6", to: "claude-opus-4-8", lowered: true } }, { kind: "you", cut: false, from: null, text: "Two things **before** you go on:\n- keep `solver.rs` as it is\n- the <div> in C:\\_site stays\nand then\nrun it again" });
 let ticked: number[] = [];
 const question: Question = {
   text: "Bash command\n\ngit push origin fix-support\nPush the branch\n\nDo you want to proceed?",
@@ -202,7 +208,7 @@ export const fake: Bridge = {
         return onMenu?.({ session: name, menu: null });
       }
       const items = name === "footbridge" ? chat : name === "shopfront" ? [...chat.slice(1, 8), tool("8", "Bash", "Push the branch", "git push origin fix-support", null)] : chat.slice(1, 8);
-      onChat?.({ session: name, generation: g, first: true, stamp: [1, 1], missing: r.agent === "other", update: r.agent === "gemini" ? { model: "gemini-4-neon-high", from: 0, items: geminiSaid, earlier: false, queue: [], wordless: 0 } : r.agent === "claude" ? { model: "claude-opus-5-5", from: 0, items, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: name === "footbridge" && location.search.includes("phone") ? 1 : 0 } : null });
+      onChat?.({ session: name, generation: g, first: true, stamp: [1, 1], missing: r.agent === "other", update: r.agent === "gemini" ? { model: "gemini-4-neon-high", from: 0, items: geminiSaid, earlier: false, queue: [], wordless: 0 } : r.agent === "claude" ? { model: location.search.includes("lower") ? "claude-opus-4-8" : "claude-opus-5-5", tokens: 3400, from: 0, items, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: name === "footbridge" && location.search.includes("phone") ? 1 : 0 } : null });
       onQuestion?.({ session: name, question: r.status === "waiting" ? question : name === "research" && location.search.includes("ticks") ? TICKS(ticked) : null });
       onMenu?.({ session: name, menu: null });
     }, 10);
@@ -530,6 +536,13 @@ export const fake: Bridge = {
   onVoiceTrouble: (f) => ((onTrouble = f), () => {}),
   onMaximized: () => () => {},
   onBar: (f) => (f(true), () => {}),
+  letBe: async (name) => { delete rows.find((r) => r.name === name)!.asks; calls.push(`let be ${name}`); onSessions?.({ rows: rows.map((r) => ({ ...r })), projects, error: null, can_type: true }); },
+  notify: async (n) => void calls.push(`note ${n.kind} ${n.name}: ${n.text}`),
+  notes: async () => (noted ? [] : ((noted = true), [{ name: "shopfront", kind: "needs", text: "Run git push origin fix-support?" }, { name: "notes", kind: "finished", text: "All 12 tests pass; README updated." }])),
+  noteSize: async (h) => void calls.push(`note size ${Math.round(h)}`),
+  noteOpen: async (name) => void calls.push(`note open ${name}`),
+  onNote: () => () => {},
+  onGo: (f) => (((window as unknown as { go?: typeof f }).go = f), () => {}),
   openLink: async (url) => void calls.push(`open ${url}`),
   hideBar: async () => void calls.push("hide"),
   onSessions: (f) => ((onSessions = f), () => {}),

@@ -42,13 +42,15 @@ export function Tip({ text, side = "bottom", children }: { text: ReactNode; side
 const inStep = (e: HTMLElement | null) => e?.getAnimations?.({ subtree: true }).forEach((a) => (a.startTime = 0));
 /** Something is going on: three bodies that circle each other (orbit.svg). */
 /** `still`: nothing has come from it for a while. */
-export function Dots({ label, still }: { label?: string; still?: boolean }) {
-  return <span ref={inStep} className="dots" data-still={still || undefined} role={label ? "img" : undefined} aria-label={label} aria-hidden={!label}><i /></span>;
+/** `others`: it waits, and what it has sent out works: three lights that take turns, and nothing travels. `shape`: a bigger one, in space (scripts/shapes.mjs). */
+export function Dots({ label, still, others, shape }: { label?: string; still?: boolean; others?: boolean; shape?: string }) {
+  if (others) return <span ref={inStep} className="dots" data-others role={label ? "img" : undefined} aria-label={label} aria-hidden={!label}><b /><b /><b /></span>;
+  return <span ref={inStep} className="dots" data-shape={shape} data-still={still || undefined} role={label ? "img" : undefined} aria-label={label} aria-hidden={!label}><i /></span>;
 }
 
 /** A session's state as a shape, not only a colour. One that has ended has none. `finished`: a moment ago, so the tick draws itself. */
-export const State = ({ status, finished, failed, still }: { status: Status; finished?: boolean; /** At its prompt because of an error. */ failed?: boolean; still?: boolean }) => (
-  <span className="state" data-failed={(status === "idle" && failed) || undefined} data-finished={(status === "idle" && finished && !failed) || undefined}>{status === "waiting" ? <Icon i={HelpCircleIcon} /> : status === "working" ? <Dots still={still} /> : status === "idle" && <Icon i={failed ? Alert02Icon : Tick02Icon} />}</span>
+export const State = ({ status, finished, failed, still, others }: { status: Status; others?: boolean; finished?: boolean; /** At its prompt because of an error. */ failed?: boolean; still?: boolean }) => (
+  <span className="state" data-failed={(status === "idle" && failed) || undefined} data-finished={(status === "idle" && finished && !failed) || undefined}>{status === "waiting" ? <Icon i={HelpCircleIcon} /> : status === "working" ? <Dots still={still} others={others} /> : status === "idle" && <Icon i={failed ? Alert02Icon : Tick02Icon} />}</span>
 );
 
 /** What breaks in here takes only this down, not the window. `of`: what is drawn; another one gets a new try. */

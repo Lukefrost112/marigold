@@ -32,6 +32,8 @@ pub enum Item {
     Note(Text),
     /// It asked the stronger model that watches over it.
     Advice(Advice),
+    /// Another model answers from here on.
+    Switched(Switched),
 }
 
 /// A message, and the pictures that came with it (their paths).
@@ -55,6 +57,15 @@ pub struct Advice {
     pub failed: bool,
     /// What it said. Claude Code keeps most of them encrypted: then there is none.
     pub text: Option<Text>,
+}
+
+/// From one model to another, as Claude Code writes them down. `lowered`: it did that by itself, because the first one
+/// refused; else somebody chose it, or it went back.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+pub struct Switched {
+    pub from: String,
+    pub to: String,
+    pub lowered: bool,
 }
 
 /// Text cut to [`KEEP_CHARS`]; `cut` says whether anything was dropped.
@@ -83,6 +94,9 @@ pub struct ToolCall {
     /// What it was asked to do, in full: the command, the change as `-`/`+`
     /// lines, or the input as JSON.
     pub detail: Text,
+    /// How many lines came and went in the file, when it is a change. Counted in all of it, also when `detail` is cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<(usize, usize)>,
     /// The files it is about, as the session names them.
     pub files: Vec<String>,
     /// Something made to be looked at: a published page, files sent to the person.
@@ -117,6 +131,10 @@ pub struct Transcript {
     pub last_ms: Option<u64>,
     /// The model of its last answer, as Claude Code writes it down ("claude-opus-5-5").
     pub model: Option<String>,
+    /// What was written since the last message that started a turn, in tokens. Claude Code writes the sum of an answer in each of its
+    /// records, so an answer counts once.
+    pub spent: u64,
+    spent_in: String,
     /// Lines that were not JSON (only the half-written last one, normally).
     pub bad_lines: usize,
     /// agy's tool calls still without a result, oldest first: its results come in that order, without an id.
@@ -173,8 +191,15 @@ impl Transcript {
         let content = v.get("message").and_then(|m| m.get("content"));
         let before = (self.items.len(), self.results());
         // "<synthetic>": Claude Code's own words, an error for one.
-        if kind == "assistant" && let Some(m) = v.get("message").and_then(|m| m.get("model")).and_then(Value::as_str).filter(|m| !m.starts_with('<')) && self.model.as_deref() != Some(m) {
-            self.model = Some(m.into());
+        if kind == "assistant" && let Some(m) = v.get("message").and_then(|m| m.get("model")).and_then(Value::as_str).filter(|m| !m.starts_with('<')) {
+            self.answers(m, false);
+        }
+        if kind == "assistant" && let (Some(id), Some(n)) = (v.pointer("/message/id").and_then(Value::as_str), v.pointer("/message/usage/output_tokens").and_then(Value::as_u64)) && self.spent_in != id {
+            self.spent_in = id.into();
+            self.spent += n;
+        }
+        if kind == "user" && v.get("promptSource").is_some() {
+            self.spent = 0;
         }
         match (kind, content) {
             // What Claude Code wrote down to continue a conversation that got too long: not something a person said.
@@ -186,13 +211,25 @@ impl Transcript {
                 let paths = b.iter().filter_map(|b| b.get("text")?.as_str()?.strip_prefix("[Image: source: ")?.strip_suffix(']'));
                 self.pictures(paths.map(String::from).collect());
             }
-            ("user", Some(c)) if !v.get("isMeta").and_then(Value::as_bool).unwrap_or(false) => self.user(c),
+            ("user", Some(c)) if !v.get("isMeta").and_then(Value::as_bool).unwrap_or(false) => {
+                self.user(c);
+                self.patched(c, &v);
+            }
             ("assistant", Some(c)) => self.assistant(c, &v),
             // Most slash commands, and what they say.
             ("system", _) => {
                 let said = v.get("content").and_then(Value::as_str).unwrap_or("");
                 match v.get("subtype").and_then(Value::as_str) {
                     Some("local_command") => self.user_text(said),
+                    Some("model_refusal_fallback") => {
+                        let model = |k: &str| v.get(k).and_then(Value::as_str).filter(|m| !m.is_empty());
+                        if let Some(to) = model("fallbackModel") {
+                            if let Some(from) = model("originalModel") {
+                                self.model = Some(from.into());
+                            }
+                            self.answers(to, true);
+                        }
+                    }
                     // "/remote-control is active", with its link: comes after that command's empty output.
                     Some("bridge_status") => self.user_text(&format!("<local-command-stdout>{said}</local-command-stdout>")),
                     // The only trace of a command that doesn't exist.
@@ -217,6 +254,29 @@ impl Transcript {
             _ => {}
         }
         before != (self.items.len(), self.results())
+    }
+
+    /// `m` answers now. The first one of a conversation is no news.
+    fn answers(&mut self, m: &str, lowered: bool) {
+        if self.model.as_deref() == Some(m) {
+            return;
+        }
+        if let Some(from) = self.model.replace(m.into()) {
+            self.items.push(Item::Switched(Switched { from, to: m.into(), lowered }));
+        }
+    }
+
+    /// The result of a change has what became of the file: truer than what was asked for (all places of a word, a file that was
+    /// there before).
+    fn patched(&mut self, c: &Value, record: &Value) {
+        let Some(hunks) = record.pointer("/toolUseResult/structuredPatch").and_then(Value::as_array).filter(|h| !h.is_empty()) else { return };
+        let ids: Vec<&str> = c.as_array().into_iter().flatten().filter_map(|b| b.get("tool_use_id")?.as_str()).collect();
+        let [id] = ids[..] else { return };
+        let all = || hunks.iter().filter_map(|h| h.get("lines")?.as_array()).flatten().filter_map(Value::as_str);
+        let count = |sign: char| all().filter(|l| l.starts_with(sign)).count();
+        if let Some(Item::Tool(t)) = self.open.get(id).and_then(|&i| self.items.get_mut(i)) {
+            t.lines = Some((count('+'), count('-')));
+        }
     }
 
     /// What came to items that were there already.
@@ -311,7 +371,8 @@ impl Transcript {
                         self.open.insert(id.clone(), self.items.len());
                     }
                     let (files, made) = outputs(&name, input);
-                    self.items.push(Item::Tool(ToolCall { id, name, summary, detail, files, made, result: None }));
+                    let lines = lines(input);
+                    self.items.push(Item::Tool(ToolCall { id, name, summary, detail, lines, files, made, result: None }));
                 }
                 // The advisor runs at Anthropic: other blocks than a tool of this computer.
                 Some("server_tool_use") if b.get("name").and_then(Value::as_str) == Some("advisor") => {
@@ -415,7 +476,7 @@ impl Transcript {
                         _ => summarize(&name, &input),
                     };
                     let (files, made) = outputs(&name, &input);
-                    self.items.push(Item::Tool(ToolCall { id, name, summary, detail: Text::new(&detail(&input)), files, made, result: None }));
+                    self.items.push(Item::Tool(ToolCall { id, name, summary, detail: Text::new(&detail(&input)), lines: lines(&input), files, made, result: None }));
                 }
             }
             "GENERIC" => {
@@ -458,7 +519,8 @@ fn agy_tool(call: &Value) -> (String, Value) {
     (name.into(), Value::Object(input))
 }
 
-/// agy's own record of conversation `id`: `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`.
+/// agy's own record of conversation `id`: `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`.
+/// The `transcript.jsonl` beside it has the same records with every long text cut off; older conversations have only that one.
 pub fn agy_file(id: &str) -> PathBuf {
     agy_file_in(&agy_brain(), id)
 }
@@ -468,7 +530,9 @@ pub fn agy_brain() -> PathBuf {
 }
 
 pub fn agy_file_in(brain: &Path, id: &str) -> PathBuf {
-    brain.join(id).join(".system_generated/logs/transcript.jsonl")
+    let logs = brain.join(id).join(".system_generated/logs");
+    let full = logs.join("transcript_full.jsonl");
+    if full.is_file() { full } else { logs.join("transcript.jsonl") }
 }
 
 fn outputs(tool: &str, input: &Value) -> (Vec<String>, Option<Made>) {
@@ -519,6 +583,18 @@ fn detail(input: &Value) -> String {
     } else {
         serde_json::to_string_pretty(input).unwrap_or_default()
     }
+}
+
+/// How many lines a change adds and takes away. What the old and the new text both begin and end with did not change.
+fn lines(input: &Value) -> Option<(usize, usize)> {
+    let s = |k: &str| input.get(k).and_then(Value::as_str);
+    if let (Some(old), Some(new)) = (s("old_string"), s("new_string")) {
+        let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+        let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+        return Some((new.len() - head - tail, old.len() - head - tail));
+    }
+    s("file_path").and(s("content")).map(|text| (text.lines().count(), 0))
 }
 
 /// One line about a tool call's input: the usual description (command,
@@ -780,5 +856,53 @@ mod tests {
             println!("{} items, {} tools, {} without result, {} results in file, {} open, {} slipped, bad {}", t.items.len(), tools.len(), without, generic, t.agy_open.len(), slipped, t.bad_lines);
             assert_eq!(slipped, 0);
         }
+    }
+
+    #[test]
+    fn a_change_is_counted_in_the_file_and_not_in_what_is_shown() {
+        let long = "x\n".repeat(20_000);
+        let call = |id: &str, name: &str, input: Value| json!({"type":"assistant","message":{"model":"claude-opus-5-6","content":[{"type":"tool_use","id":id,"name":name,"input":input}]}}).to_string();
+        let came = |id: &str, r: Value| json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":id,"content":"ok"}]},"toolUseResult":r}).to_string();
+        let t = Transcript::from_text(&[
+            call("a", "Write", json!({"file_path":"/a.c","content":long})),
+            call("b", "Edit", json!({"file_path":"/a.c","old_string":"one\ntwo\nthree","new_string":"one\n2\n2b\nthree"})),
+            call("c", "Edit", json!({"file_path":"/a.c","old_string":"x","new_string":"y","replace_all":true})),
+            came("c", json!({"structuredPatch":[{"lines":["-x","+y"," z"]},{"lines":["-x","+y"]}]})),
+            call("d", "Bash", json!({"command":"ls"})),
+        ].join("\n"));
+        let got: Vec<_> = t.items.iter().map(|i| match i { Item::Tool(c) => (c.lines, c.detail.cut), _ => panic!() }).collect();
+        assert_eq!(got, [(Some((20_000, 0)), true), (Some((2, 1)), false), (Some((2, 2)), false), (None, false)]);
+    }
+
+    #[test]
+    fn gemini_has_a_record_with_everything_in_it() {
+        let brain = std::env::temp_dir().join(format!("marigold-brain-{}", std::process::id()));
+        let logs = brain.join("c1/.system_generated/logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        assert!(agy_file_in(&brain, "c1").ends_with("transcript.jsonl"));
+        std::fs::write(logs.join("transcript_full.jsonl"), "").unwrap();
+        assert!(agy_file_in(&brain, "c1").ends_with("transcript_full.jsonl"));
+        std::fs::remove_dir_all(brain).unwrap();
+    }
+
+    #[test]
+    fn tokens_are_counted_once_for_each_answer_and_from_your_message_on() {
+        let part = |id: &str, n: u64| json!({"type":"assistant","message":{"id":id,"content":[],"usage":{"output_tokens":n}}}).to_string();
+        let mut t = Transcript::from_text(&[part("a", 1713), part("a", 1713), part("b", 815)].join("\n"));
+        assert_eq!(t.spent, 2528);
+        t.push_line(&json!({"type":"user","promptSource":"typed","message":{"content":"go on"}}).to_string());
+        t.push_line(&part("c", 40));
+        assert_eq!(t.spent, 40);
+    }
+
+    #[test]
+    fn another_model_is_told_once() {
+        let says = |m: &str| json!({"type":"assistant","message":{"model":m,"content":[{"type":"text","text":"x"}]}}).to_string();
+        let falls = json!({"type":"system","subtype":"model_refusal_fallback","content":"…","originalModel":"claude-opus-5-6","fallbackModel":"claude-opus-4-8"}).to_string();
+        let t = Transcript::from_text(&[says("claude-opus-5-6"), falls.clone(), says("claude-opus-4-8"), says("<synthetic>"), says("claude-opus-5-6")].join("\n"));
+        let got: Vec<_> = t.items.iter().filter_map(|i| match i { Item::Switched(s) => Some((s.from.as_str(), s.to.as_str(), s.lowered)), _ => None }).collect();
+        assert_eq!(got, [("claude-opus-5-6", "claude-opus-4-8", true), ("claude-opus-4-8", "claude-opus-5-6", false)]);
+        // Also when the file is read from its middle: it says itself which one it was.
+        assert_eq!(Transcript::from_text(&falls).items.len(), 1);
     }
 }

@@ -24,7 +24,7 @@ export function Commands({ list, at, onAt, onPick }: { list: Cmd[]; at: string; 
       <Command.List className="scroller" id="commands">
         {list.map((c) => (
           <Command.Item key={c.name} value={c.name} onMouseMove={() => at !== c.name && onAt(c.name)} onSelect={() => onPick(c)}>
-            <code dir="ltr">{c.name}{c.takes && <span> {c.takes}</span>}</code>
+            {c.sign && <span className="sign" aria-hidden>{c.sign}</span>}<code dir="ltr">{c.name}{c.takes && <span> {c.takes}</span>}</code>
             <small className="cut" dir="auto">{c.what}</small>
             {c.skill && <small className="flex-none">{t.skill}</small>}
           </Command.Item>

@@ -1,3 +1,4 @@
+import { needs } from "./logic";
 import type { Change, Project, Row } from "./types";
 
 /** A part of the sidebar. Waiting on you always comes first, wherever a session belongs otherwise. Beginning and finishing move nothing:
@@ -5,13 +6,13 @@ import type { Change, Project, Row } from "./types";
 export interface Section { key: string; kind: "waiting" | "pinned" | "project" | "rest"; project: string | null; ended: boolean; rows: Row[] }
 
 export function sections(rows: Row[], projects: Project[] = []): Section[] {
-  const calm = rows.filter((r) => r.status !== "waiting");
+  const calm = rows.filter((r) => !needs(r));
   // Among themselves in the order you gave them; the ones that ended come last.
   const mine = (f: (r: Row) => boolean) => [...calm.filter((r) => f(r) && r.status !== "exited"), ...calm.filter((r) => f(r) && r.status === "exited")];
   const rest = calm.filter((r) => !r.pinned && !r.project);
   const of = (kind: Section["kind"], key: string, rows: Row[], more: Partial<Section> = {}): Section => ({ key, kind, project: null, ended: false, rows, ...more });
   return [
-    of("waiting", "waiting", rows.filter((r) => r.status === "waiting")),
+    of("waiting", "waiting", rows.filter(needs)),
     of("pinned", "pinned", mine((r) => !!r.pinned)),
     ...projects.map((p) => of("project", `project ${p.name}`, mine((r) => !r.pinned && r.project === p.name), { project: p.name })),
     of("rest", "rest", rest.filter((r) => r.status !== "exited")),

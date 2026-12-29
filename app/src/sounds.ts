@@ -1,3 +1,4 @@
+import { needs } from "./logic";
 import type { Row, Sessions } from "./types";
 
 export type Sound = "sent" | "finished" | "needs" | "stopped";
@@ -34,7 +35,7 @@ export async function play(sound: Sound): Promise<void> {
 /** What is new in one session: it asks, an error ended its turn, or it has answered. One you stopped yourself has no answer. */
 export function change(was: Row | undefined, r: Row): Exclude<Sound, "sent"> | null {
   if (!was) return null;
-  if (r.status === "waiting") return was.status === "waiting" ? null : "needs";
+  if (needs(r)) return needs(was) ? null : "needs";
   if (r.status !== "idle") return null;
   if (r.failed) return was.failed ? null : "stopped";
   return was.status === "working" && r.note ? "finished" : null;
@@ -42,16 +43,19 @@ export function change(was: Row | undefined, r: Row): Exclude<Sound, "sent"> | n
 
 /** Follows the list. What is new must last a second and a half (between two steps a session can look finished for a moment), several
  *  at once are one sound, the most important, and what finishes in front of you needs none. */
-export function follow(sound: (s: Sound) => void, looking: (name: string) => boolean): (data: Sessions | null) => void {
+export type News = Exclude<Sound, "sent">;
+export function follow(sound: (s: Sound) => void, looking: (name: string) => boolean, each: (r: Row, s: News) => void = () => {}): (data: Sessions | null) => void {
   let rows = new Map<string, Row>();
   const news = new Map<string, Exclude<Sound, "sent">>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tell = () => {
     timer = undefined;
-    const all = [...news].filter(([name, s]) => {
+    const now = [...news].filter(([name, s]) => {
       const r = rows.get(name);
-      return r && (s === "needs" ? r.status === "waiting" : r.status === "idle" && !(s === "finished" && looking(name)));
-    }).map(([, s]) => s);
+      return r && (s === "needs" ? needs(r) : r.status === "idle" && !(s === "finished" && looking(name)));
+    });
+    for (const [name, s] of now) each(rows.get(name)!, s);
+    const all = now.map(([, s]) => s);
     news.clear();
     const first = (["needs", "stopped", "finished"] as const).find((s) => all.includes(s));
     if (first) sound(first);
