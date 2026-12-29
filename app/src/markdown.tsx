@@ -99,11 +99,24 @@ function asTyped(this: { data: () => object }) {
   (data.micromarkExtensions ??= []).push({ disable: { null: ["setextUnderline", "codeIndented", "htmlFlow", "htmlText", "characterEscape", "characterReference", "hardBreakEscape"] } });
   return (tree: Said) => lines(tree);
 }
+/** Markdown drops the space a line begins with. In what you typed or pasted it means something (a stack trace, a tree), so it is kept;
+ *  in a list it is what makes the list, and in a block of code it is there anyway. */
+export function indented(text: string): string {
+  let code = false, list = false;
+  return text.split("\n").map((l) => {
+    const fence = /^\s*(```|~~~)/.test(l);
+    if (fence) code = !code;
+    if (fence || code) return l;
+    if (/^\s*([-*+]|\d+[.)])\s/.test(l)) list = true;
+    else if (/^\S/.test(l)) list = false;
+    return list ? l : l.replace(/^[ \t]+/, (s) => s.replaceAll("\t", "    ").replaceAll(" ", "\u00a0"));
+  }).join("\n");
+}
 interface Said { type: string; value?: string; children?: Said[] }
 function lines(n: Said) {
   n.children = n.children?.flatMap((c) => c.type !== "text" ? (lines(c), [c]) : c.value!.split("\n").flatMap((value, i): Said[] => [...(i ? [{ type: "break" }] : []), { type: "text", value }]));
 }
-const REMARK = [remarkGfm], TYPED = [remarkGfm, asTyped];
+const REMARK = [remarkGfm], TYPED: Options["remarkPlugins"] = [[remarkGfm, { singleTilde: false }], asTyped];
 const REHYPE: Options["rehypePlugins"] = [notTooDeep, [rehypeHighlight, { detect: false }], directions];
 // Keep file:// and C:\ links: they open beside the chat, never as a page.
 const link = (u: string) => (/^(javascript|vbscript|data):/i.test(u.trim()) ? "" : u);
@@ -113,7 +126,7 @@ const KEPT = 400;
 const done = new Map<string, ReactElement>();
 function formatted(text: string, typed = false): ReactElement {
   const key = typed ? `\0${text}` : text, had = done.get(key);
-  const it = had ?? ReactMarkdown({ children: text, remarkPlugins: typed ? TYPED : REMARK, rehypePlugins: REHYPE, urlTransform: link, components: PARTS });
+  const it = had ?? ReactMarkdown({ children: typed ? indented(text) : text, remarkPlugins: typed ? TYPED : REMARK, rehypePlugins: REHYPE, urlTransform: link, components: PARTS });
   done.delete(key);
   // A file shown beside the chat can be a megabyte: that one isn't worth the room.
   if (text.length < 50_000) done.set(key, it);

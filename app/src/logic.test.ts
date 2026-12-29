@@ -1,7 +1,8 @@
 import { expect, test, vi } from "vitest";
 vi.mock("./bridge", () => ({ bridge: {} }));
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-import { applyUpdate, asked, grouped, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine, needs, seen, waitsFor, loweredFrom, short, unmarked } from "./logic";
+import { applyUpdate, asked, grouped, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine, needs, seen, waitsFor, loweredFrom, short, unmarked, noteText } from "./logic";
+import { indented } from "./markdown";
 import orbit from "./orbit.svg?raw";
 import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
@@ -399,4 +400,11 @@ test("emoji by their names", () => {
   expect(findEmoji(list, "joy")[0]!.sign).toBe("😂");
   expect(written(list, "ha :joy: x", 8)).toEqual({ text: "ha 😂 x", cursor: 5 });
   expect(written(list, "ha :nothing_like_it:", 20)).toBeNull();
+});
+test("what you pasted keeps its shape, in a list and in code it had one", () => {
+  expect(indented("Error\n    at foo\n\tat bar\n- a\n  b\n```\n  c\n```")).toBe("Error\n\u00a0\u00a0\u00a0\u00a0at foo\n\u00a0\u00a0\u00a0\u00a0at bar\n- a\n  b\n```\n  c\n```");
+});
+test("a notification is one line without marks, and not all of a long one", () => {
+  expect(noteText(sess({ asks: true, note: "**Shall** I\npush `a_b`?" }), "needs")).toBe("Shall I push a_b?");
+  expect(noteText(sess({ note: "x".repeat(500) }), "finished").length).toBe(200);
 });

@@ -169,7 +169,7 @@ impl Now {
                 "name": s.name, "cwd": if files { s.cwd.clone() } else { s.cwd.rsplit('/').next().unwrap_or("").into() }, "agent": Agent::of(&s.argv), "status": work::shown_status(s), "failed": marigold_core::live::failed(s), "asks": marigold_core::live::asks(s),
                 // The command it asks about is for those who may say yes to it.
                 "activity": if files || can.contains(&Can::Approve) { s.activity.clone() } else { String::new() },
-                "note": s.note, "doing": s.doing, "tool": null, "since_ms": s.since_ms, "agents": w.helpers.iter().filter(|h| h.ended.is_none()).count(), "work": w,
+                "note": s.note, "doing": s.doing, "tool": s.tool.as_deref().filter(|t| *t == "Agent"), "since_ms": s.since_ms, "agents": w.helpers.iter().filter(|h| h.ended.is_none()).count(), "work": w,
                 "color": self.prefs.color(&s.name), "icon": self.prefs.icons.get(&s.name), "pinned": self.prefs.pinned.contains(&s.name), "project": project, "pages": pages::of(s, &can), "can": can,
             }))
         }).collect();

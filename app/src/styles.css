@@ -841,7 +841,6 @@
   section[data-onto] { border-radius: 16px; box-shadow: 0 0 0 2px var(--accent); }
 
   /* A command: its own letters, what it does under them, and the list of them while you type "/". */
-  .you .prose :not(pre) > code { background: color-mix(in srgb, var(--lift) 80%, var(--text)); }
   .you code, .say textarea.code { font-family: var(--font-mono); font-size: 14px; }
   .says { flex-basis: 100%; padding: 8px 14px 0; color: var(--dim); }
   .ran { margin: 0; }
@@ -872,7 +871,7 @@
 /* A lower model took over: said where it happened, and beside the model's name for as long as it is so. Not yellow: nothing waits for you. */
 .lowered { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--outline-strong); }
 .lowered svg { flex: none; color: var(--danger); }
-.instead { margin-inline: 6px; font-weight: 600; color: var(--danger); }
+.instead { margin-inline: 6px; font-size: inherit; font-weight: 600; color: var(--danger); }
 .strip.asks { display: flex; align-items: center; gap: 10px; background: var(--row); color: var(--row-text); }
 .strip.asks svg { flex: none; color: var(--row-icon); }
 
@@ -892,3 +891,6 @@
 .note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 2px; overflow-wrap: anywhere; text-wrap: pretty; color: var(--dim); }
 .note-more { align-self: center; padding: 4px 12px; border-radius: 12px; background: var(--panel); }
 @media (prefers-reduced-motion: no-preference) { .note { animation: step-in var(--m) var(--spring) backwards; } }
+
+/* The bubble has the colour that code has in an answer. */
+.you .prose :not(pre) > code { background: color-mix(in srgb, var(--lift) 88%, var(--text)); }

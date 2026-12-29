@@ -2004,7 +2004,9 @@ try {
       await row(l, "footbridge").click();
       await l.getByText("instead of Opus 5.6").waitFor();
       await l.locator(".you strong", { hasText: "before" }).waitFor();
+      assert.notEqual(...await l.locator(".you code").first().evaluate((e) => [e, e.closest(".you")].map((x) => getComputedStyle(x).backgroundColor)), "code stands out in your bubble");
       await l.getByText("the <div> in C:\\_site stays").waitFor();
+      assert(await l.locator(".instead").evaluate((e) => getComputedStyle(e).fontSize === getComputedStyle(e.parentElement).fontSize), "as small as the line it stands in");
       await l.screenshot({ path: `shots/lower-${colorScheme}.png` });
       await l.close();
 

@@ -8,7 +8,7 @@ import { began, came, ended, leave, slow, useGoing } from "./commands";
 import { MenuCard } from "./menu";
 import { Ask, Conversation, Problem, Queue } from "./chat";
 import { Composer } from "./composer";
-import { applyUpdate, baseName, changes as allChanges, fileKind, found, loweredFrom, madeBy, modelName, outputs, pressed, shortPath, sinceYours, statusLine, quiet } from "./logic";
+import { applyUpdate, baseName, changes as allChanges, fileKind, found, loweredFrom, madeBy, modelName, noteText, outputs, pressed, shortPath, sinceYours, statusLine, quiet } from "./logic";
 import { ordered, sections, step } from "./arrange";
 import { Arrange, Face, ProjectDialog } from "./projects";
 import { onward, settle } from "./focus";
@@ -89,7 +89,7 @@ export function App() {
   const listen = useRef(follow((s) => void play(s), (name) => document.hasFocus() && looksAt.current === name, (r, kind) => {
     // As long as Marigold is in front, its list says it.
     const p = prefsNow();
-    if (p.notify && !document.hasFocus() && (kind !== "finished" || p.notifyDone)) void bridge.notify({ name: r.name, kind, text: p.notifyText ? (kind === "needs" ? statusLine(r) : r.note.replaceAll("_", " ")) : "" }).catch(() => {});
+    if (p.notify && !document.hasFocus() && (kind !== "finished" || p.notifyDone)) void bridge.notify({ name: r.name, kind, text: p.notifyText ? noteText(r, kind) : "" }).catch(() => {});
   }));
   useEffect(() => listen.current(data), [data]);
   const now = useNow();

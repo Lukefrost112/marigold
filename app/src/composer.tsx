@@ -87,7 +87,7 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
   const all = useCommands(typing, agent ?? "claude");
   // ":smi": an emoji. Where the cursor stands decides, so it is remembered.
   const [cursor, setCursor] = useState(0);
-  const colon = !typing && !gone && !locked && put !== text ? emojiAt(text, Math.min(cursor, text.length)) : null;
+  const colon = !typing && !gone && !locked && put !== text && !/^[!/]/.test(text) ? emojiAt(text, Math.min(cursor, text.length)) : null;
   const emoji = useEmoji(text.includes(":"));
   const list = typing ? suggest(text, all) : colon ? findEmoji(emoji, colon.query) : [];
   const [at, setAt] = useState("");
@@ -95,10 +95,16 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
   // a command too, though not in the list.
   const on = list.find((c) => c.name === at) ?? (list[0]?.sign || list[0]?.name.startsWith(text) ? list[0] : undefined);
   useEffect(() => setAt(""), [text]);
+  // Set together with the text: a frame later, the next letters would be in already, and the cursor would jump back between them.
+  const place = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (place.current !== null) ref.current?.setSelectionRange(place.current, place.current);
+    place.current = null;
+  }, [text]);
   const type = (now: string, at: number) => {
     setDraft(row.name, now);
     setCursor(at);
-    requestAnimationFrame(() => ref.current?.setSelectionRange(at, at));
+    place.current = at;
   };
   const take = (c: Cmd) => {
     if (c.sign && colon) return type(text.slice(0, colon.start) + c.sign + text.slice(cursor), colon.start + c.sign.length), ref.current?.focus();

@@ -401,5 +401,8 @@ export function windowsToWsl(p: string): string {
   return p.replaceAll("\\", "/");
 }
 
+/** What a notification says: one line, without marks, not all of a long one (as in Lanner). */
+export const noteText = (r: Row, kind: "needs" | "stopped" | "finished") => [...unmarked(kind === "needs" ? statusLine(r) : r.note.replaceAll("_", " ")).replace(/\s+/g, " ").trim()].slice(0, 200).join("");
+
 /** Markdown in one line of a list: its words, without the marks around them. What stands in `code` keeps its own. */
 export const unmarked = (text: string) => text.split(/(`[^`\n]+`)/).map((p, i) => (i % 2 ? p.slice(1, -1) : p.replace(/(\*\*|~~)(?=\S)([^\n]*?\S)\1/g, "$2").replace(/^(?:#{1,6}|>) /gm, ""))).join("");

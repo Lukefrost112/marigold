@@ -63,6 +63,8 @@ export function GuestApp() {
   const [error, setError] = useState<string | null>(null);
   const [side, setSide] = useState<View | null>(null);
   const [which, setWhich] = useState<Which | null>(null);
+  /** The subagent a file was opened from: closing the file leads back to it. */
+  const [back, setBack] = useState<Which | null>(null);
   const [lending, setLending] = useState(false), lent = useLent(line.line === "on");
   const [starting, setStarting] = useState(false);
   const [wish, setWish] = useState<{ what: Can; asked: boolean } | null>(null);
@@ -79,7 +81,7 @@ export function GuestApp() {
   const rows = useMemo(() => ordered(data?.rows ?? [], data?.projects) as GuestRow[], [data]);
   const row = rows.find((r) => r.name === selected) ?? null;
   useEffect(() => void (selected === null && rows[0] && setSelected(rows[0].name)), [rows, selected]);
-  const pick = (name: string) => (setSelected(name), setLending(false), setStarting(false), setAgain(null), setSaved(null), setWish(null), setSide(null), setWhich(null), setError(null), settle());
+  const pick = (name: string) => (setSelected(name), setLending(false), setStarting(false), setAgain(null), setSaved(null), setWish(null), setSide(null), setWhich(null), setBack(null), setError(null), settle());
   const rooms = (data?.projects ?? []).filter((p) => (p as { new?: boolean }).new).map((p) => p.name);
   const may = (c: Can) => !!row?.can.includes(c);
   const { chat, question } = useChat(row?.name);
@@ -164,9 +166,9 @@ export function GuestApp() {
                     {may("write") ? <Composer key={`box ${row.name}`} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} onNow={sendQueued} hurry={row.agent !== "other"} /> : <div className="strip justify-between gap-3"><span>{t.readsOnly}</span>{!wish && <Button className="flex-none" disabled={!connected} onClick={() => setWish({ what: "write", asked: false })}>{t.askWrite}</Button>}</div>}
                   </div>
                 </div>
-                {side && <div ref={calm} className="aside h-full w-1/2"><Side now={side} cwd={row.cwd} made={made} files={files} changes={[]} onPick={setSide} onClose={() => setSide(null)} onKey={() => false} onError={setError} /></div>}
+                {side && <div ref={calm} className="aside h-full w-1/2"><Side now={side} cwd={row.cwd} made={made} files={files} changes={[]} onPick={setSide} onClose={() => (setSide(null), back && setWhich(back), setBack(null))} onKey={() => false} onError={setError} /></div>}
               </div>
-              <Leaving of={which}>{(w, o) => <Details open={o} session={row} which={w} now={now} onOpen={setWhich} onClose={() => setWhich(null)} />}</Leaving>
+              <Leaving of={which}>{(w, o) => <Open.Provider value={{ ...open, file: (path) => (canFiles && (setWhich(null), setBack(w)), open.file(path)) }}><Details open={o} session={row} which={w} now={now} onOpen={setWhich} onClose={() => setWhich(null)} /></Open.Provider>}</Leaving>
             </Open.Provider>
           )}
         </main>
