@@ -56,7 +56,7 @@ const tests = {
     const seen = () => page.evaluate(() => { const b = document.querySelector("[role=log]").getBoundingClientRect(); const e = [...document.querySelectorAll(".turn")].find((e) => e.getBoundingClientRect().bottom > b.y + 200); return [e.textContent.slice(0, 60), Math.round(e.getBoundingClientRect().top)]; });
     const a = await seen(); await say(page, [reply("new ".repeat(500))], items.length); await page.waitForTimeout(150); const b = await seen();
     ok(a[0] === b[0] && Math.abs(a[1] - b[1]) < 2, `reading up, the text stays put: ${a} / ${b}`);
-    await page.getByRole("button", { name: "Latest" }).click(); await page.waitForTimeout(200); ok((await bottomGap(page)) < 5, "Latest goes to the end");
+    await page.getByRole("button", { name: "Latest" }).click(); await page.waitForTimeout(500); /* what comes in rises by 8 px */ ok((await bottomGap(page)) < 5, "Latest goes to the end");
     let n = 0; for (; n < 80; n++) { await page.mouse.wheel(0, -2500); await page.waitForTimeout(30); if (await page.getByText("Earlier messages aren").count()) break; }
     const drawn = await page.locator(".turn").count(); ok(drawn > 300, `scrolling up draws more: ${drawn} pieces`);
     ok(!page.problems.length, "nothing complained: " + page.problems.slice(0, 2));

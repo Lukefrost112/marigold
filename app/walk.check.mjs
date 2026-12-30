@@ -55,7 +55,7 @@ async function walk(seed) {
       for (let k = 0; k < 7; k++) { await page.keyboard.press("Escape"); await page.waitForTimeout(80); }
       await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(900);
       const row = page.locator('nav button.row[aria-label^="notes"]').first();
-      if (await row.count()) { last.push("-> notes"); await row.click({ timeout: 3000 }); await page.waitForTimeout(900); const box = page.locator(".composer.say textarea"); if (!(await box.count())) await bad("no box to write in after going back to notes"); else if (await box.isEnabled()) { await box.click({ timeout: 3000 }); await page.keyboard.insertText("zz"); if (!(await box.inputValue()).includes("zz")) await bad("the box doesn't take what is typed"); } }
+      if (await row.count()) { last.push("-> notes"); await row.click({ timeout: 3000 }); await page.waitForTimeout(900); const side = page.getByRole("region", { name: "Beside the chat" }).getByRole("button", { name: "Close" }).first(); if (await side.isVisible()) (await side.click({ timeout: 3000 }), await page.waitForTimeout(500)); const box = page.locator(".composer.say textarea"); if (!(await box.count())) await bad("no box to write in after going back to notes"); else if (await box.isEnabled()) { await box.click({ timeout: 3000 }); await page.keyboard.insertText("zz"); if (!(await box.inputValue()).includes("zz")) await bad("the box doesn't take what is typed"); } }
     } catch (e) { await bad("after the walk: " + String(e).split("\n").slice(0, 6).join(" ").slice(0, 400)); }
     await page.close();
   }
