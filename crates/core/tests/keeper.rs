@@ -660,6 +660,52 @@ fn real_claude_screen_words() {
     client::request(&Request::Kill { name: "words".into() }).unwrap();
 }
 
+/// "Stop everybody" for Gemini (agy): at rest, at work, and with its question on the screen. Uses a few tokens of the account it is signed in with.
+#[test]
+#[ignore = "needs agy, signed in"]
+fn real_gemini_stops() {
+    use marigold_core::{chat, group::{self, How}, proto::Status, status};
+    keeper();
+    let agy = marigold_core::paths::find_program("agy").expect("agy").to_string_lossy().to_string();
+    // A folder of the test's own: only that one is said to be trusted.
+    let own = std::env::temp_dir().join("marigold-gemini-test");
+    std::fs::create_dir_all(&own).unwrap();
+    client::request(&Request::Create { name: "gem".into(), cwd: own.to_string_lossy().into(), argv: vec![agy, "--mode".into(), "accept-edits".into()], resume: None, cols: 120, rows: 40 }).unwrap();
+    let is = |s: &str| status::classify(s).0;
+    let until = |what: &str, secs: u64, f: &dyn Fn(&str) -> bool| {
+        let end = Instant::now() + Duration::from_secs(secs);
+        while !f(&screen("gem")) {
+            assert!(Instant::now() < end, "{what}: {:?}\n{}", is(&screen("gem")), screen("gem"));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    until("start", 30, &|s| s.contains("Do you trust") || is(s) == Status::Idle && s.contains('>'));
+    if screen("gem").contains("Do you trust") {
+        assert!(screen("gem").contains("marigold-gemini-test") && screen("gem").contains("> Yes, I trust"));
+        input("gem", "\r", false, None).unwrap();
+    }
+    until("prompt", 30, &|s| is(s) == Status::Idle && s.lines().any(|l| l.trim_start().starts_with('>')));
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(group::stop("gem").how, How::Rests);
+    chat::say("gem", "Write a poem of 60 lines about a bridge. No tools.").unwrap();
+    until("it works", 20, &|s| is(s) == Status::Working);
+    std::thread::sleep(Duration::from_secs(2));
+    let at = Instant::now();
+    let got = group::stop("gem");
+    println!("== {got:?} after {:?}\n{}", at.elapsed(), screen("gem"));
+    assert_eq!(got.how, How::Stopped);
+    until("it rests", 40, &|s| is(s) == Status::Idle);
+    println!("== rests\n{}", screen("gem"));
+    chat::say("gem", "Run exactly this shell command: touch made-by-the-test").unwrap();
+    until("it asks", 40, &|s| chat::question(s).is_some());
+    let before = chat::question(&screen("gem"));
+    assert_eq!(group::stop("gem").how, How::Asks);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(chat::question(&screen("gem")), before);
+    input("gem", "\x1b", false, None).unwrap();
+    client::request(&Request::Kill { name: "gem".into() }).unwrap();
+}
+
 /// "Stop everybody" with hooks, as it is for a person: while its question waits, with a subagent at work and it itself at rest, and
 /// with both at work. Settings as above.
 #[test]

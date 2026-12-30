@@ -1,0 +1,35 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.6
+     ▀▀▀▀▀▀       ana@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Orchestrator (Neon)
+   ▄▀▀    ▀▀▄     /home/ana/work
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Write a poem of 60 lines about a bridge. No tools.
+
+▸ Thought for 18s
+
+  Across the dark and patient tide it stands,
+  A quiet spine of iron, stone, and wire,
+  Drawn out in arcs by long-forgotten hands
+  To bind two shores of granite and of mire.
+  Its pilings sink beneath the shifting silt,
+  Where cold tides press against the weathered pier,
+  Bearing the weight of everything we built
+  Through salt and frost and every passing year.
+  At dawn the mist wraps tightly round each cable,
+  Turning the steel to silver in the light,
+  While gulls alight on beams both high and stable
+  To watch the harbor waking from the night.
+  First come the trucks with rumble deep and low,
+  Sending a shiver through the bolted deck,
+  Then early walkers leaning into snow,
+  With collars pulled up high around the neck.
+  Below the arch the river keeps its pace,
+  Indifferent
+⣷ Drafting groups eleven through fifteen maintains the structured four-line stanza format, bringing the cumulativ... 15s
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+esc to cancel                                                                   auto · Orchestrator · Gemini Neon · high

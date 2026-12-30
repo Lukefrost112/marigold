@@ -74,6 +74,10 @@ pub fn classify(screen: &str) -> (Status, String) {
         }
     }
 
+    if let Some(doing) = agy_works(screen) {
+        return (Status::Working, shorten(&doing, 80));
+    }
+
     // Stopped, or a question answered no: the last words above the prompt box say so. agy sends no hook for it.
     let raw: Vec<&str> = screen.lines().collect();
     let rules: Vec<usize> = raw.iter().enumerate().filter(|(_, l)| l.trim_start().starts_with("────")).map(|(i, _)| i).collect();
@@ -89,6 +93,16 @@ pub fn classify(screen: &str) -> (Status, String) {
         None => String::new(),
     };
     (Status::Idle, activity)
+}
+
+/// What agy (Gemini) is at: a turning sign of dots at the left edge, a few words and how long, over its prompt and over what
+/// waits in its queue. It is gone when the turn ends; answers and tool results are indented, so none of theirs is taken for it.
+fn agy_works(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let (Some(top), _) = crate::chat::agy_prompt(&lines)? else { return None };
+    let line = lines[..top].iter().rev().find(|l| !(l.trim().is_empty() || l.starts_with("▸ ") || l.starts_with("  ")))?;
+    let said = line.strip_prefix(|c: char| ('\u{2801}'..='\u{28ff}').contains(&c))?;
+    said.starts_with(' ').then(|| said.trim().to_string())
 }
 
 /// The line over the message box that turns while Claude works: a sign, a word, "…" and how long. What is under it (its list of tasks, a
@@ -144,7 +158,15 @@ mod tests {
         assert_eq!(classify(&f("permission")), (Status::Waiting, "Run this command?".into()));
         assert_eq!(classify(&f("trust")), (Status::Waiting, "Do you trust the contents of this project?".into()));
         assert_ne!(classify(&f("idle-with-list")).0, Status::Waiting);
-        assert_ne!(classify(&f("working")).0, Status::Waiting);
+        assert_eq!(classify(&f("working")), (Status::Working, "Loading...".into()));
+        for n in ["working-1.6.6", "queue", "queue-sending"] {
+            assert_eq!(classify(&f(n)).0, Status::Working, "{n}");
+        }
+        // Such a sign inside an answer, or further up than its last words, says nothing.
+        let rule = "─".repeat(40);
+        let rests = |above: &str| classify(&format!("> draw\n\n{above}\n\n{rule}\n>\n{rule}\n? for shortcuts")).0;
+        assert_eq!(rests("  ⣷ like this"), Status::Idle);
+        assert_eq!(rests("⣷ Drafting... 3s\n● Done"), Status::Idle);
         // One of its menus not seen yet: waiting all the same.
         assert_eq!(classify("Approve this plan?\n\n> Yes\n  Keep planning\n\n  ↑/↓ Navigate · enter Confirm\n").0, Status::Waiting);
         assert_eq!(classify(&f("interrupted")), (Status::Idle, "Interrupted".into()));
