@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Back } from "./drafts";
 import { listen } from "@tauri-apps/api/event";
 import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which, Update, Talk, Got } from "./types";
 import { isGuest, overTheLine, type Ctl, type Glance, type Remote, type Wire } from "./remote";
@@ -132,6 +133,8 @@ export interface Bridge {
   onMenu(f: (m: MenuEvent) => void): () => void;
   /** What an agent put back into its prompt (Gemini's /rewind): it belongs in the message box. */
   onDraft(f: (d: { session: string; text: string }) => void): () => void;
+  /** Stop took a message back that was not answered yet. */
+  onBack(f: (d: { session: string; back: Back }) => void): () => void;
   menuChoose(name: string, question: Question, index: number, once: boolean): Promise<void>;
   menuKey(name: string, key: string, hint: string): Promise<OpenMenu | null>;
   menuClose(name: string): Promise<void>;
@@ -238,6 +241,7 @@ const tauri: Bridge = {
   onMode: (f) => on("mode", f),
   setMode: (name, to) => invoke("set_mode", { name, to }),
   onDraft: (f) => on("draft", f),
+  onBack: (f) => on("back", f),
   menuChoose: (name, question, index, once) => invoke("menu_choose", { name, question, index, once }),
   menuKey: (name, key, hint) => invoke("menu_key", { name, key, hint }),
   menuClose: (name) => invoke("menu_close", { name }),

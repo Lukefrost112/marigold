@@ -799,6 +799,13 @@ try {
       await hold(600); await v.keyboard.press("Escape"); await v.keyboard.up(" ");
       await v.waitForTimeout(250);
       assert.deepEqual((await did()).slice(2), ["voice start", "voice stop false"]);
+      // A message given back while you talk is not written over.
+      await box.fill("mine"); await v.getByRole("button", { name: "Talk", exact: true }).click(); await v.evaluate(() => window.say.back("notes", "sent before")); await v.waitForTimeout(100);
+      assert.equal(await box.inputValue(), "sent before\nmine"); await v.keyboard.press("Escape"); await v.waitForTimeout(150); assert.equal(await box.inputValue(), "sent before\nmine");
+      // Nor does another box keep Esc from ending it: the group chat's, which has the caret now.
+      await v.getByRole("button", { name: "Talk", exact: true }).click(); await v.getByRole("button", { name: /^Group chat/ }).first().click(); await v.getByRole("textbox", { name: "Message Group chat" }).click(); await v.keyboard.press("Escape");
+      await v.waitForFunction(() => window.calls.at(-1) === "voice stop false"); await v.getByRole("textbox", { name: "Message Group chat" }).waitFor(); await v.keyboard.press("Escape"); await box.waitFor();
+      await box.fill("before check the midspan too! after"); await v.evaluate(() => window.calls.splice(window.calls.length - 4));
       // Also when you clicked something else since; the panel beside the chat stays.
       await v.getByRole("button", { name: "Talk", exact: true }).click(); await v.getByRole("button", { name: /^Files/ }).click(); await v.keyboard.press("Escape");
       await v.waitForFunction(() => window.calls.at(-1) === "voice stop false"); await v.getByRole("region", { name: "Beside the chat" }).waitFor();
@@ -1877,9 +1884,15 @@ try {
     // Stopped before it was read: it is back in the box, and no longer in the chat as sent.
     await say.fill("unread: and the third"); await g.keyboard.press("Enter");
     const mine = g.locator(".you", { hasText: "unread: and the third" }); await mine.waitFor(); assert.equal(await say.inputValue(), "");
-    await g.evaluate(() => window.say.draft("research", "unread: and  the third"));
+    await g.evaluate(() => window.say.back("research", "unread: and  the third"));
     await g.waitForFunction(() => document.querySelector(".composer textarea")?.value.startsWith("unread")); await g.waitForTimeout(400);
     assert.equal(await mine.count(), 0, "it stands in one place");
+    // A long one: the prompt has only a mark for it, and the words are the ones that were sent. Another's is not put in your box.
+    const long = "unread: a log\n" + "line of it\n".repeat(200) + "its end"; await say.fill(long); await g.keyboard.press("Enter"); await g.waitForFunction(() => !document.querySelector(".composer textarea").value);
+    await g.evaluate(() => window.say.back("research", "[Pasted text #1 +201 lines]", { text: "The message before that one" })); await g.waitForTimeout(150);
+    const got = await say.inputValue(); assert.ok(got === long, `all of it: ${got.length} of ${long.length}, ${JSON.stringify(got.slice(0, 80))}`);
+    await say.fill(""); await g.evaluate(() => window.say.back("research", "[Pasted text #2 +2 lines]", { text: "from another session", from: "notes" })); await g.waitForTimeout(150);
+    assert.equal(await say.inputValue(), "");
     await say.fill("/resume");
     await g.keyboard.press("Enter");
     await g.getByRole("tab", { name: "Resume", selected: true }).waitFor();
@@ -1900,6 +1913,11 @@ try {
     assert.ok(Math.abs(off) <= 1.5, `the caret stands after the last letter: ${off}`);
     await g.screenshot({ path: `shots/own-words-${colorScheme}.png` });
     await card.getByRole("button", { name: "Back to the choices" }).click();
+    // Answered elsewhere while the field is open, and the next question has fewer choices.
+    await change.click(); await words.waitFor();
+    await g.evaluate(() => window.say.question({ session: "shopfront", question: { text: "Go on?", choices: [{ key: "1", label: "Yes", detail: "" }, { key: "2", label: "No", detail: "" }], pointer: 0, anchor: "Go on?" } }));
+    await card.getByRole("button", { name: "No", exact: false }).waitFor(); assert.equal(await words.count(), 0);
+    await g.goto(`${at}?ownwords`); await g.locator('nav button[aria-label^="shopfront"]').click(); await change.waitFor();
     await change.click(); await words.fill("2 spans, not 1"); await g.keyboard.press("Enter");
     await g.waitForFunction(() => window.calls.at(-1) === "answerText shopfront 2 spans, not 1 2");
     await card.waitFor({ state: "detached" });
@@ -2008,7 +2026,10 @@ try {
     await pc.waitForFunction(() => window.calls.some((c) => c.startsWith("send notes")));
     const sent = await pc.evaluate(() => window.calls.find((c) => c.startsWith("send notes")));
     assert.match(sent, /What is wrong here\?\n\n\/home\/me\/Pictures\/clipboard\/paste-\d+\.png\n'\/mnt\/c\/Users\/me\/Desktop\/plan v2\.pdf'/, sent);
-    await pc.getByRole("list", { name: "Going with the message" }).waitFor({ state: "detached" });
+    const going = pc.getByRole("list", { name: "Going with the message" }); await going.waitFor({ state: "detached" });
+    // Stopped before it was answered: the picture is back too, not only a mark for it.
+    await pc.evaluate(() => window.say.back("notes", "What is wrong here?\n[Image #1]\n'/mnt/c/Users/me/Desktop/plan v2.pdf'"));
+    await going.getByText("Picture 1").waitFor(); await going.getByText("plan v2.pdf").waitFor(); assert.equal(await pbox.inputValue(), "What is wrong here?");
     await pc.close();
     }],
     ["asks", async () => {

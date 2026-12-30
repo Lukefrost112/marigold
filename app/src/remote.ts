@@ -1,4 +1,5 @@
 import type { Bridge } from "./bridge";
+import type { Back } from "./drafts";
 import type { ChatEvent, Limits, Mode, QuestionEvent, Row, Sessions, Shown } from "./types";
 
 /** What a guest may do in a session (remote/src/rights.rs). The owner's side says no by itself; this only keeps a button from lying. */
@@ -95,6 +96,7 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
   });
   const no = () => Promise.reject("Only the owner can do that.");
   const none = () => () => {};
+  const backs = new Set<(d: { session: string; back: Back }) => void>();
   return {
     ...own,
     sessions: () => Promise.resolve(sessions),
@@ -104,7 +106,8 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
     arrange: no, groupSay: no, menuChoose: no, menuKey: no, menuClose: no, startSession: no, renameSession: no, stopSession: no, restartSession: no,
     removeSession: no, restoreSessions: no, letGo: no, letBe: no, askSend: no, openTerminal: no, termOpen: no, termInput: no, termResize: no, termDrawn: no, termClose: no, expandFolder: no, folders: no, browse: no, suggestName: no, skills: no, screen: no, setHooks: no, setSkill: no, setPlugin: no, makeFolder: no,
     askPlan: () => Promise.resolve(null), made: () => Promise.resolve([]), talks: () => Promise.resolve(null), past: () => Promise.resolve([]),
-    interrupt: (name) => act(name, { interrupt: {} }),
+    // What it took back of yours comes with the answer; an owner of before 0.1.50 says nothing.
+    interrupt: (name) => act<{ back: Back } | null>(name, { interrupt: {} }).then((r) => void (r?.back && backs.forEach((f) => f({ session: name, back: r.back })))),
     answer: (name, q, i) => act(name, { answer: { text: q.text, key: q.choices[i]!.key, label: q.choices[i]!.label } }),
     answerText: (name, q, answer, index) => (answer === null ? no() : act(name, { answer_text: { text: q.text, answer, ...(index === undefined ? {} : { label: q.choices[index]!.label }) } })),
     workStop: (name, which) => act(name, { stop: { what: which.what, of: which.id } }),
@@ -135,6 +138,7 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
       extra.saved(await wire.save(f.name, f.data));
     },
     onMenu: none, onDraft: none,
+    onBack: (f) => (backs.add(f), () => void backs.delete(f)),
     onLimits: (f) => (limits.add(f), () => void limits.delete(f)),
     limits: () => Promise.resolve(used()),
   };

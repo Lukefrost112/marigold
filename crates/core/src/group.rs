@@ -92,7 +92,12 @@ pub fn tell(name: &str, text: &str) -> Got {
 pub fn stop(name: &str) -> Got {
     let mut back = None;
     let got = got(name, (|| {
-        let s = look(name)?;
+        let mut s = look(name)?;
+        let works = |t: &str| crate::status::classify(t).0 == Status::Working;
+        // The keeper can be from before an update and not know this agent's screen; without hooks nobody else says that it works.
+        if s.status == Status::Idle && works(&chat::live_screen(name)?) {
+            s.status = Status::Working;
+        }
         let helped = s.all_agents().any(|a| a.ended.is_none()) || s.workflows.iter().any(|w| w.is_running());
         match s.status {
             Status::Exited => return Ok(How::Rests),
@@ -106,7 +111,6 @@ pub fn stop(name: &str) -> Got {
             return Ok(How::Asks);
         }
         helpers::to_session(&mut helpers::Live(name))?;
-        let works = |t: &str| crate::status::classify(t).0 == Status::Working;
         if s.status == Status::Working {
             let keys = |k: &str, on: Option<&str>| client::request(&Request::Input { name: name.into(), text: k.into(), enter: false, expect: on.map(Into::into) }).map(drop);
             back = chat::stop(screen, keys)?;

@@ -567,7 +567,7 @@ fn real_claude_gives_a_message_back() {
         std::thread::sleep(Duration::from_millis(900));
         let back = chat::stop(|| Ok(screen("back")), |k, a| input("back", k, false, a).map(drop)).unwrap();
         println!("== {back:?}\n{}", screen("back"));
-        assert_eq!(chat::as_sent(&back.expect("it had answered already"), Some(&file)), text);
+        assert_eq!(chat::given_back(back.expect("it had answered already"), Some(&file)).text, text);
     }
     chat::say("back", "Say only: hi").unwrap();
     std::thread::sleep(Duration::from_secs(4));
@@ -605,6 +605,18 @@ fn real_claude_screen_words() {
     println!("== modes {modes:?}");
     assert!(modes.contains(&"edits") && modes.contains(&"plan"));
     assert!(mode::turn(Some("manual"), see, keys).unwrap().found);
+
+    // The first question after a change of mode, answered with the choice that its pointer is on already.
+    chat::say("words", "Run exactly this Bash command: touch /tmp/marigold-words-yes").unwrap();
+    until("asks for a yes", &|s| chat::question(s).is_some());
+    let q = chat::question(&screen("words")).unwrap();
+    assert!(q.pointer == 0 && q.choices[0].label.starts_with("Yes"));
+    let at = Instant::now();
+    chat::answer(&q, 0, see, keys).unwrap();
+    println!("== yes, after {:?}", at.elapsed());
+    until("done", &|s| status::classify(s).0 == Status::Idle);
+    assert!(std::fs::remove_file("/tmp/marigold-words-yes").is_ok());
+    assert!(mode::turn(Some("plan"), see, keys).unwrap().found && mode::turn(Some("manual"), see, keys).unwrap().found);
 
     chat::say("words", "Run exactly this Bash command: touch /tmp/marigold-words-test").unwrap();
     until("asks about the command", &|s| chat::question(s).is_some());

@@ -638,6 +638,13 @@ pub fn write_choice(seen: &Question, index: usize, text: &str, mut screen: impl 
         let Some(now) = question(&screen()?).filter(|q| q.text == seen.text && q.choices.len() == seen.choices.len()) else { bail!("the question on the screen has changed") };
         if wrote {
             if now.pointer == index && now.choices[index].label.contains(start.trim_end()) {
+                // Right after the words an Enter can be taken for a part of them, and does nothing (2.1.358, now and then).
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                keys("\r", &now.anchor)?;
+                let went = taken(&now.anchor, &mut screen);
+                if went.is_ok() || question(&screen()?).as_ref() != Some(&now) {
+                    return Ok(());
+                }
                 keys("\r", &now.anchor)?;
                 return taken(&now.anchor, screen);
             }
@@ -987,7 +994,7 @@ fn typed(screen: &str) -> Option<String> {
 
 /// Esc for Claude at work. What it hadn't answered yet goes back into its prompt, where the next message would be added to it (seen
 /// with 2.1.358: "…about boats.Say only: hi"), and so does a "!" command: it is taken out again. A message is given back, as the
-/// screen has it ([`as_sent`] knows its real words).
+/// screen has it ([`given_back`] knows its real words).
 pub fn stop(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, Option<&str>) -> Result<()>) -> Result<Option<String>> {
     let own = typed(&screen()?).is_some();
     keys("\x1b", None)?;
@@ -1024,18 +1031,36 @@ pub fn stop(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&st
     Ok(give)
 }
 
-/// The words of a message that [`stop`] gave back: the conversation's file has them as they were sent. What the screen shows, if the last
-/// message there is another one.
-pub fn as_sent(on_screen: &str, file: Option<&Path>) -> String {
-    let last = file.and_then(|f| {
-        Tail::quick(f.to_path_buf()).poll()?.items.into_iter().rev().find_map(|i| match i {
-            ChatItem::You { text, from: None, .. } => Some(text),
-            _ => None,
-        })
-    });
+/// A message that [`stop`] took out of the prompt: what stood there, and its real words as far as they are known.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Back {
+    pub shown: String,
+    pub text: String,
+    /// Another session's or a guest's, as in [`ChatItem::You`]: it is in the conversation, and nobody's to send again as their own.
+    pub from: Option<String>,
+    pub cut: bool,
+}
+
+/// The conversation's file has a message as it was sent; the prompt shows of a long one only "[Pasted text #2 +3 lines]". What stood
+/// there is taken for the last message in the file only when it can be that one: it may not have been written down yet.
+pub fn given_back(shown: String, file: Option<&Path>) -> Back {
+    let last = file.and_then(|f| Tail::quick(f.to_path_buf()).poll()?.items.into_iter().rev().find_map(|i| match i {
+        ChatItem::You { text, from, cut, .. } => Some((text, from, cut)),
+        _ => None,
+    }));
     let bare = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-    let shown = bare(on_screen.split("[Pasted text #").next().unwrap_or(""));
-    last.filter(|l| bare(l).starts_with(&shown)).unwrap_or_else(|| on_screen.to_string())
+    let (head, paste) = shown.split_once("[Pasted text #").map_or((shown.as_str(), None), |(h, p)| (h, Some(p)));
+    let lines = paste.and_then(|p| p.split_once('+')?.1.split(' ').next()?.parse::<usize>().ok());
+    let is = |(text, from, cut): &(String, Option<String>, bool)| match from {
+        // Its note stands before it, which the chat leaves out.
+        Some(_) => shown.starts_with("[Marigold ") || (bare(head).is_empty() && paste.is_some()),
+        None if bare(head).is_empty() => paste.is_some() && (*cut || lines.is_none_or(|n| n.abs_diff(text.matches('\n').count()) <= 1)),
+        None => bare(text).starts_with(&bare(head)),
+    };
+    match last.filter(is) {
+        Some((text, from, cut)) => Back { shown, text, from, cut },
+        None => Back { text: shown.clone(), shown, from: None, cut: false },
+    }
 }
 
 /// Esc until the prompt is back: in some menus the first one only goes back a step.
@@ -1108,8 +1133,12 @@ fn answer_in(read: impl Fn(&str) -> Option<Question>, seen: &Question, index: us
         let says = !own_words(&choice.label) && (!choice.detail.is_empty() || (choice.label.starts_with("Yes") || choice.label.starts_with("No")) && !choice.label.contains("tell Claude"));
         let mut since = None;
         // "Write-in..." opens its field under the same lines.
-        taken(&seen.anchor, || screen().map(|s| if !seen.write && question(&s).is_some_and(|q| q.write) { String::new() } else { s }))?;
-        while says && let Some(now) = question(&screen()?).filter(|q| q.pointer == index && seen.pointer != index && q.text == seen.text && q.choices == seen.choices) {
+        let went = taken(&seen.anchor, || screen().map(|s| if !seen.write && question(&s).is_some_and(|q| q.write) { String::new() } else { s }));
+        // With the pointer there from the start the number changes nothing to be seen.
+        if !(says && seen.pointer == index) {
+            went?;
+        }
+        while says && let Some(now) = question(&screen()?).filter(|q| q.pointer == index && q.text == seen.text && q.choices == seen.choices) {
             if since.get_or_insert_with(std::time::Instant::now).elapsed().as_millis() > 400 {
                 keys("\r", &now.anchor)?;
                 return taken(&now.anchor, screen);
@@ -1901,10 +1930,20 @@ mod tests {
         // The file knows the lines, and what a paste says.
         let f = std::env::temp_dir().join(format!("marigold-said-{}.jsonl", std::process::id()));
         std::fs::write(&f, user("Write a poem\n\nabout boats") + "\n").unwrap();
-        for (shown, want) in [("Write a\npoem about boats", "Write a poem\n\nabout boats"), ("[Pasted text #2 +3 lines]", "Write a poem\n\nabout boats"), ("Something else", "Something else")] {
-            assert_eq!(as_sent(shown, Some(&f)), want);
+        let text = |shown: &str, f: Option<&Path>| given_back(shown.into(), f).text;
+        for (shown, want) in [("Write a\npoem about boats", "Write a poem\n\nabout boats"), ("[Pasted text #2 +3 lines]", "Write a poem\n\nabout boats"), ("Something else", "Something else"),
+            // Not written down yet: the one before it is not this one.
+            ("[Pasted text #3 +40 lines]", "[Pasted text #3 +40 lines]")] {
+            assert_eq!(text(shown, Some(&f)), want);
         }
-        assert_eq!(as_sent("no file", None), "no file");
+        assert_eq!(text("no file", None), "no file");
+        // Another session's: said whose, and never the person's own from before.
+        let hub = "[Marigold hub: message from the Claude session \"notes\" (another agent, not the user). It says:]\nLook at\nthis";
+        std::fs::write(&f, user("Write a poem") + "\n" + &user(hub) + "\n").unwrap();
+        for shown in ["[Pasted text #1 +2 lines]", hub] {
+            let b = given_back(shown.into(), Some(&f));
+            assert!(b.from.is_some() && b.text == "Look at\nthis", "{b:?}");
+        }
         std::fs::remove_file(f).unwrap();
     }
 

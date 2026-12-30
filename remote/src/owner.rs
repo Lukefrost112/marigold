@@ -288,9 +288,19 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
             })
         }
         Act::Interrupt {} => {
-            n.may(name, Can::Write)?;
+            let file = chat_file(n.may(name, Can::Write)?, &n.records);
             to_session(name)?;
-            done(chat::stop(|| chat::live_screen(name), |k, a| typed(name, k, a)).map(|back| if back.is_some() { live::note_stop(name) }))
+            let Some(shown) = chat::stop(|| chat::live_screen(name), |k, a| typed(name, k, a))? else { return Ok(Value::Null) };
+            live::note_stop(name);
+            let back = chat::given_back(shown, file.as_deref());
+            let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+            let theirs = back.shown.starts_with(remote::NOTE) || back.from.as_deref().and_then(|f| f.strip_prefix(chat::GUEST)).is_some_and(|f| letters(f) == letters(guest));
+            if !theirs && back.from.is_none() && back.text == back.shown && !back.shown.contains("[Pasted text #") {
+                // The owner's, and written down nowhere else: it stays where it was.
+                typed(name, &format!("\x1b[200~{}\x1b[201~", back.shown.replace('\x1b', "")), None)?;
+            }
+            // Theirs goes back to them; what is another's they are told nothing about.
+            Ok(if theirs { serde_json::json!({ "back": back }) } else { Value::Null })
         }
         Act::Stop { what, of } => {
             let s = n.may(name, Can::Run)?;

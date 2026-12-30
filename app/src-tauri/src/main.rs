@@ -713,7 +713,7 @@ fn give_back(app: &AppHandle, name: &str, on_screen: Option<String>) {
         let db = db.lock().unwrap();
         db.sessions.iter().find(|s| s.name == name).and_then(|s| chat_file(s, &db.records))
     };
-    let _ = app.emit("draft", serde_json::json!({ "session": name, "text": chat::as_sent(&shown, file.as_deref()) }));
+    let _ = app.emit("back", serde_json::json!({ "session": name, "back": chat::given_back(shown, file.as_deref()) }));
 }
 
 /// Esc: what stops Claude in the terminal.

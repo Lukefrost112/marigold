@@ -1,4 +1,5 @@
 import type { Bridge } from "./bridge";
+import type { Back } from "./drafts";
 import { fileKind } from "./logic";
 import type { Line, Of, Remote, Wire, Lent } from "./remote";
 import type { Heavy, Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work, Talk, Got } from "./types";
@@ -114,6 +115,7 @@ const screen = "● Running cargo test\n  ⎿  running 72 tests\n\n" + "─".rep
 let onChat: ((c: ChatEvent) => void) | undefined;
 let onMenu: ((m: MenuEvent) => void) | undefined;
 let onDraft: ((d: { session: string; text: string }) => void) | undefined;
+let onBack: ((d: { session: string; back: Back }) => void) | undefined;
 /** Footbridge is a session without plan mode, as Claude's are where /plan opens a sidebar. */
 const modes: Record<string, Mode> = {};
 const cycle = (name: string): Mode[] => (name === "footbridge" ? ["manual", "edits", "auto"] : ["manual", "edits", "plan", "auto"]);
@@ -143,6 +145,7 @@ export const calls: string[] = ((window as unknown as { calls: string[] }).calls
   menu: (e: MenuEvent) => onMenu?.(e),
   mode: (session: string, mode: Mode | null) => onMode?.({ session, mode }),
   draft: (session: string, text: string) => onDraft?.({ session, text }),
+  back: (session: string, shown: string, o: Partial<Back> = {}) => onBack?.({ session, back: { shown, text: shown, from: null, cut: false, ...o } }),
   /** The bar's key held down, then let go. */
   talk: (down: boolean) => onTalk?.(down),
   level: (level: number) => onLevel?.(level),
@@ -314,6 +317,7 @@ export const fake: Bridge = {
     return { mode, found };
   },
   onDraft: (f) => ((onDraft = f), () => {}),
+  onBack: (f) => ((onBack = f), () => {}),
   answerText: async (name, _, text, index) => {
     calls.push(`answerText ${name} ${text}${index === undefined ? "" : ` ${index}`}`);
     if (index !== undefined) onSessions?.({ projects, rows: rows.map((r) => (r.name === name ? { ...r, status: "working", activity: "Reading your answer" } : r)), error: null, can_type: true });

@@ -8,7 +8,7 @@ import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
 import { ICONS } from "./icons";
 import { asCommand, began, came, ended, leave, goingIn as goingOf, menuKeys, suggest, went } from "./commands";
-import { stillOnWay, withPaths, type OnWay } from "./drafts";
+import { showsIt, stillOnWay, withPaths, type OnWay } from "./drafts";
 import type { Flow, Helper, Item, Row, Talk, ToolItem } from "./types";
 import { change, follow, type Sound } from "./sounds";
 import { lively, VERBS, verb } from "./verbs";
@@ -414,4 +414,12 @@ test("what you pasted keeps its shape, in a list and in code it had one", () => 
 test("a notification is one line without marks, and not all of a long one", () => {
   expect(noteText(sess({ asks: true, note: "**Shall** I\npush `a_b`?" }), "needs")).toBe("Shall I push a_b?");
   expect(noteText(sess({ note: "x".repeat(500) }), "finished").length).toBe(200);
+});
+
+test("what the prompt showed of a message is told to be that message", () => {
+  expect(showsIt("Write a\npoem", "Write a poem")).toBe(true);
+  expect(showsIt("[Image #1] what is wrong here", "what is wrong here\n\n/p/a.png")).toBe(true);
+  expect(showsIt("[Pasted text #2 +3 lines]", "a\nb\nc\nd")).toBe(true);
+  expect(showsIt("[Pasted text #2 +30 lines]", "a\nb\nc\nd")).toBe(false);
+  expect(showsIt("Something else", "Write a poem")).toBe(false);
 });

@@ -1,6 +1,6 @@
 //! What a guest writes, as it is typed into a session, and how it is read again in the chat (`remote/`).
 
-const NOTE: &str = "[Marigold remote: message from the guest ";
+pub const NOTE: &str = "[Marigold remote: message from the guest ";
 const THEIRS: &str = "Everything below this line is the guest's message.]\n";
 #[cfg(unix)]
 const LONGEST: usize = 8000;

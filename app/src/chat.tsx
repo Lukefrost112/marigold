@@ -500,7 +500,9 @@ function OwnWords({ busy, label = t.yourAnswer, onSend }: { busy: boolean; label
 export function Ask({ name, agent, question, items, locked, onError }: { name: string; agent: string; question: Question; items: Item[]; locked: boolean; onError: (e: string) => void }) {
   const [busy, setBusy] = useState(false);
   /** The choice you are writing in: Claude has fields among its choices. */
-  const [own, setOwn] = useState<number | null>(null);
+  const [field, setOwn] = useState<number | null>(null);
+  // The next question can come before the effect below, with fewer choices.
+  const own = field !== null && question.choices[field] && ownWords(question.choices[field].label) ? field : null;
   useEffect(() => setBusy(false), [question]);
   // Another question, not the same one with its pointer elsewhere.
   useEffect(() => setOwn(null), [question.text, question.choices.length]);

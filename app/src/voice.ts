@@ -85,6 +85,16 @@ export async function done(keep = true) {
   }
 }
 
+/** Something comes into the text while you talk (a message given back): before all of it, also when Esc takes the words away. */
+export function putBefore(to: string, text: string) {
+  setDraft(to, [text, draft(to)].filter(Boolean).join("\n"));
+  if (!talkingTo(state, to) || !around) return;
+  around.before = `${text}\n${around.before}`;
+  original = [text, original].filter(Boolean).join("\n");
+}
+/** Whether this is the box that is being talked into: it has its own Esc. */
+export const isVoiceBox = (el: Element) => state.kind === "listening" && boxes.get(state.to) === el;
+
 /** What was said so far, where the caret was when it began. A space on either side if there is none. */
 function put(to: string, text: string) {
   if (!around) return;

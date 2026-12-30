@@ -29,7 +29,7 @@ import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
 import { RunThere } from "./share";
 import { TerminalPanel, type TermTab } from "./terminal";
-import { done, setVoiceNames, talk, useVoiceLevel, voice } from "./voice";
+import { done, isVoiceBox, putBefore, setVoiceNames, talk, useVoiceLevel, voice } from "./voice";
 import { Overview, Strip } from "./work";
 import type { Act } from "./actions";
 import type { Change, ChatEvent, Found, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
@@ -267,8 +267,9 @@ export function App() {
     // Null: its screen doesn't say now (a question stands there), so what was known stays.
     const offMode = bridge.onMode((m) => setModes((all) => (m.mode && all[m.session] !== m.mode ? { ...all, [m.session]: m.mode } : all)));
     const offQuestion = bridge.onQuestion((q) => q.session === watching.current && setQuestion(q.question));
-    const offDraft = bridge.onDraft((d) => (givenBack(d.session, d.text), setDraft(d.session, [d.text, draft(d.session)].filter(Boolean).join("\n"))));
-    return () => (offChat(), offMenu(), offMode(), offQuestion(), offDraft());
+    const offDraft = bridge.onDraft((d) => putBefore(d.session, d.text));
+    const offBack = bridge.onBack((d) => { const text = givenBack(d.session, d.back); if (text) putBefore(d.session, text); });
+    return () => (offChat(), offMenu(), offMode(), offQuestion(), offDraft(), offBack());
   }, [take, turn]);
 
   const turnTo = useCallback(async (name: string, have: Stamp | null, still: () => boolean) => {
@@ -415,7 +416,7 @@ export function App() {
       // The browser's own: reloading would end your terminals.
       const typed = pressed(e);
       // While a dialog is open they rest: a second one would lie over what is half written there, or a session change behind it.
-      if (document.querySelector(':is(.dialog, .drawer)[data-state="open"]') && (e.key === "F2" || (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) || (e.ctrlKey && !e.altKey && !e.metaKey && (e.shiftKey ? /^[nr]$/i : /^[kjib.,`1-9]$/i).test(typed)))) return e.preventDefault();
+      if (document.querySelector(`:is(.dialog, .drawer${typed.toLowerCase() === "k" ? "" : ", .find"})[data-state="open"]`) && (e.key === "F2" || (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) || (e.ctrlKey && !e.altKey && !e.metaKey && (e.shiftKey ? /^[nr]$/i : /^[kjib.,`1-9]$/i).test(typed)))) return e.preventDefault();
       // F2: rename the session you're in (not while typing).
       if (e.key === "F2" && !e.ctrlKey && !e.altKey && row && !(e.target as Element).closest?.("textarea, input, .xterm, [role=dialog]")) return (e.preventDefault(), acts.run("rename", row));
       // Alt+Up, Alt+Down: move the session you're in, as the arrows alone move between them.
@@ -449,7 +450,7 @@ export function App() {
     // "Esc cancels", wherever you clicked since. The box itself knows more (a held Space), and what is open over the page closes first.
     window.addEventListener("keydown", (e) => {
       const at = e.target as Element;
-      if (e.key !== "Escape" || voice().kind !== "listening" || at.closest?.(".composer textarea, .xterm") || document.querySelector("[role=dialog][data-state=open], [role=menu]")) return;
+      if (e.key !== "Escape" || voice().kind !== "listening" || isVoiceBox(at) || at.closest?.(".xterm") || document.querySelector("[role=dialog][data-state=open], [role=menu]")) return;
       e.preventDefault();
       e.stopPropagation();
       void done(false);

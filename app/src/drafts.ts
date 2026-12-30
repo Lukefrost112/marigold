@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
 import { asCommand, isGeminis, went } from "./commands";
 import type { Agent, Item } from "./types";
+import { t } from "./words";
 
 /** What is typed for each session and not sent yet. It belongs to the session, not to the
  *  box on the screen: switching away while it is being sent must neither lose it nor send
@@ -79,10 +80,32 @@ const setWays = (name: string, list: OnWay[]) => (list.length ? ways.set(name, l
 export const useOnWay = (name: string) => useSyncExternalStore(listen, () => ways.get(name) ?? NO_WAY);
 /** Claude writes "[Image #3]" for the path of a picture. */
 const plain = (s: string) => s.replace(/\[Image #\d+\]|'[^'\n]+\.(?:png|jpe?g|gif|webp)'|\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
-/** Stopped before it was read: its text is given back, so it isn't on its way. The last one, when two say the same. */
-export function givenBack(name: string, text: string) {
-  const all = ways.get(name) ?? [], i = all.findLastIndex((w) => plain(w.text) === plain(text));
-  if (i >= 0) setWays(name, all.filter((_, n) => n !== i));
+/** A message that Stop took out of the agent's prompt (chat.rs, `Back`). */
+export interface Back { shown: string; text: string; from: string | null; cut: boolean }
+/** The last message sent from here, whole and with its pictures: the prompt shows only parts of a long one. */
+const sent = new Map<string, { id: number; text: string; whole: string; pics: Pic[]; at: number }>();
+/** Can what the prompt showed be this message? For a long paste it shows "[Pasted text #2 +3 lines]", for a picture "[Image #1]". */
+export function showsIt(shown: string, whole: string): boolean {
+  const bare = (s: string) => s.replace(/\s+/g, "");
+  const parts = shown.split(/\[Pasted text #[^\]]*\]|\[Image #\d+\]/).map(bare), all = bare(whole);
+  if (parts.every((p) => !p)) {
+    const lines = /\+(\d+) lines/.exec(shown);
+    return parts.length > 1 && (!lines || Math.abs(Number(lines[1]) - (whole.split("\n").length - 1)) <= 1);
+  }
+  let at = 0;
+  return all.startsWith(parts[0]!) && parts.every((p) => { const i = all.indexOf(p, at); at = i + p.length; return i >= 0; });
+}
+/** Stopped before it was answered: what goes back into the box, and it is no longer on its way. Null: it is another's, and stands in the chat. */
+export function givenBack(name: string, b: Back, now = Date.now()): string | null {
+  const mine = sent.get(name);
+  // Both can look the same as a paste: then it is the one from a moment ago.
+  if (mine && now - mine.at < (b.from ? 60_000 : 600_000) && showsIt(b.shown, mine.whole)) {
+    sent.delete(name);
+    setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== mine.id));
+    addPics(name, mine.pics);
+    return mine.text;
+  }
+  return b.from ? null : b.cut ? `${b.text}\n${t.cutHere}` : b.text;
 }
 /** Those still on their way, for the chat and the queue as they are: as many as came in no longer are. Nor is one after half a minute:
  *  something else became of it, and the chat says what. Asked while drawing: a moment later, the message would stand there twice. */
@@ -124,7 +147,7 @@ export async function sendDraft(name: string, now = false, agent: Agent = "other
   // Gemini writes nothing down about its own commands: what they do is their menu, and there is nothing to wait for.
   const silent = agent === "gemini" && isGeminis(asCommand(whole)?.name ?? "");
   const way: OnWay = { id: ++last, text: whole, at: Date.now(), after: lengths.get(name) ?? 0, queued: working && !now };
-  if (!command && !silent) setWays(name, [...(ways.get(name) ?? []), way]);
+  if (!command && !silent) (setWays(name, [...(ways.get(name) ?? []), way]), sent.set(name, { id: way.id, text, whole, pics: going, at: way.at }));
   const back = command ? went(name, command.input, command.shell, working) : () => setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== way.id));
   // It leaves the box as it comes into the chat, in one picture. If it doesn't get there it is back, before what was typed since.
   setDraft(name, "");
