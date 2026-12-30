@@ -1002,12 +1002,18 @@ pub fn stop(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&st
     if own {
         return Ok(None); // somebody was typing it: theirs
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(800);
+    // Now and then it goes on for longer than that after the Esc (1 of 8 with 2.1.358): only from when it rests does nothing mean nothing.
+    let began = std::time::Instant::now();
+    let mut worked = began;
     let back = loop {
-        if let Some(t) = typed(&screen()?) {
+        let now = screen()?;
+        if let Some(t) = typed(&now) {
             break t;
         }
-        if std::time::Instant::now() > deadline {
+        if crate::status::classify(&now).0 == crate::proto::Status::Working && began.elapsed().as_secs() < 4 {
+            worked = std::time::Instant::now();
+        }
+        if worked.elapsed().as_millis() > 800 {
             return Ok(None);
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
@@ -1957,6 +1963,15 @@ mod tests {
             assert!(want.is_none() || now.borrow().is_empty());
             assert!(before.is_empty() || n == 1, "what stood there before stays");
         }
+        // It goes on for longer than usual after the Esc, and gives it back then.
+        let (esc, gone) = (std::cell::Cell::new(None::<std::time::Instant>), std::cell::Cell::new(false));
+        let line = "─".repeat(60);
+        let slow = || Ok(match esc.get() {
+            Some(at) if at.elapsed().as_millis() > 1300 => format!("{line}\n❯ {}\n{line}\n", if gone.get() { "" } else { "Write a poem" }),
+            _ => format!("✶ Calculating… (2s · esc to interrupt)\n\n{line}\n❯ \n{line}\n"),
+        });
+        let got = stop(slow, |k, _| { if k == "\x1b" { esc.set(Some(std::time::Instant::now())) } else { gone.set(true) } Ok(()) }).unwrap();
+        assert_eq!(got.as_deref(), Some("Write a poem"));
         // The file knows the lines, and what a paste says.
         let f = std::env::temp_dir().join(format!("marigold-said-{}.jsonl", std::process::id()));
         std::fs::write(&f, user("Write a poem\n\nabout boats") + "\n").unwrap();

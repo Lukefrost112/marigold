@@ -569,7 +569,9 @@ fn real_claude_gives_a_message_back() {
             let text = format!("{text} ({n})");
             chat::say("back", &text).unwrap();
             std::thread::sleep(Duration::from_millis(900));
+            let at = Instant::now();
             let back = chat::stop(|| Ok(screen("back")), |k, a| input("back", k, false, a).map(drop)).unwrap();
+            println!("== stop took {:?}", at.elapsed());
             println!("== {back:?}\n{}", screen("back"));
             assert!(back.is_some() || screen("back").contains("Interrupted"));
             Some((back?, text))

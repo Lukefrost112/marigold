@@ -301,7 +301,7 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
                 None if marked => Some(back.shown.clone()),
                 None => remote::read(&back.shown.split_whitespace().collect::<Vec<_>>().join(" ")).map(|(_, t)| remote::pictures(&t).0),
             };
-            if theirs.is_none() && !back.known && !back.shown.contains("[Pasted text #") && !back.shown.starts_with('/') {
+            if theirs.is_none() && !back.known && !back.shown.contains("[Pasted text #") && !back.shown.strip_prefix('/').is_some_and(|c| !c.split_whitespace().next().unwrap_or("").contains('/')) {
                 // The owner's, and written down nowhere else: it stays where it was. One that is in the chat doesn't, as every command is: the next would be added to it.
                 typed(name, &format!("\x1b[200~{}\x1b[201~", back.shown.replace('\x1b', "")), None)?;
             }

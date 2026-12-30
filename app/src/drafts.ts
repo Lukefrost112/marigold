@@ -98,19 +98,20 @@ export function showsIt(shown: string, whole: string): boolean {
 /** What the conversation has of a message is this one. It has no paths of pictures, and of a very long one only the beginning; one
  *  without words comes from a guest as "Look at this picture." */
 export function isIt(got: string, whole: string): boolean {
-  const a = plain(got), b = plain(whole);
-  return a === b || (a.length > 6000 && b.startsWith(a)) || (!b && /^Look at (this picture|these pictures)\.$/.test(a));
+  // Pictures go by their whole path. Spaces say nothing: the prompt breaks lines, and a guest's "@" is typed with one behind it.
+  const tight = (t: string) => t.replace(/\[Image #\d+\]|guest-picture:\S+|'[^'\n]*\/[^'\n]*\.(?:png|jpe?g|gif|webp)'|\S*\/\S*\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, "").replace(/\s+/g, "");
+  const a = tight(got), b = tight(whole);
+  return a === b || (a.length > 5000 && b.startsWith(a)) || (!b && /^Lookat(thispicture|thesepictures)\.$/.test(a));
 }
 /** The same words, whether or not a mark for a picture stands with them. */
 export const alike = (a: string, b: string) => plain(a) === plain(b);
 /** Is what Stop took back the last one from here, sent `ago` ms before? */
 export function isMine(b: Back, whole: string, ago: number): boolean {
   if (b.from) return false;
-  if (b.known && isIt(b.text, whole)) return ago < (plain(whole) ? 600_000 : 60_000);
-  // The conversation has just what stood there, and it is another one: from the phone, or the terminal.
-  if (b.known && alike(b.shown, b.text)) return false;
-  // Not written down yet, so the conversation can only have one that looks like it. A mark for a paste is all there is to go by.
-  return showsIt(b.shown, whole) && ago < (!b.known && b.shown.includes("[Pasted text #") ? 600_000 : 60_000);
+  // The conversation has it, and never offers one that was answered: then it decides, not what looks alike.
+  if (b.known) return isIt(b.text, whole) && ago < (plain(whole) ? 600_000 : 60_000);
+  // A mark for a paste is all there is to go by.
+  return showsIt(b.shown, whole) && ago < (b.shown.includes("[Pasted text #") ? 600_000 : 60_000);
 }
 /** Stopped before it was answered: what goes back into the box, and it is no longer on its way. Null: it is another's, and stands in the chat. */
 export function givenBack(name: string, b: Back, now = Date.now()): string | null {

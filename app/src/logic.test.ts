@@ -430,9 +430,11 @@ test("what Stop took back is told to be the last one from here, or not", () => {
   // Written down.
   expect(isMine(b("Continue"), "Continue with the tests", 5 * s)).toBe(false);
   expect(isMine(b("[Image #1] what is wrong", "what is wrong"), "what is wrong\n\n/p/a.png", 200 * s)).toBe(true);
-  // Not yet: the conversation has an older one that looks like it.
-  expect(isMine(b("Continue", "Continue with the tests"), "Continue", s)).toBe(true);
-  expect(isMine(b("[Pasted text #2 +3 lines]", "e\nf\ng\nh"), "a\nb\nc\nd", s)).toBe(true);
+  // The conversation never offers one that was answered: what it knows is right, and the last one from here can be older.
+  expect(isMine(b("[Pasted text #2]", "a long line from the phone"), "answered before", s)).toBe(false);
+  expect(isMine(b("[Pasted text #2 +3 lines]", "e\nf\ng\nh"), "a\nb\nc\nd", s)).toBe(false);
+  // A guest's "@" and file names are typed with a space in them.
+  expect(isMine(b("see @ notes and a. png"), "see @notes and a.png\n\nguest-picture:ab", s)).toBe(true);
   expect(isMine(b("[Pasted text #2 +3 lines]", "[Pasted text #2 +3 lines]", false), "a\nb\nc\nd", 300 * s)).toBe(true);
   expect(isMine(b("Continue", "Continue", false), "Continue with the tests", 300 * s)).toBe(false);
   expect(isMine(b("Continue", "Continue", true, "notes"), "Continue", s)).toBe(false);
