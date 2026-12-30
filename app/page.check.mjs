@@ -799,6 +799,11 @@ try {
       await hold(600); await v.keyboard.press("Escape"); await v.keyboard.up(" ");
       await v.waitForTimeout(250);
       assert.deepEqual((await did()).slice(2), ["voice start", "voice stop false"]);
+      // Also when you clicked something else since; the panel beside the chat stays.
+      await v.getByRole("button", { name: "Talk", exact: true }).click(); await v.getByRole("button", { name: /^Files/ }).click(); await v.keyboard.press("Escape");
+      await v.waitForFunction(() => window.calls.at(-1) === "voice stop false"); await v.getByRole("region", { name: "Beside the chat" }).waitFor();
+      assert.equal((await did()).filter((c) => c.startsWith("voice")).length, 6);
+      await v.evaluate(() => window.calls.splice(window.calls.length - 2)); await v.getByRole("button", { name: /^Files/ }).click();
       assert.equal(await box.inputValue(), "before check the midspan too! after");
       // Another session while it listens: the words go to the one you talked to.
       await box.fill(""); await hold(500);
@@ -2315,6 +2320,12 @@ try {
     // A dialog closed: the next letter lands where you were, not in what still fades.
     await mo.getByRole("textbox").click();
     await mo.keyboard.press("Control+,"); await mo.getByRole("dialog").waitFor();
+    // The keys rest while it is open: no second dialog over it, no other session behind it.
+    const here = await mo.getByRole("heading", { level: 1, includeHidden: true }).textContent();
+    for (const k of ["F2", "Control+k", "Control+Shift+n", "Control+2", "Control+3"]) await mo.keyboard.press(k);
+    await mo.waitForTimeout(150);
+    assert.equal(await mo.locator('[role=dialog][data-state="open"]').count(), 1);
+    assert.equal(await mo.getByRole("heading", { level: 1, includeHidden: true }).textContent(), here);
     await mo.keyboard.press("Escape"); await mo.keyboard.type("on");
     assert.equal(await mo.getByRole("textbox", { name: "Message notes" }).inputValue(), "on", "typing goes on at once after Esc");
     await mo.getByRole("dialog").waitFor({ state: "detached" });

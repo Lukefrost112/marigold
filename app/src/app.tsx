@@ -29,7 +29,7 @@ import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
 import { RunThere } from "./share";
 import { TerminalPanel, type TermTab } from "./terminal";
-import { setVoiceNames, talk, useVoiceLevel } from "./voice";
+import { done, setVoiceNames, talk, useVoiceLevel, voice } from "./voice";
 import { Overview, Strip } from "./work";
 import type { Act } from "./actions";
 import type { Change, ChatEvent, Found, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
@@ -414,6 +414,8 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       // The browser's own: reloading would end your terminals.
       const typed = pressed(e);
+      // While a dialog is open they rest: a second one would lie over what is half written there, or a session change behind it.
+      if (document.querySelector(':is(.dialog, .drawer)[data-state="open"]') && (e.key === "F2" || (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) || (e.ctrlKey && !e.altKey && !e.metaKey && (e.shiftKey ? /^[nr]$/i : /^[kjib.,`1-9]$/i).test(typed)))) return e.preventDefault();
       // F2: rename the session you're in (not while typing).
       if (e.key === "F2" && !e.ctrlKey && !e.altKey && row && !(e.target as Element).closest?.("textarea, input, .xterm, [role=dialog]")) return (e.preventDefault(), acts.run("rename", row));
       // Alt+Up, Alt+Down: move the session you're in, as the arrows alone move between them.
@@ -444,6 +446,14 @@ export function App() {
     const o = { signal: off.signal, capture: true };
     window.addEventListener("keydown", key, { signal: off.signal });
     window.addEventListener("contextmenu", menu, o);
+    // "Esc cancels", wherever you clicked since. The box itself knows more (a held Space), and what is open over the page closes first.
+    window.addEventListener("keydown", (e) => {
+      const at = e.target as Element;
+      if (e.key !== "Escape" || voice().kind !== "listening" || at.closest?.(".composer textarea, .xterm") || document.querySelector("[role=dialog][data-state=open], [role=menu]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void done(false);
+    }, o);
     for (const n of ["pointerdown", "pointerup", "pointercancel"] as const) window.addEventListener(n, hold, o);
     return () => off.abort();
   }, [shortcut, startWith, row, acts, arrange, arranging]);
