@@ -77,11 +77,17 @@ const lengths = new Map<string, number>();
 let last = 0;
 const setWays = (name: string, list: OnWay[]) => (list.length ? ways.set(name, list) : ways.delete(name), changed());
 export const useOnWay = (name: string) => useSyncExternalStore(listen, () => ways.get(name) ?? NO_WAY);
+/** Claude writes "[Image #3]" for the path of a picture. */
+const plain = (s: string) => s.replace(/\[Image #\d+\]|'[^'\n]+\.(?:png|jpe?g|gif|webp)'|\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+/** Stopped before it was read: its text is given back, so it isn't on its way. The last one, when two say the same. */
+export function givenBack(name: string, text: string) {
+  const all = ways.get(name) ?? [], i = all.findLastIndex((w) => plain(w.text) === plain(text));
+  if (i >= 0) setWays(name, all.filter((_, n) => n !== i));
+}
 /** Those still on their way, for the chat and the queue as they are: as many as came in no longer are. Nor is one after half a minute:
  *  something else became of it, and the chat says what. Asked while drawing: a moment later, the message would stand there twice. */
 export function stillOnWay(all: OnWay[], items: Item[], queue: string[], now = Date.now()): OnWay[] {
-  // Claude writes "[Image #3]" for the path of a picture.
-  const same = (s: string) => s.replace(/\[Image #\d+\]|'[^'\n]+\.(?:png|jpe?g|gif|webp)'|\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+  const same = plain;
   // Gemini cuts a long one in its queue, and reads all of the queue as one message.
   const has = (q: string, w: OnWay) => same(q) === same(w.text) || (q.endsWith("...") && q.length > 23 && same(w.text).startsWith(same(q.slice(0, -3))));
   const left = all.filter((w, i) => {

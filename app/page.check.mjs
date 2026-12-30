@@ -1874,6 +1874,12 @@ try {
     const say = g.locator(".composer textarea");
     await g.evaluate(() => window.say.draft("research", "Compare them again"));
     await g.waitForFunction(() => document.querySelector(".composer textarea")?.value === "Compare them again");
+    // Stopped before it was read: it is back in the box, and no longer in the chat as sent.
+    await say.fill("unread: and the third"); await g.keyboard.press("Enter");
+    const mine = g.locator(".you", { hasText: "unread: and the third" }); await mine.waitFor(); assert.equal(await say.inputValue(), "");
+    await g.evaluate(() => window.say.draft("research", "unread: and  the third"));
+    await g.waitForFunction(() => document.querySelector(".composer textarea")?.value.startsWith("unread")); await g.waitForTimeout(400);
+    assert.equal(await mine.count(), 0, "it stands in one place");
     await say.fill("/resume");
     await g.keyboard.press("Enter");
     await g.getByRole("tab", { name: "Resume", selected: true }).waitFor();

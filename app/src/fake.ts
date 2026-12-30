@@ -244,6 +244,7 @@ export const fake: Bridge = {
       })();
       return;
     }
+    if (text.startsWith("unread")) return; // stopped before it was read: nothing is written down
     if (text.startsWith("slow")) await new Promise((r) => setTimeout(r, 400));
     if (text.endsWith("fail")) throw "The terminal did not take the message. Try again.";
     if (/^(!|\/\w)/.test(text)) return void command(name, text);

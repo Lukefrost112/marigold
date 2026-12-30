@@ -15,7 +15,7 @@ import { onward, settle } from "./focus";
 import { Leaving, Opens, Presence, settling, useCalm, useKeyHints, useLast, useLasting, useMovesOver } from "./motion";
 import { t } from "./words";
 import { CopyButton, Open } from "./markdown";
-import { arrived, draft, stillOnWay, movePics, sendCommand, setDraft, useOnWay } from "./drafts";
+import { arrived, draft, givenBack, stillOnWay, movePics, sendCommand, setDraft, useOnWay } from "./drafts";
 import { FILE_ICON, Side, type View } from "./side";
 import { Edge, useListWidth } from "./edge";
 import { Sidebar } from "./sidebar";
@@ -267,7 +267,7 @@ export function App() {
     // Null: its screen doesn't say now (a question stands there), so what was known stays.
     const offMode = bridge.onMode((m) => setModes((all) => (m.mode && all[m.session] !== m.mode ? { ...all, [m.session]: m.mode } : all)));
     const offQuestion = bridge.onQuestion((q) => q.session === watching.current && setQuestion(q.question));
-    const offDraft = bridge.onDraft((d) => setDraft(d.session, [d.text, draft(d.session)].filter(Boolean).join("\n")));
+    const offDraft = bridge.onDraft((d) => (givenBack(d.session, d.text), setDraft(d.session, [d.text, draft(d.session)].filter(Boolean).join("\n"))));
     return () => (offChat(), offMenu(), offMode(), offQuestion(), offDraft());
   }, [take, turn]);
 
