@@ -761,6 +761,7 @@ export const t = {
   shareLimits: "They see your limits",
   shareLimitsText: "How much of your week is used, and nothing else.",
   later: "New sessions are shared too",
+  laterOn: "A session you start later in this project is shared at once.",
   laterText: "Off: a session you start later stays yours until you share it.",
   laterSome: (names: string[]) => `Not shared yet: ${names.join(", ")}`,
   whatTheyCan: "What they can do",

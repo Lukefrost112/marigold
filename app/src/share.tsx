@@ -212,7 +212,7 @@ function Mine() {
                 <Row name={p} under={t.inProject(its.length)} level={levelOf(own?.can ?? [])} onPick={(l) => give({ project: { name: p } }, p, its.some((s) => s.free), l)} />
                 {own?.can.includes("see") && (
                   <label className="setting ms-4">
-                    <span className="flex flex-col"><span>{t.later}</span><small>{own.knew && its.some((s) => !own.knew!.includes(s.name)) ? t.laterSome(its.filter((s) => !own.knew!.includes(s.name)).map((s) => s.name)) : t.laterText}</small></span>
+                    <span className="flex flex-col"><span>{t.later}</span><small>{!own.knew ? t.laterOn : its.some((s) => !own.knew!.includes(s.name)) ? t.laterSome(its.filter((s) => !own.knew!.includes(s.name)).map((s) => s.name)) : t.laterText}</small></span>
                     <Switch.Root className="switch" aria-label={`${p}: ${t.later}`} checked={!own.knew} disabled={busy} onCheckedChange={(on) => void run({ do: "later", project: p, on })}><Switch.Thumb className="switch-thumb" /></Switch.Root>
                   </label>
                 )}
