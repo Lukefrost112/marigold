@@ -45,7 +45,7 @@ while True:
         if "too slow" in t:
             draw("working"); w = b""
             while not w.endswith(b"\x1b"): w += os.read(0, 1)
-            left = [f"[Pasted text #1 +{t.count(chr(10))} lines]"] if t.count("\n") > 4 else t.split("\n"); show = lambda: draw(PROMPT.replace("❯ ", "❯ " + "\n  ".join(left), 1)); show()
+            left = [f"[Pasted text #1 +{t.count(chr(10))} lines]"] if t.count("\n") > 4 or len(t) > 1500 else t.split("\n"); show = lambda: draw(PROMPT.replace("❯ ", "❯ " + "\n  ".join(left), 1)); show()
             while left != [""]:
                 k = os.read(0, 1)
                 if k == b"\x15": left[-1] = ""

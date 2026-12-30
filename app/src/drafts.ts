@@ -79,7 +79,7 @@ let last = 0;
 const setWays = (name: string, list: OnWay[]) => (list.length ? ways.set(name, list) : ways.delete(name), changed());
 export const useOnWay = (name: string) => useSyncExternalStore(listen, () => ways.get(name) ?? NO_WAY);
 /** Claude writes "[Image #3]" for the path of a picture. */
-const plain = (s: string) => s.replace(/\[Image #\d+\]|'[^'\n]+\.(?:png|jpe?g|gif|webp)'|\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
+const plain = (s: string) => s.replace(/\[Image #\d+\]|guest-picture:\S+|'[^'\n]+\.(?:png|jpe?g|gif|webp)'|\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
 /** A message that Stop took out of the agent's prompt (chat.rs, `Back`). */
 export interface Back { shown: string; text: string; from: string | null; cut: boolean; /** The conversation has it: `text` is what was sent. */ known: boolean }
 /** The last message sent from here, whole and with its pictures: the prompt shows only parts of a long one. */

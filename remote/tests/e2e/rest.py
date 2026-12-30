@@ -37,6 +37,10 @@ try:
     stop = lambda t: (g.do("proj", {"say": {"text": t}}), time.sleep(1), g.do("proj", {"interrupt": {}}))[2]
     for t in ["this is too slow", "too slow:\n" + "\n".join(f"line {n}" for n in range(9))]:
         r = stop(t); b = (r["ok"] or {}).get("back") or {}; ok(r["error"] is None and b.get("text") == t and b["from"] is None, "stopped before it answered: their words come back to them, whole")
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    pic = g.do("proj", {"picture": {"data": png}})["ok"]; g.do("proj", {"say": {"text": "with a picture, too slow", "pics": [pic]}}); time.sleep(1); b = (g.do("proj", {"interrupt": {}})["ok"] or {}).get("back") or {}
+    ok(b.get("text") == "with a picture, too slow", f"with a picture: the words, and no path: {b}")
+    b = (stop("too slow " + "word " * 3000)["ok"] or {}).get("back") or {}; ok(7000 < len(b.get("text", "")) <= 8000 and ("too slow " + "word " * 3000).startswith(b["text"]), f"a very long one: its beginning, and nothing added: {len(b.get('text', ''))} {b.get('text', '')[:60]!r} … {b.get('text', '')[-60:]!r}")
     sh("marigold", "send", "proj", "the owner's own, too slow"); end = time.time() + 15
     while time.time() < end and not has("own, too slow"): time.sleep(.2)
     time.sleep(.5); r = g.do("proj", {"interrupt": {}}); ok(r["error"] is None and r["ok"] is None, "the owner's don't"); time.sleep(.5)

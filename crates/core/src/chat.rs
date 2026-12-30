@@ -1060,11 +1060,17 @@ pub fn given_back(shown: String, file: Option<&Path>) -> Back {
 }
 
 fn given_back_now(shown: &str, file: Option<&Path>) -> Back {
-    let last = file.and_then(|f| Tail::quick(f.to_path_buf()).poll()?.items.into_iter().rev().find_map(|i| match i {
-        // "Everybody stop" tells it to stop right after its Esc.
-        ChatItem::You { text, from, cut, .. } if text.trim() != crate::group::STOP => Some((text, from, cut)),
-        _ => None,
-    }));
+    // The last one that has no answer: what was answered was not taken back.
+    let (mut last, mut told) = (None, false);
+    for i in file.and_then(|f| Tail::quick(f.to_path_buf()).poll()).map_or_else(Vec::new, |u| u.items) {
+        match i {
+            // "Everybody stop" says so right after its Esc: an answer to that is none to the one before it.
+            ChatItem::You { text, .. } if text.trim() == crate::group::STOP => told = true,
+            ChatItem::You { text, from, cut, .. } => (last, told) = (Some((text, from, cut)), false),
+            ChatItem::Reply(_) | ChatItem::Tool(_) if !told => last = None,
+            _ => {}
+        }
+    }
     let bare = |t: &str| {
         // "[Image #1]" stands for a picture; the chat keeps those beside the text.
         let mut parts = t.split("[Image #");
@@ -1978,8 +1984,14 @@ mod tests {
         } });
         assert_eq!(text("[Pasted text #2 +1 lines]", Some(&f)), "Name two\nrivers");
         later.join().unwrap();
+        // That one was answered: it is not what was taken back, however alike, and the new one was never written down.
+        let reply = r#"{"type":"assistant","message":{"model":"m","content":[{"type":"text","text":"The Nile"}]}}"#;
+        std::fs::write(&f, user("Name two\nrivers") + "\n" + reply + "\n").unwrap();
+        for shown in ["[Pasted text #2 +1 lines]", "Name two"] {
+            assert_eq!(given_back(shown.into(), Some(&f)), Back { shown: shown.into(), text: shown.into(), from: None, cut: false, known: false });
+        }
         // Told to stop meanwhile: that is not what was taken back.
-        std::fs::write(&f, user("Stop the pump") + "\n" + &user(crate::group::STOP) + "\n").unwrap();
+        std::fs::write(&f, user("Stop the pump") + "\n" + &user(crate::group::STOP) + "\n" + reply + "\n").unwrap();
         assert_eq!(text("Stop the pump", Some(&f)), "Stop the pump");
         assert!(given_back("Stop".into(), Some(&f)).text == "Stop the pump");
         std::fs::remove_file(f).unwrap();
