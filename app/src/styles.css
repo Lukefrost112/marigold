@@ -810,17 +810,40 @@
   .talks > section, .talks > button { flex: none; width: 100%; max-width: 760px; margin-inline: auto; }
   .talks > button { width: auto; flex: none; }
   .talks-day { margin: 20px 0 8px; text-align: center; font-size: 13px; font-weight: 400; color: var(--dim); }
-  .talk-by { display: flex; gap: 12px; padding-block: 8px; }
-  .talk-by > .face { margin-top: 2px; }
-  .talk-by header { display: flex; align-items: baseline; gap: 8px; }
-  .talk-by .who { font-weight: 600; }
-  .talk-by button.who:hover, .talk-by button.at:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .talk-by time { flex: none; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .talk-said { padding-block: 2px 8px; }
+  .talks-none { margin: auto; max-width: 420px; text-align: center; color: var(--dim); }
+  .talk-by { display: flex; gap: 10px; padding-block: 8px; }
+  .talk-by > .face { margin-top: 0; }
+  .talk-by header, .talk-you header { display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
+  .talk-by header { padding-inline-start: 4px; }
+  .talk-by .who { flex: 0 1 auto; min-width: 0; font-weight: 600; }
+  .talks .for { flex: 0 1 auto; min-width: 0; color: var(--dim); }
+  .talk-by button.who:hover, .talks button.at:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .talks time { flex: none; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .talk-said { display: flex; flex-direction: column; align-items: start; padding-top: 4px; }
+  /* Theirs on the left, in an outline as in a session's own chat; yours on the right, filled. */
+  .talk-text { max-width: min(100%, 620px); padding: 8px 16px; border-radius: 6px 20px 20px; box-shadow: inset 0 0 0 1px var(--outline-strong); }
+  .talk-said + .talk-said .talk-text { border-radius: 20px; }
+  .talk-said > small { padding-inline-start: 16px; color: var(--dim); }
   .talk-said:not([data-state="arrived"]) .talk-text { color: var(--dim); }
+  .talk-you { display: flex; flex-direction: column; align-items: end; gap: 4px; padding-block: 8px; }
+  .talk-you header { padding-inline-end: 4px; }
+  .talk-you > small { max-width: 82%; color: var(--dim); text-align: end; }
+  .talk-you .you[data-stop] { font-weight: 600; }
+  .stop-all { flex: none; margin-inline-end: 8px; }
+  .group-chat { container-type: inline-size; }
+  @container (max-width: 520px) { .group-chat .whose { display: none; } }
+  .stop-all path { fill: currentColor; }
+  .group-box { width: min(760px, 100% - 44px); }
+  .group-box .to { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; padding: 4px 6px 0; }
+  .chip { display: flex; align-items: center; gap: 6px; max-width: 220px; height: 32px; padding-inline: 12px 4px; border-radius: 16px; font-size: 14px; background: color-mix(in srgb, var(--text) 10%, transparent); }
+  .chip .face { width: 20px; height: 20px; margin: 0 0 0 -6px; border-radius: 7px; font-size: 9px; }
+  .chip .btn.round { width: 24px; height: 24px; min-width: 0; min-height: 0; }
+  .chip.add { padding-inline: 10px; color: var(--dim); background: none; box-shadow: inset 0 0 0 1px var(--outline-strong); }
+  .chip.add:hover, .chip.add[data-state="open"] { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
   .at { max-width: 100%; font-weight: 600; overflow-wrap: anywhere; color: var(--dim); }
   .at[data-tag] { color: var(--tag); }
-  .talk-text.short { max-height: 220px; overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 48px), transparent); }
+  .talk-text.short { max-height: 220px; overflow: hidden; }
+  .talk-text.short > * { mask-image: linear-gradient(#000 calc(200px - 48px), transparent 200px); }
   .talks-new { position: absolute; bottom: 16px; left: 50%; translate: -50% 0; }
   .tag-dot { flex: none; width: 14px; height: 14px; margin: 0 3px; border-radius: 50%; background: var(--tag); }
   .icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 16px; }

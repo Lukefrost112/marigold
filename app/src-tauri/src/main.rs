@@ -7,6 +7,7 @@ mod remote;
 
 use marigold_core::agent::Agent;
 use marigold_core::chat::{self, Question, Tail, Update};
+use marigold_core::group;
 use marigold_core::heavy::Heavy;
 use marigold_core::live::{self, HookRecord};
 use marigold_core::prefs::{Change, Project, SessionPrefs, TagColor};
@@ -841,6 +842,27 @@ fn talks(have: Option<String>) -> Option<(String, Vec<marigold_core::talks::Talk
     (have.as_ref() != Some(&stamp)).then(|| (stamp, marigold_core::talks::read(400)))
 }
 
+/// From the group chat: a person's message to these, or "everybody stop"; all at the same time, and what became of it for each.
+#[tauri::command(async)]
+fn group_say(names: Vec<String>, text: String, stop: bool) -> Vec<group::Got> {
+    let at = live::now_ms();
+    let to: Vec<group::Got> = std::thread::scope(|s| {
+        let all: Vec<_> = names
+            .iter()
+            .map(|n| {
+                let text = &text;
+                s.spawn(move || {
+                    let _one = keyboard(n);
+                    if stop { group::stop(n) } else { group::tell(n, text) }
+                })
+            })
+            .collect();
+        all.into_iter().zip(&names).map(|(t, n)| t.join().unwrap_or(group::Got { name: n.clone(), how: group::How::Lost, why: None })).collect()
+    });
+    let _ = group::keep(&group::Said { at, text, stop, to: to.clone() });
+    to
+}
+
 /// A folder as it was typed (`~/x`), in full; an error when there is none like it.
 #[tauri::command(async)]
 fn expand_folder(folder: String) -> Result<String, String> {
@@ -1390,7 +1412,7 @@ fn main() {
         .manage(remote::Joined::default())
         .invoke_handler(tauri::generate_handler![
             sessions, select, send, send_now, arrange, let_be, notify, notes, note_size, note_open, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, open_terminal, term_open, term_input, term_resize,
-            term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, talks, suggest_name, start_session, limits, update, reopen, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output,
+            term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, talks, group_say, suggest_name, start_session, limits, update, reopen, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output,
             remote::remote_ctl, remote::remote_glance, remote::remote_join, remote::remote_ask, remote::remote_page, remote::remote_save, remote::remote_files, remote::remote_lend, remote::remote_leave
         ])
         .setup(move |app| {

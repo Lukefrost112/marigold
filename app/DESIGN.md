@@ -232,13 +232,20 @@ What came out, and holds from here on:
   and code, and needs the width; a bubble round all of it would mark nothing.
 - **What goes away with the focus in it gives it back** ("Latest" once left the keys nowhere).
 
-## Between sessions (24 Dec)
+## Group chat (24 and 30 Dec)
 
 Akram: "like a group chat with mentions to each session so i can see the info moving about". A row above the sessions, there once one has
 written to another; it opens in the place of the chat (`talks.tsx`).
 
-- **One chat for all**, the newest last. Who wrote stands over it, whom it was for is the @name, in the colour of that session; both lead to it.
-- **Only read.** What you want to say to a session belongs in its own chat, where it counts as yours.
+- **It looks like a chat**: theirs on the left in an outline, with the face, who wrote and "To @name" over it; yours on the right, filled. The names have
+  the colour of their session, and lead to it.
+- **What you write there is yours**: it goes in like a message in the session's own chat, never as one from another agent.
+- **Who gets it is chosen, never guessed.** Names stand over the words; "@" opens the list; without one nothing can be sent, and "everyone" has to be said
+  anew each time. The words never carry an "@": in Claude Code that is a file.
+- **"Stop everybody" is one press, with no question before it.** It is for when things go wrong, and a session that was stopped goes on when you write to
+  it. Only one that is at work gets Esc (`crates/core/src/group.rs`); then it is told to stay still, or its queue, a subagent or another session would
+  start it again. One that asks you something isn't touched.
+- **What became of yours stands under it**, only as far as it isn't plain: who didn't get it and why, who stopped.
 - **What did not arrive says so**, in grey, never in yellow: the sessions settle it between them.
 - The log keeps 160 characters of a message; the hook of the sender keeps the rest (`crates/core/src/talks.rs`). What no hook saw ends in "…";
   why is said on hover, because it holds for nearly all from before 0.1.41.

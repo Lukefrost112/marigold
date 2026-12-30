@@ -1,7 +1,7 @@
 import type { Bridge } from "./bridge";
 import { fileKind } from "./logic";
 import type { Line, Of, Remote, Wire, Lent } from "./remote";
-import type { Heavy, Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work, Talk } from "./types";
+import type { Heavy, Setup, ChatEvent, Item, MenuEvent, Mode, OpenMenu, Helper, Past, Phase, Project, Question, QuestionEvent, Row, Sessions, ToolItem, Work, Talk, Got } from "./types";
 
 const now = Date.now();
 /** A Gemini session's conversation, read from agy's transcript like Claude's. */
@@ -453,6 +453,18 @@ export const fake: Bridge = {
   openTerminal: async (name) => void calls.push(`terminal ${name}`),
   // ?talks: they have said something to each other.
   talks: async (have) => (!location.search.includes("talks") || have === String(talks.length) ? null : [String(talks.length), [...talks]]),
+  // What the group chat says goes to them all: one that asks stands still, one that has ended gets nothing.
+  groupSay: async (names, text, stop) => {
+    calls.push(`group ${names.join(",")}: ${stop ? "STOP" : text}`);
+    await new Promise((r) => setTimeout(r, 300));
+    if (location.search.includes("deaf")) throw "Linux isn't answering";
+    const to: Got[] = names.map((name) => {
+      const s = rows.find((r) => r.name === name)?.status;
+      return s === "waiting" ? (stop ? { name, how: "asks" } : { name, how: "lost", why: `${name} is waiting for an answer: answer its question first` }) : { name, how: !stop ? "told" : s === "working" ? "stopped" : "rests" };
+    });
+    talks.push({ at: Date.now(), from: "", to: "", text, cut: false, state: "arrived", you: { to, stop } });
+    return to;
+  },
   made: async () => {
     await new Promise((r) => setTimeout(r, 300));
     if (location.search.includes("nomade")) throw "the keeper does not answer";

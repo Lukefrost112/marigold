@@ -28,6 +28,16 @@ pub struct Talk {
     /// Only the beginning was kept.
     pub cut: bool,
     pub state: Fate,
+    /// A person wrote it in the group chat: `from` and `to` are empty, and this is who got it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub you: Option<You>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct You {
+    pub to: Vec<crate::group::Got>,
+    /// "Everybody stop".
+    pub stop: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -96,7 +106,7 @@ fn put_together(log: &str, texts: &str) -> Vec<Talk> {
             t.state = state;
             continue;
         }
-        all.push((Talk { at, from: from.into(), to: to.into(), text: text.replace(" ⏎ ", "\n"), cut: text.chars().count() >= KEPT, state }, text));
+        all.push((Talk { at, from: from.into(), to: to.into(), text: text.replace(" ⏎ ", "\n"), cut: text.chars().count() >= KEPT, state, you: None }, text));
     }
     let whole: std::collections::HashMap<String, String> = texts.lines().filter_map(|l| serde_json::from_str::<Whole>(l).ok()).map(|w| (short(&w.text).trim_end().to_string(), w.text)).collect();
     all.into_iter()
@@ -107,6 +117,13 @@ fn put_together(log: &str, texts: &str) -> Vec<Talk> {
             t
         })
         .collect()
+}
+
+/// What a person wrote there, in its place.
+fn with_yours(mut all: Vec<Talk>, yours: Vec<crate::group::Said>) -> Vec<Talk> {
+    all.extend(yours.into_iter().map(|s| Talk { at: s.at, from: String::new(), to: String::new(), text: s.text, cut: false, state: Fate::Arrived, you: Some(You { to: s.to, stop: s.stop }) }));
+    all.sort_by_key(|t| t.at);
+    all
 }
 
 /// The end of a file, from the beginning of a line.
@@ -126,12 +143,12 @@ fn tail(path: &Path) -> String {
 /// Changes with every message.
 pub fn stamp() -> String {
     let len = |p: PathBuf| std::fs::metadata(p).map_or(0, |m| m.len());
-    format!("{}.{}", len(log()), len(texts()))
+    format!("{}.{}.{}", len(log()), len(texts()), crate::group::len())
 }
 
 /// The last `most` of them, the oldest first.
 pub fn read(most: usize) -> Vec<Talk> {
-    let mut all = put_together(&tail(&log()), &tail(&texts()));
+    let mut all = with_yours(put_together(&tail(&log()), &tail(&texts())), crate::group::read());
     all.drain(..all.len().saturating_sub(most));
     all
 }
@@ -212,6 +229,16 @@ mod tests {
         let is: Vec<_> = all.iter().map(|t| (t.at, t.text.as_str(), t.state)).collect();
         assert_eq!(is, [(1, "hi: there", Fate::Arrived), (2, "one\ntwo", Fate::Arrived), (4, "no", Fate::TooMany), (5, "late", Fate::TooLate), (7, "now", Fate::Waits), (8, "hi: there", Fate::Arrived)]);
         assert!(all.iter().all(|t| !t.cut));
+    }
+
+    #[test]
+    fn a_persons_own_stand_in_their_place() {
+        use crate::group::{Got, How, Said};
+        let to = vec![Got { name: "a".into(), how: How::Told, why: None }];
+        let all = with_yours(put_together("1 a -> b: delivered: one\n5 b -> a: delivered: two\n", ""), vec![Said { at: 3, text: "hello".into(), stop: false, to: to.clone() }]);
+        assert_eq!(all.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["one", "hello", "two"]);
+        assert_eq!(all[1].you, Some(You { to, stop: false }));
+        assert!(serde_json::to_value(&all[0]).unwrap().get("you").is_none());
     }
 
     #[test]

@@ -20,6 +20,7 @@ pub mod gemini_usage;
 pub mod heavy;
 pub mod helpers;
 pub mod history;
+pub mod group;
 pub mod guard;
 #[cfg(unix)]
 pub mod hub;

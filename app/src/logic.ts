@@ -86,17 +86,26 @@ export function since(ms: number | null, now: number): string {
 }
 
 /** By day, and in each what one session wrote in a row without a break of five minutes. */
-export function grouped(all: Talk[]): { day: string; at: number; runs: { from: string; at: number; all: Talk[] }[] }[] {
+export function grouped(all: Talk[]): { day: string; at: number; runs: { from: string; to: string; at: number; all: Talk[] }[] }[] {
   const days: ReturnType<typeof grouped> = [];
   for (const m of all) {
     const day = new Date(m.at).toDateString();
     let d = days.at(-1);
     if (d?.day !== day) days.push((d = { day, at: m.at, runs: [] }));
     const r = d.runs.at(-1);
-    if (r?.from === m.from && m.at - r.all.at(-1)!.at < 5 * MIN) r.all.push(m);
-    else d.runs.push({ from: m.from, at: m.at, all: [m] });
+    if (r?.from === m.from && r.to === m.to && !m.you && m.at - r.all.at(-1)!.at < 5 * MIN) r.all.push(m);
+    else d.runs.push({ from: m.from, to: m.to, at: m.at, all: [m] });
   }
   return days;
+}
+
+/** The sessions you can write to in the group chat. */
+export const inGroup = (rows: Row[]) => rows.filter((r) => r.status !== "exited" && r.agent !== "other");
+
+/** The "@foot" that ends at the cursor; only "@" is one too. Not in an address. */
+export function atName(text: string, cursor: number): { start: number; query: string } | null {
+  const m = /(?:^|[\s(])(@([\p{L}\p{N}_.-]*))$/u.exec(text.slice(0, cursor));
+  return m && { start: cursor - m[1]!.length, query: m[2]!.toLowerCase() };
 }
 
 export function initials(name: string): string {

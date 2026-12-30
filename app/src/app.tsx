@@ -8,7 +8,7 @@ import { began, came, ended, leave, slow, useGoing } from "./commands";
 import { MenuCard } from "./menu";
 import { Ask, Conversation, Problem, Queue } from "./chat";
 import { Composer } from "./composer";
-import { applyUpdate, baseName, changes as allChanges, fileKind, found, loweredFrom, madeBy, modelName, noteText, outputs, pressed, shortPath, sinceYours, statusLine, quiet } from "./logic";
+import { applyUpdate, baseName, changes as allChanges, fileKind, found, loweredFrom, madeBy, modelName, noteText, outputs, pressed, shortPath, sinceYours, statusLine, inGroup, quiet } from "./logic";
 import { ordered, sections, step } from "./arrange";
 import { Arrange, Face, ProjectDialog } from "./projects";
 import { onward, settle } from "./focus";
@@ -21,6 +21,7 @@ import { Edge, useListWidth } from "./edge";
 import { Sidebar } from "./sidebar";
 import { Start } from "./start";
 import { NoSessions, OldService, OpenAgain, SetUp, useSetup } from "./first";
+import { stopEverybody } from "./group";
 import { Talks, TalksRow, useTalks } from "./talks";
 import { follow, play } from "./sounds";
 import { prefsNow, Settings, useUpdates, type SettingsPage } from "./settings";
@@ -487,7 +488,7 @@ export function App() {
     <div className="flex h-full flex-col">
       <TitleBar />
       <div className="room">
-        <Sidebar talks={talked.length > 0 && <TalksRow last={talked.at(-1)!} on={between} folded={folded} now={now} onOpen={() => (setBetween(true), setPeek(false))} />} data={data} selected={between ? null : selected} folded={folded} lost={unanswered} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={(p) => setSettings(p ?? "general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
+        <Sidebar talks={(talked.length > 0 || inGroup(rows).length > 1) && <TalksRow last={talked.at(-1)} on={between} folded={folded} now={now} onOpen={() => (setBetween(true), setPeek(false))} />} data={data} selected={between ? null : selected} folded={folded} lost={unanswered} now={now} onSelect={pickRow} hint={hint} onFold={fold} onSearch={search} onNew={() => startWith("new")} onSettings={(p) => setSettings(p ?? "general")} onAct={acts.run} onNewIn={(p) => startWith("new", p)} onProject={setEditing} onAgent={(r, which) => setAgentView({ session: r.name, which })} />
         {!folded && <Edge onWidth={setListWidth} />}
         <Leaving turns of={agentView && rows.some((r) => r.name === agentView.session) ? agentView : null}>{(a, shown) => {
           const of = rows.find((r) => r.name === a.session);
@@ -566,7 +567,7 @@ export function App() {
           )}
         </main>
       </div>
-      <Palette onTalks={talked.length ? () => setBetween(true) : undefined} row={row} run={acts.run} arrange={arrange} onStop={row?.status === "working" && !locked ? () => void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => setError(String(e))) : undefined} onModel={canType ? changeModel : undefined} onTalk={row && setup?.voice && !locked && row.status !== "exited" ? () => talk("click", row.name) : undefined} onFiles={first ? () => shortcut(".") : undefined} onOverview={wide ? () => shortcut("i") : undefined} onProject={() => setEditing("new")} onSettings={setSettings} onStart={startWith} open={palette} setOpen={setPalette} rows={rows} onSelect={choose} onFold={fold} onTerminal={toggleTerminal} made={made} files={files} onShow={show} />
+      <Palette onTalks={talked.length || inGroup(rows).length > 1 ? () => setBetween(true) : undefined} onStopAll={inGroup(rows).length ? () => (setBetween(true), void stopEverybody(rows)) : undefined} row={row} run={acts.run} arrange={arrange} onStop={row?.status === "working" && !locked ? () => void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => setError(String(e))) : undefined} onModel={canType ? changeModel : undefined} onTalk={row && setup?.voice && !locked && row.status !== "exited" ? () => talk("click", row.name) : undefined} onFiles={first ? () => shortcut(".") : undefined} onOverview={wide ? () => shortcut("i") : undefined} onProject={() => setEditing("new")} onSettings={setSettings} onStart={startWith} open={palette} setOpen={setPalette} rows={rows} onSelect={choose} onFold={fold} onTerminal={toggleTerminal} made={made} files={files} onShow={show} />
     </div>
     </Arrange.Provider>
   );
@@ -632,9 +633,9 @@ const Gone = ({ name, others }: { name: string; others: boolean }) => (
   </Empty>
 );
 
-interface PaletteProps { row: Row | null; run: (a: Act, r: Row) => void; arrange: (c: Change) => void; onStop?: () => void; onModel?: () => void; onTalk?: () => void; onFiles?: () => void; onOverview?: () => void; onTalks?: () => void; onProject: () => void; onSettings: (p: SettingsPage) => void; onStart: (how: "new" | "resume") => void; open: boolean; setOpen: (o: boolean) => void; rows: Row[]; onSelect: (n: string) => void; onFold: () => void; onTerminal: () => void; made: Output[]; files: Output[]; onShow: (o: Output) => void }
+interface PaletteProps { row: Row | null; run: (a: Act, r: Row) => void; arrange: (c: Change) => void; onStop?: () => void; onModel?: () => void; onTalk?: () => void; onFiles?: () => void; onOverview?: () => void; onTalks?: () => void; onStopAll?: () => void; onProject: () => void; onSettings: (p: SettingsPage) => void; onStart: (how: "new" | "resume") => void; open: boolean; setOpen: (o: boolean) => void; rows: Row[]; onSelect: (n: string) => void; onFold: () => void; onTerminal: () => void; made: Output[]; files: Output[]; onShow: (o: Output) => void }
 
-function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onOverview, onTalks, onProject, onSettings, onStart, open, setOpen, rows, onSelect, onFold, onTerminal, made, files, onShow }: PaletteProps) {
+function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onOverview, onTalks, onStopAll, onProject, onSettings, onStart, open, setOpen, rows, onSelect, onFold, onTerminal, made, files, onShow }: PaletteProps) {
   const [typed, setTyped] = useState("");
   // At rest the last few; what you type is looked for in all of them, and in the files that were changed.
   // Those of the sessions that aren't open come from their files; what came the last time stays until it is there.
@@ -692,6 +693,7 @@ function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onO
           <Command.Item value="settings" keywords={[t.settings, ...t.also.settings]} onSelect={run(() => onSettings("general"))}><Icon i={Settings02Icon} /><span className="flex-1">{t.settings}</span><small><kbd dir="ltr">Ctrl+,</kbd></small></Command.Item>
           <Command.Item value="skills turn on off" keywords={[t.skills, ...t.also.skills]} onSelect={run(() => onSettings("skills"))}><Icon i={SparklesIcon} /><span className="flex-1">{t.skills}</span></Command.Item>
           <Command.Item value="remote share sessions guest invite" keywords={[t.remote, t.sharing, t.remoteOther]} onSelect={run(() => onSettings("remote"))}><Icon i={UserMultiple02Icon} /><span className="flex-1">{t.remote}</span></Command.Item>
+          {onStopAll && <Command.Item value="stop everybody" keywords={[t.stopAll, t.stopAllHow]} onSelect={run(onStopAll)}><Icon i={StopIcon} /><span className="flex-1">{t.stopAll}</span></Command.Item>}
           {onTalks && <Command.Item value="between sessions" keywords={[t.talks, t.talksAbout]} onSelect={run(onTalks)}><Icon i={BubbleChatIcon} /><span className="flex-1">{t.talks}</span></Command.Item>}
           <Command.Item value="resume a conversation" keywords={[t.resume, ...t.also.resume]} onSelect={run(() => onStart("resume"))}><Icon i={WorkHistoryIcon} /><span className="flex-1">{t.resume}</span><small><kbd dir="ltr">Ctrl+Shift+R</kbd></small></Command.Item>
           <Command.Item value="show or hide the terminal" keywords={[t.toggleTerminal, ...t.also.terminal]} onSelect={run(onTerminal)}><Icon i={ComputerTerminal01Icon} /><span className="flex-1">{t.toggleTerminal}</span><small><kbd dir="ltr">Ctrl+`</kbd></small></Command.Item>

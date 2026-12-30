@@ -1,4 +1,4 @@
-import type { Agent, FileKind, Tag } from "./types";
+import type { Agent, FileKind, Got, Tag } from "./types";
 
 const some = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 /** An Arabic name in an English sentence: it must not pull the words around it along. Other names stay plain text. */
@@ -314,9 +314,40 @@ export const t = {
   filesThere: "Made and changed in other sessions",
 
   // What the sessions say to each other (talks.tsx)
-  talks: "Between sessions",
-  talksAbout: "What your sessions write to each other",
+  talks: "Group chat",
+  talksAbout: "Your sessions, among themselves and with you",
+  talksNone: "Nothing said yet. What your sessions write to each other comes here, and you can write to all of them at once.",
   toWhom: (from: string, to: string) => `${its(from)} to ${its(to)}`,
+  youTo: (to: string) => `You to ${its(to)}`,
+  you: "You",
+  nSessions: (n: number) => `${n} sessions`,
+  all: "Everyone",
+  toAll: "everyone",
+  allOf: (n: number) => `Everyone (${n})`,
+  toOnly: "To",
+  pickWho: "Choose who gets it",
+  notTo: (name: string) => `Not to ${its(name)}`,
+  groupHint: (n: number) => (n ? "Write a message" : "Type @ and choose who gets it"),
+  sendToN: (n: number) => (n === 1 ? "Send to 1 session" : `Send to ${n} sessions`),
+  stopAll: "Stop everybody",
+  stopAllHow: "Stops every session that works now, and tells it to stay still until you write to it",
+  stopSaid: "Everybody stop",
+  /** What became of yours, the good news first. */
+  became: (to: Got[], stop: boolean): string[] => {
+    const n = (how: Got["how"]) => to.filter((g) => g.how === how);
+    const names = (g: Got[]) => g.map((x) => its(x.name)).join(", ");
+    const [told, stopped, silent, asks, rests, lost] = (["told", "stopped", "silent", "asks", "rests", "lost"] as const).map(n) as Got[][];
+    return [
+      !stop && told!.length > 1 && !lost!.length ? `All ${told!.length} got it` : "",
+      stopped!.length ? `Stopped: ${names(stopped!)}` : "",
+      stop && told!.length ? `Told to stop its subagents: ${names(told!)}` : "",
+      silent!.length ? `Stopped, but not told to stay still: ${names(silent!)}` : "",
+      asks!.length ? `Stands still, it waits for your answer: ${names(asks!)}` : "",
+      stop && rests!.length === to.length ? "Nobody was working" : "",
+      // The reason mostly begins with the name.
+      ...lost!.map((g) => `${stop ? "Not stopped" : "Not delivered"}: ${g.why?.startsWith(g.name) ? g.why : its(g.name) + (g.why ? `, ${g.why}` : "")}`),
+    ].filter(Boolean);
+  },
   everyone: "All sessions",
   talksOf: (who: string | null) => `Whose messages: ${who ? its(who) : "all sessions"}`,
   goToSession: (name: string) => `Go to ${its(name)}`,

@@ -3,8 +3,8 @@
 //! These are heuristics tuned for Claude Code's TUI. They only read the visible
 //! screen (not the scrollback), so old text that scrolled away never counts.
 //!
-//! - **Working**: Claude's spinner line ends with `esc to interrupt`
-//!   (e.g. `✻ Thinking… (12s · esc to interrupt)`).
+//! - **Working**: Claude's spinner line, `✻ Thinking… (12s · ↓ 91 tokens)` over the message box ([`spinner`]); older versions
+//!   (and agy) end it with `esc to interrupt`.
 //! - **Waiting**: a permission/choice prompt is showing, e.g.
 //!   `Do you want to proceed?` with `❯ 1. Yes` / `2. No`.
 //! - **Idle**: anything else while the program runs.
@@ -45,9 +45,9 @@ pub fn classify(screen: &str) -> (Status, String) {
         }
     }
 
-    for l in lines.iter().rev() {
+    for l in spinner(screen).iter().chain(lines.iter().rev()) {
         let low = l.to_lowercase();
-        if low.contains("esc to interrupt") || low.contains("esc to cancel") && low.contains('…') {
+        if spinner(screen).as_ref() == Some(l) || low.contains("esc to interrupt") || low.contains("esc to cancel") && low.contains('…') {
             // "✻ Thinking… (12s · ↑ 1.2k tokens · esc to interrupt)" -> "Thinking… (12s)"
             let text = strip_box(l);
             let text = text.trim_start_matches(|c: char| !c.is_alphanumeric()).trim();
@@ -81,6 +81,19 @@ pub fn classify(screen: &str) -> (Status, String) {
         None => String::new(),
     };
     (Status::Idle, activity)
+}
+
+/// The line over the message box that turns while Claude works: a sign, a word, "…" and how long. What is under it (its list of tasks, a
+/// tip) is indented; after the turn it says "✻ Worked for 3m", without the "…".
+fn spinner(screen: &str) -> Option<&str> {
+    if !box_open(screen) {
+        return None;
+    }
+    let raw: Vec<&str> = screen.lines().collect();
+    let top = raw.iter().enumerate().filter(|(_, l)| l.trim_start().starts_with("────")).map(|(i, _)| i).rev().nth(1)?;
+    let l = raw[..top].iter().rev().find(|l| !l.is_empty() && !l.starts_with(' '))?.trim_end();
+    let (word, rest) = l.strip_prefix(['✢', '✳', '✶', '✻', '✽', '·', '*'])?.strip_prefix(' ')?.split_once("… (")?;
+    (rest.ends_with(')') && rest.starts_with(|c: char| c.is_ascii_digit()) && word.chars().count() < 80).then_some(l)
 }
 
 /// The message box between the last two lines across the screen: `❯`, with nothing or what somebody types. A menu's `❯ 1. Yes` isn't one.
@@ -141,6 +154,20 @@ mod tests {
         let (s, a) = classify(screen);
         assert_eq!(s, Status::Working);
         assert_eq!(a, "Compiling… (12s)");
+    }
+
+    /// Claude Code 2.1.358 doesn't write "esc to interrupt" any more.
+    #[test]
+    fn working_spinner_without_its_key() {
+        let line = "─".repeat(60);
+        let at = |above: &str| classify(&format!("● Waiting 90 seconds\n  ⎿  $ sleep 90\n\n{above}\n\n{line} stoptest ─\n❯ \n{line}\n  ⏵⏵ auto mode on"));
+        assert_eq!(at("✢ Nucleating… (2s · ↓ 91 tokens)"), (Status::Working, "Nucleating… (2s)".into()));
+        assert_eq!(at("✽ Caramelizing… (1h 11m 50s · ↓ 42.2k tokens)\n  ⎿  ◻ Write the test\n     ◻ Run it").0, Status::Working);
+        assert_eq!(at("* Actioning… (6m 19s · ↓ 15.2k tokens · thought for 3s)").0, Status::Working);
+        // Its turn is over, or it only says something like it.
+        for not in ["✻ Worked for 3m 2s", "* Some point… (see below)", "● It said:\n  ✢ Nucleating… (2s)", "✢ Nucleating… (2s)\n\n● Done."] {
+            assert_eq!(at(not).0, Status::Idle, "{not}");
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 vi.mock("./bridge", () => ({ bridge: {} }));
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-import { applyUpdate, asked, grouped, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine, needs, seen, waitsFor, loweredFrom, short, unmarked, noteText } from "./logic";
+import { atName, inGroup, applyUpdate, asked, grouped, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine, needs, seen, waitsFor, loweredFrom, short, unmarked, noteText } from "./logic";
 import { indented } from "./markdown";
 import orbit from "./orbit.svg?raw";
 import rust from "../../crates/core/src/prefs.rs?raw";
@@ -345,6 +345,13 @@ test("messages between sessions: by day, and together what one wrote in a row", 
   const m = (at: Date, from: string): Talk => ({ at: +at, from, to: "x", text: "", cut: false, state: "arrived" });
   const all = [m(new Date(2026, 0, 1, 23, 58), "a"), m(new Date(2026, 0, 2, 0, 1), "a"), m(new Date(2026, 0, 2, 0, 5), "a"), m(new Date(2026, 0, 2, 0, 6), "b"), m(new Date(2026, 0, 2, 0, 20), "b")];
   expect(grouped(all).map((d) => d.runs.map((r) => r.from + r.all.length))).toEqual([["a1"], ["a2", "b1", "b1"]]);
+});
+test("a name after @ is looked for, an address isn't", () => {
+  expect(atName("@", 1)).toEqual({ start: 0, query: "" });
+  expect(atName("ask @Foot-B now", 11)).toEqual({ start: 4, query: "foot-b" });
+  expect([atName("a@b.c", 5), atName("@foot bar", 9)]).toEqual([null, null]);
+  const r = (name: string, status: Row["status"], agent: Row["agent"] = "claude") => one({ name, status, agent });
+  expect(inGroup([r("a", "idle"), r("b", "exited"), r("c", "waiting", "gemini"), r("d", "idle", "other")]).map((x) => x.name)).toEqual(["a", "c"]);
 });
 test("a sound for what is new, one at a time", () => {
   vi.useFakeTimers();

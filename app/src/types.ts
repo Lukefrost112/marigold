@@ -122,7 +122,9 @@ export interface Output { path: string; title: string; url: string | null; made:
 export interface Found extends Output { session: string; at: number }
 
 /** One message from a session to another (crates/core/src/talks.rs). `cut`: only its beginning was kept. */
-export interface Talk { at: number; from: string; to: string; text: string; cut: boolean; state: "arrived" | "waits" | "too_late" | "gone" | "too_many" | "lost" }
+export interface Talk { at: number; from: string; to: string; text: string; cut: boolean; state: "arrived" | "waits" | "too_late" | "gone" | "too_many" | "lost"; /** You wrote it in the group chat: `from` and `to` are empty then. */ you?: { to: Got[]; stop: boolean } }
+/** What became of it for one session (crates/core/src/group.rs). */
+export interface Got { name: string; how: "told" | "stopped" | "silent" | "asks" | "rests" | "lost"; why?: string }
 
 /** What an agent may do without asking (crates/core/src/mode.rs). */
 export type Mode = "manual" | "edits" | "plan" | "auto" | "bypass" | "dontask";

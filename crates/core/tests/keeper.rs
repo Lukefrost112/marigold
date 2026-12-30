@@ -512,3 +512,66 @@ fn real_claude_menu_is_read_and_answered() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// What Esc does to Claude Code at work with a message in its queue, and that "everybody stop" holds.
+/// `CLAUDE_FOLDER=~/Projects/x cargo test -p marigold-core --test keeper -- --ignored real_claude_stops --nocapture`
+#[test]
+#[ignore = "needs Claude Code and a trusted folder; uses a few tokens"]
+fn real_claude_stops() {
+    use marigold_core::group::{self, How};
+    keeper();
+    let claude = marigold_core::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
+    let argv = [&claude, "--model", "haiku", "--setting-sources", "project", "--strict-mcp-config", "--name", "stoptest", "--allowedTools", "Bash(sleep *)", "Agent"].map(String::from).to_vec();
+    client::request(&Request::Create { name: "stp".into(), cwd: std::env::var("CLAUDE_FOLDER").unwrap(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
+    let until = |what: &str, secs: u64, f: &dyn Fn(&str) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        while !f(&screen("stp")) {
+            assert!(Instant::now() < deadline, "{what}:\n{}", screen("stp"));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    until("prompt", 20, &|s| s.contains("❯") && s.contains("auto mode"));
+    assert_eq!(group::stop("stp").how, How::Rests, "nothing is typed into one that rests");
+    input("stp", "Run the Bash command `sleep 90` in the foreground, then say DONE.", true, None).unwrap();
+    until("it works", 40, &|s| s.contains("sleep 90") && s.contains("Running"));
+    input("stp", "When you read this, run the Bash command `sleep 91` in the foreground.", true, None).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    println!("== before\n{}", screen("stp"));
+    let took = Instant::now();
+    let got = group::stop("stp");
+    println!("== {got:?} after {:?}\n{}", took.elapsed(), screen("stp"));
+    for i in 1..=4 {
+        std::thread::sleep(Duration::from_secs(4));
+        println!("== {} s later\n{}", i * 4, screen("stp"));
+    }
+    assert_eq!(got.how, How::Stopped);
+    client::request(&Request::Kill { name: "stp".into() }).unwrap();
+}
+
+#[test]
+fn everybody_stop_presses_esc_only_where_something_works() {
+    use marigold_core::group::{self, How};
+    keeper();
+    let line = "─".repeat(40);
+    let boxed = |above: &str| format!("clear; printf '%s\\n' '{above}' '' '{line}' '❯ ' '{line}' '  auto mode on'");
+    // At work until Esc; then it shows what is typed, with every key visible.
+    create("st-works", &format!("stty -echo -icanon; {}; k=$(head -c1 | od -An -tx1); {}; echo got$k; cat -v", boxed("✢ Nucleating… (2s · ↓ 91 tokens)"), boxed("⎿ Interrupted")));
+    create("st-asks", "stty -echo -icanon; printf '%s\\n' 'Do you want to proceed?' '❯ 1. Yes' '  2. No'; cat -v");
+    create("st-rests", &format!("stty -echo -icanon; {}; cat -v", boxed("● Done.")));
+    wait_for(|| screen("st-works").contains("auto mode on") && screen("st-asks").contains("2. No") && screen("st-rests").contains("auto mode on"));
+    assert_eq!(group::stop("st-works").how, How::Stopped);
+    wait_for(|| screen("st-works").contains("got 1b") && screen("st-works").contains("Stop. I stopped you"));
+    // (A message goes in as a paste, which has two marks of its own.)
+    assert!(!screen("st-works").replace("^[[200~", "").replace("^[[201~", "").contains("^["), "Esc once: {}", screen("st-works"));
+    let (asks, rests) = (screen("st-asks"), screen("st-rests"));
+    assert_eq!((group::stop("st-asks").how, group::stop("st-rests").how), (How::Asks, How::Rests));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!((screen("st-asks"), screen("st-rests")), (asks, rests), "nothing was typed there");
+    // A message: in, or with the reason why not.
+    assert_eq!(group::tell("st-rests", "hello all").how, How::Told);
+    wait_for(|| screen("st-rests").contains("hello all"));
+    assert_eq!(group::tell("st-asks", "hello all").how, How::Lost);
+    let gone = group::tell("nobody", "x");
+    assert!(gone.how == How::Lost && gone.why.unwrap().contains("nobody"));
+    for n in ["st-works", "st-asks", "st-rests"] { client::request(&Request::Kill { name: n.into() }).ok(); }
+}

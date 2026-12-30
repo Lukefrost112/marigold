@@ -931,12 +931,12 @@ try {
       k.on("console", (m) => m.type() === "error" && problems.push(m.text()));
       await k.goto(at);
       await k.locator('nav button.row[aria-label^="footbridge ("]').waitFor();
-      assert.equal(await k.locator(".talks-row").count(), 0, "nothing said, no row");
+      await k.getByRole("button", { name: /^Group chat\./ }).click(); await k.getByText("Nothing said yet.").waitFor(); // there to write to all of them, before one has said anything
       await k.goto(`${at}/?talks`);
       await k.evaluate(() => (document.documentElement.style.zoom = "0.9"));
-      const open = k.getByRole("button", { name: /^Between sessions\. notes to footbridge: The tide/ });
+      const open = k.getByRole("button", { name: /^Group chat\. notes to footbridge: The tide/ });
       await open.click();
-      const log = k.getByRole("log", { name: "Between sessions" });
+      const log = k.getByRole("log", { name: "Group chat" });
       await log.getByText("The tide is lowest").waitFor();
       assert.equal(await open.getAttribute("aria-current"), "true"); assert.equal(await k.locator("nav .rows [aria-current]").count(), 0);
       const atEnd = () => log.evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight < 3);
@@ -959,8 +959,40 @@ try {
       await k.waitForFunction(() => document.querySelectorAll(".talk-said").length === 1);
       await log.getByRole("button", { name: "@shopfront" }).click();
       await k.getByRole("textbox", { name: "Message shopfront" }).waitFor(); assert.equal(await log.count(), 0);
-      await k.keyboard.press("Control+k"); await k.keyboard.type("between"); await k.keyboard.press("Enter"); await log.waitFor();
+      await k.keyboard.press("Control+k"); await k.keyboard.type("group chat"); await k.keyboard.press("Enter"); await log.waitFor();
       await log.focus(); await k.keyboard.press("Escape"); await k.getByRole("textbox", { name: "Message shopfront" }).waitFor();
+      await k.close();
+    }],
+    ["group", async () => {
+      const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+      k.on("pageerror", (e) => problems.push(String(e))); k.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+      await k.goto(`${at}/?talks`); await k.evaluate(() => (document.documentElement.style.zoom = "0.9"));
+      await k.getByRole("button", { name: /^Group chat\./ }).click();
+      const box = k.getByRole("textbox", { name: "Message Group chat" }), log = k.getByRole("log", { name: "Group chat" }), group = () => k.evaluate(() => window.calls.filter((c) => c.startsWith("group ")));
+      const chips = () => k.locator(".group-box .chip:not(.add)").allTextContents();
+      // Nobody chosen: nothing goes, whatever is pressed.
+      await box.fill("Hello"); await k.keyboard.press("Enter"); assert.ok(await k.getByRole("button", { name: "Send", exact: true }).isDisabled()); assert.deepEqual(await group(), []);
+      // "@" at the beginning chooses; in a sentence the name stays a word, without its "@".
+      await box.fill(""); await k.keyboard.type("@foot"); await k.keyboard.press("Enter"); assert.equal(await box.inputValue(), ""); assert.ok((await chips())[0].includes("footbridge"));
+      await k.keyboard.type("ask @rese"); await k.screenshot({ path: `shots/group-at-${colorScheme}.png` }); await k.keyboard.press("Tab"); await k.keyboard.type(" for the load, mail a@b.c"); assert.equal(await box.inputValue(), "ask research for the load, mail a@b.c"); assert.equal((await chips()).length, 2);
+      assert.equal(await k.locator("#commands").count(), 0, "an address is no name");
+      await k.getByRole("button", { name: "Send to 2 sessions" }).click();
+      const mine = log.locator(".talk-you"); await mine.getByText("ask research for the load").waitFor(); assert.equal(await box.inputValue(), "");
+      await k.waitForTimeout(3200); assert.equal(await mine.count(), 1, "once, also when the log has it"); assert.deepEqual(await group(), ["group footbridge,research: ask research for the load, mail a@b.c"]);
+      // Backspace in the empty box takes the last one away.
+      await box.focus(); await k.keyboard.press("Backspace"); assert.equal((await chips()).length, 1); await k.keyboard.press("Backspace"); assert.equal((await chips()).length, 0);
+      // Everyone: how many stands there, who didn't get it is named, and the next message asks again.
+      await k.keyboard.type("@every"); await k.keyboard.press("Enter"); assert.match((await chips())[0], /^Everyone \(\d+\)$/); await k.keyboard.type("Stay off the server tonight"); await k.keyboard.press("Enter");
+      await mine.getByText("Not delivered: shopfront is waiting for an answer: answer its question first").waitFor(); assert.equal((await chips()).length, 0);
+      // Everybody stop: one press.
+      await k.getByRole("button", { name: "Stop everybody" }).click(); await mine.getByText(/^Stopped: /).waitFor(); await mine.getByText(/^Stands still, it waits for your answer: /).waitFor(); assert.match((await group()).at(-1), /: STOP$/);
+      await k.waitForTimeout(500); assert.ok(await log.evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight < 3), "what became of it is in sight"); await mine.getByText("To everyone").waitFor(); await k.screenshot({ path: `shots/group-${colorScheme}.png` });
+      const wide = () => k.evaluate(() => [...document.querySelectorAll(".pane, .talks, .group-box")].filter((e) => e.scrollWidth > e.clientWidth + 1).length);
+      assert.equal(await wide(), 0); await k.setViewportSize({ width: 760, height: 560 }); await k.waitForTimeout(300); assert.equal(await wide(), 0); await k.screenshot({ path: `shots/group-small-${colorScheme}.png` });
+      await k.setViewportSize({ width: 1180, height: 780 }); await k.keyboard.press("Control+k"); await k.keyboard.type("stop everybody"); await k.keyboard.press("Enter"); await k.waitForFunction(() => window.calls.filter((c) => c.endsWith(": STOP")).length === 2);
+      // Nothing arrives: the words are back.
+      await k.goto(`${at}/?talks&deaf`); await k.getByRole("button", { name: /^Group chat\./ }).click(); await box.fill("@foot"); await k.keyboard.press("Enter"); await k.keyboard.type("Are you there?"); await k.keyboard.press("Enter");
+      await log.getByText(/Linux isn't answering/).waitFor(); assert.equal(await box.inputValue(), "Are you there?");
       await k.close();
     }],
     ["lost", async () => {

@@ -1,6 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which, Update, Talk } from "./types";
+import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which, Update, Talk, Got } from "./types";
 import { isGuest, overTheLine, type Ctl, type Glance, type Remote, type Wire } from "./remote";
 
 export interface Note { name: string; kind: "needs" | "stopped" | "finished"; text: string }
@@ -73,6 +73,8 @@ export interface Bridge {
   made(): Promise<Found[]>;
   /** What the sessions said to each other, the newest last, and its stamp; null when that is still `have`. */
   talks(have: string | null): Promise<[string, Talk[]] | null>;
+  /** Yours, from the group chat, to these; `stop`: everybody stops, and `text` is only what the chat shows. */
+  groupSay(names: string[], text: string, stop: boolean): Promise<Got[]>;
   /** What is in a folder, or in the nearest one above it that is there. */
   browse(folder: string): Promise<Listing>;
   /** A new folder; its full path. */
@@ -210,6 +212,7 @@ const tauri: Bridge = {
   openTerminal: (name) => invoke("open_terminal", { name }),
   made: () => invoke("made"),
   talks: (have) => invoke("talks", { have }),
+  groupSay: (names, text, stop) => invoke("group_say", { names, text, stop }),
   browse: (folder) => invoke("browse", { folder }),
   makeFolder: (path) => invoke("make_folder", { path }),
   suggestName: (folder) => invoke("suggest_name", { folder }),
