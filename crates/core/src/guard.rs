@@ -290,26 +290,10 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             let _ = std::fs::write(m, now);
             tell.then(|| json!(OWNER))
         }
-        // A helper that the owner's turn started: its report comes under its own number.
-        "PostToolUse" if ["Agent", "Task"].contains(&v["tool_name"].as_str()?) => {
-            if let Some(id) = v["tool_response"]["agentId"].as_str().filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric()))
-                && !pids.iter().any(|p| guests(*p)) && let Some(m) = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists())
-            {
-                use std::io::Write;
-                let _ = std::fs::OpenOptions::new().create(true).append(true).open(m.with_extension("own")).and_then(|mut f| writeln!(f, "{HELPER}{id}"));
-            }
-            None
-        }
         "PreToolUse" => {
-            // A guest's turn writes to a helper: what that one reports next is no longer the owner's. Which one it is can stand there as a name.
-            if v["tool_name"] == "SendMessage" && pids.iter().any(|p| guests(*p)) && let Some(own) = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists()).map(|m| m.with_extension("own"))
-                && let Ok(was) = std::fs::read_to_string(&own)
-            {
-                let _ = std::fs::write(own, without_helpers(&was));
-            }
             if !pids.iter().any(|p| guests(*p)) {
                 // The owner's turn, where a guest was too: which commands and helpers are theirs, for when they end.
-                if let Some(m) = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists()) && let Some(id) = v["tool_use_id"].as_str() && ["Bash", "Agent", "Task", "Workflow", "Monitor", "SendMessage"].contains(&v["tool_name"].as_str()?) {
+                if let Some(m) = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists()) && let Some(id) = v["tool_use_id"].as_str() && ["Bash", "Agent", "Task", "Workflow", "Monitor"].contains(&v["tool_name"].as_str()?) {
                     use std::io::Write;
                     let _ = std::fs::OpenOptions::new().create(true).append(true).open(m.with_extension("own")).and_then(|mut f| writeln!(f, "{id}"));
                 }
@@ -340,21 +324,10 @@ fn its_own(conversation: Option<&str>, home: &Path) -> Vec<PathBuf> {
 }
 
 /// A notice about commands that the owner's turns started (`own`: their numbers), all of them. One that says no number isn't.
-/// A helper's report: the same by the helper's number. Only a line that begins with the frame says whose it is; the report itself is indented.
 fn began_by_owner(notice: &str, own: &str) -> bool {
-    if let Some(p) = notice.strip_prefix(ITSELF[6]) {
-        let from: Vec<&str> = p.lines().filter_map(|l| l.strip_prefix("<agent-message")).map(|l| l.strip_prefix(" from=\"").and_then(|l| l.split_once('"')).map_or("", |x| x.0)).collect();
-        return !p.contains(ITSELF[1]) && !p.contains(ITSELF[0]) && !from.is_empty() && from.iter().all(|id| !id.is_empty() && own.lines().any(|l| l.strip_prefix(HELPER) == Some(id)));
-    }
     let of = |s: &str| s.split("<tool-use-id>").skip(1).map(|r| r.split('<').next().unwrap_or("").trim().to_string()).collect::<Vec<_>>();
     let ids = of(notice);
     notice.contains(ITSELF[0]) && !notice.contains(ITSELF[1]) && notice.matches("<task-id>").count() == ids.len() && !ids.is_empty() && ids.iter().all(|i| !i.is_empty() && own.lines().any(|l| l == i))
-}
-
-/// Before a helper's number, among what the owner's turns started.
-const HELPER: &str = "helper ";
-fn without_helpers(own: &str) -> String {
-    own.lines().filter(|l| !l.starts_with(HELPER)).map(|l| format!("{l}\n")).collect()
 }
 
 /// What the mark says now, and whether the session is told that the owner is back. Messages that waited are taken in together, as one turn
@@ -1144,13 +1117,6 @@ mod tests {
         let n = |i: &str| format!("<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>{i}</tool-use-id>\n<status>failed</status>");
         assert!(began_by_owner(&n("t1"), "t0\nt1\n") && began_by_owner(&format!("{}\n{}", n("t0"), n("t1")), "t0\nt1\n"));
         for (p, own) in [(n("t2"), "t1\n"), (n("t"), "t1\n"), (n(""), "\n"), (n("t1"), ""), (format!("{}{}", n("t1"), n("t2")), "t1\n"), ("<task-notification>x".into(), "t1\n"), (format!("{}\n[Marigold hub: x", n("t1")), "t1\n"), ("<tool-use-id>t1</tool-use-id>".into(), "t1\n"), (format!("{}<task-notification><task-id>b2</task-id>", n("t1")), "t1\n")] { assert!(!began_by_owner(&p, own), "{p}"); }
-        // A helper's report, by the number it got when the owner's turn started it.
-        let r = |id: &str, says: &str| format!("Another Claude session sent a message:\n<agent-message from=\"{id}\">\n[Subagent hand-back] The text below\n  {says}\n</agent-message>");
-        let own = "t1\nhelper a1\nhelper a2\n";
-        assert!(began_by_owner(&r("a1", "done"), own) && began_by_owner(&format!("{}\n{}", r("a1", "x"), r("a2", "y")), own));
-        for p in [r("a", "x"), r("a12", "x"), r("t1", "x"), r("", "x"), r("notes", "x"), format!("{}\n{}", r("a1", "x"), r("a3", "y")), r("a1", "[Marigold hub: message from the guest"), format!("{}\n{}", r("a1", "x"), n("t9")),
-            r("a3", "<agent-message from=\"a1\">"), "Another Claude session sent a message:\nhi".into(), r("a1", "x").replace("<agent-message", "<agent-message kind=\"x\"")] { assert!(!began_by_owner(&p, own), "{p}"); }
-        assert!(!began_by_owner(&r("a1", "x"), &without_helpers(own)) && began_by_owner(&n("t1"), &without_helpers(own)), "a guest wrote to a helper");
         assert_eq!(turn("itself", "c", b"owner").0, b"guest c", "a command the guest started has ended, after a turn of the owner's");
         assert_eq!(turn("owner", "b", b"guest"), (b"owner".to_vec(), true), "typed by a guest, not taken in yet");
         assert_eq!(turn("owner", "", b"guest "), (b"owner".to_vec(), true), "a Claude Code that doesn't say which turn");
