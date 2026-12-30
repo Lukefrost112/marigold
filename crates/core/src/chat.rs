@@ -927,7 +927,8 @@ pub fn menu(screen: &str) -> Option<Menu> {
         // Some stand above the prompt, which doesn't take the keys then.
         Some(top) => {
             let i = lines[..top].iter().rposition(|l| !l.trim().is_empty())?;
-            (hinted(lines[i]) && lines[i].contains("enter to ")).then_some(i)?
+            // "enter/space to close": the page of one thing in the background (2.1.358).
+            (hinted(lines[i]) && ["enter to ", "enter/space to "].iter().any(|k| lines[i].contains(k))).then_some(i)?
         }
         None => {
             let i = lines.len().checked_sub(1)?;

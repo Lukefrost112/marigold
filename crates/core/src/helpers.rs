@@ -87,7 +87,10 @@ enum At {
 fn at(m: &Menu, name: &str) -> Result<At> {
     let lines: Vec<&str> = m.text.lines().collect();
     if m.hint.starts_with('←') {
-        // The page of one.
+        // The page of one. It stays after it has ended, without its "x" ("✘ Stopped", 2.1.358).
+        if !m.hint.contains("x to stop") {
+            bail!("it isn't running any more");
+        }
         let title = lines.iter().map(|l| l.trim()).find(|l| !l.is_empty()).unwrap_or("");
         return Ok(if same(title, name) { At::It(m.hint.clone()) } else { bail!("it isn't running any more") });
     }
@@ -315,5 +318,14 @@ mod tests {
         let mut f = Fake { rows: vec!["sleep 90"], ..Default::default() };
         stop(&mut f, "sleep 90").unwrap();
         assert!(at_rest(&mut f));
+    }
+
+    /// 2.1.358: with one thing running its page stands above the prompt, and it stays there when that has ended.
+    #[test]
+    fn the_page_of_one_above_the_prompt() {
+        let page = include_str!("../tests/fixtures/claude/one-subagent-2.1.358.txt");
+        assert!(matches!(at(&menu(page).unwrap(), "Run sleep 50 and report"), Ok(At::It(_))));
+        let ended = page.replace("  general-purpose · 24s", "  ✘ Stopped · general-purpose · 24s").replace(" · x to stop", "");
+        assert!(at(&menu(&ended).unwrap(), "Run sleep 50 and report").is_err());
     }
 }

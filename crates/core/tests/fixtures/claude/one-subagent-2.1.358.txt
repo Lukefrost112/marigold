@@ -1,0 +1,24 @@
+● Agent(Run sleep 50 and report)
+  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)
+
+● started.
+
+✻ Waiting for 1 background agent to finish
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Run sleep 50 and report
+  general-purpose · 24s · 21.6k tokens · 1 tool · Haiku 5.5
+
+  Progress
+  › Bash(sleep 50)
+
+  Prompt
+  Run the Bash command `sleep 50` in the foreground (do not background it). When it finishes, reply with exactly the
+  word: FINISHED. Do nothing else.
+
+  ← to go back · x to stop · f to foreground · enter/space to close · esc to close
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on

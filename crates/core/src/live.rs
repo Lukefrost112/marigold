@@ -126,11 +126,17 @@ fn given_name(v: &Value, id: &str) -> Option<String> {
 /// subagent's start/stop, and tool events fired inside it (they carry `agent_id`).
 fn track_agents(agents: &mut Vec<SubAgent>, wfs: &mut Vec<Workflow>, v: &Value, event: &str, now: u64) -> bool {
     // One that was stopped says nothing itself (there is no SubagentStop for it): whoever stopped it does.
-    if event == "PostToolUse" && s(v, "tool_name") == Some("TaskStop")
-        && let Some(id) = v.get("tool_input").and_then(|i| s(i, "task_id"))
-        && let Some(a) = agents.iter_mut().chain(wfs.iter_mut().flat_map(|w| w.agents.iter_mut())).find(|a| a.id.as_deref() == Some(id) && a.ended.is_none())
-    {
-        (a.ended, a.ts, a.tool, a.activity) = (Some(now), now, None, "Stopped".into());
+    // Claude with its tool, or a person in /tasks: then a notice comes, also in the middle of a turn.
+    let mut stopped = Vec::new();
+    if event == "PostToolUse" && s(v, "tool_name") == Some("TaskStop") {
+        stopped.extend(v.get("tool_input").and_then(|i| s(i, "task_id")));
+    } else if event == "UserPromptSubmit" && let Some(notes) = s(v, "prompt").filter(|p| p.trim_start().starts_with("<task-notification>")) {
+        stopped.extend(notes.split("<task-notification>").filter(|n| n.contains("<status>killed</status>")).filter_map(|n| Some(n.split_once("<task-id>")?.1.split_once("</task-id>")?.0)));
+    }
+    for a in agents.iter_mut().chain(wfs.iter_mut().flat_map(|w| w.agents.iter_mut())) {
+        if a.ended.is_none() && a.id.as_deref().is_some_and(|id| stopped.contains(&id)) {
+            (a.ended, a.ts, a.tool, a.activity) = (Some(now), now, None, "Stopped".into());
+        }
     }
     // The session's own Workflow call: it is not a subagent event.
     if workflow::track_launch(wfs, v, event, now) {
@@ -1396,6 +1402,11 @@ mod tests {
         // Claude stops it: no SubagentStop comes for that.
         let stop = |r: &HookRecord, id: &str| ev_at(json!({"hook_event_name":"PostToolUse","tool_name":"TaskStop","tool_input":{"task_id":id},"tool_response":{"task_id":id,"task_type":"local_agent"}}), Some(r), 1_400);
         assert_eq!(stop(&r, "another").agents[0].ended, None);
+        // A person does, in /tasks or with Marigold's button: a notice says so. One that was not killed is no news here.
+        let note = |id: &str, how: &str| format!("<task-notification>\n<task-id>{id}</task-id>\n<tool-use-id>t</tool-use-id>\n<status>{how}</status>\n</task-notification>");
+        let told = |p: String| ev_at(json!({"hook_event_name":"UserPromptSubmit","prompt":p}), Some(&r), 1_300).agents[0].ended;
+        assert_eq!(told(note("another", "killed") + "\n" + &note("bg-7", "completed")), None);
+        assert_eq!(told(note("another", "completed") + "\n" + &note("bg-7", "killed")), Some(1_300));
         let r = stop(&r, "bg-7");
         assert_eq!((r.agents[0].ended, r.agents[0].activity.as_str()), (Some(1_400), "Stopped"));
     }

@@ -756,6 +756,16 @@ fn real_claude_stops_its_subagents() {
     until("at rest", 10, &|| now().status == Status::Idle);
 
     let ask = "Start ONE subagent with the Agent tool in the background (run_in_background true); its only task: run the Bash command `sleep 50` in the foreground and then say FINISHED. When it is started, say only: started.";
+    // Stopped with the button in Marigold, which is no tool of Claude's.
+    chat::say("subs", ask).unwrap();
+    until("a subagent at work", 30, &|| running() > 0);
+    until("rests", 20, &|| now().status != Status::Working || screen("subs").contains("started"));
+    let s = now();
+    let one = s.all_agents().find(|a| a.ended.is_none()).unwrap().desc.clone();
+    marigold_core::helpers::stop(&mut marigold_core::helpers::Live("subs"), &one).unwrap();
+    until("stopped by a person, it ends in the list", 20, &|| running() == 0);
+    until("it rests", 30, &|| now().status == Status::Idle);
+
     for busy in [false, true] {
         chat::say("subs", ask).unwrap();
         until("a subagent at work", 30, &|| running() > 0);
