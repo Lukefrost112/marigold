@@ -143,6 +143,10 @@ fn badge(n: usize) -> Option<tauri::image::Image<'static>> {
     Some(tauri::image::Image::new_owned(one, SIDE as u32, SIDE as u32))
 }
 
+/// Is the main window the one you are in? Noted when it changes: asking the window waits for the main thread, and that one can be waiting
+/// for the list, which is held here. Then neither goes on.
+static IN_FRONT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 /// How many wait for you stands in the window's title and on its taskbar button, so also in Alt+Tab. One that begins to wait while
 /// you are in another program makes the taskbar button flash: no sound, and nothing in the way.
 fn ask_for_you(app: &AppHandle, before: Option<&Sessions>, now: &Sessions) {
@@ -158,7 +162,7 @@ fn ask_for_you(app: &AppHandle, before: Option<&Sessions>, now: &Sessions) {
     let _ = w.set_overlay_icon(badge(is.len()));
     // Not for those that waited already when it was opened.
     let new = was.is_some_and(|was| is.iter().any(|n| !was.contains(n)));
-    if new && !test_run() && !w.is_focused().unwrap_or(true) {
+    if new && !test_run() && !IN_FRONT.load(std::sync::atomic::Ordering::Relaxed) {
         let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
     }
 }
@@ -1503,6 +1507,7 @@ fn main() {
                 return;
             }
             match e {
+                WindowEvent::Focused(on) => IN_FRONT.store(*on, std::sync::atomic::Ordering::Relaxed),
                 WindowEvent::Destroyed => {
                     w.state::<Terms>().close_all();
                     w.state::<Voice>().whisper.stop();

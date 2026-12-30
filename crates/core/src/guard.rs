@@ -186,6 +186,21 @@ fn sent_by_guest(came: &str) -> bool {
     came.match_indices(PASSED_ON).any(|(i, _)| came[..i].trim_end().ends_with(']'))
 }
 
+/// A guest set a helper going in this session, or wrote to one. It works on while the owner's turns come, with the same program, and starts
+/// others: from here on what any helper there does is held to the guest's limits, and no notice of what the owner had started counts as theirs.
+pub fn helpers_theirs(pid: u32) -> std::io::Result<()> {
+    let m = mark_path(pid).ok_or(std::io::ErrorKind::NotFound)?;
+    std::fs::create_dir_all(m.parent().unwrap_or(Path::new("/")))?;
+    std::fs::write(m.with_extension("helpers"), b"")?;
+    let _ = std::fs::remove_file(m.with_extension("own"));
+    Ok(())
+}
+
+/// Is what this call does a guest's: the turn is theirs, or it is a helper's where they have a say in the helpers ([`helpers_theirs`])?
+fn call_is_theirs(v: &Value, pids: &[u32]) -> bool {
+    pids.iter().any(|p| guests(*p)) || (!v["agent_id"].is_null() && pids.iter().filter_map(|p| mark_path(*p)).any(|m| m.with_extension("helpers").exists()))
+}
+
 /// Messages are handed over in the middle of a turn: from here on it is the guest's, when one of them is ([`PASSED_ON`]).
 pub fn mailed(came: &str, pids: &[u32]) {
     if !sent_by_guest(came) { return }
@@ -291,7 +306,7 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             tell.then(|| json!(OWNER))
         }
         "PreToolUse" => {
-            if !pids.iter().any(|p| guests(*p)) {
+            if !call_is_theirs(v, pids) {
                 // The owner's turn, where a guest was too: which commands and helpers are theirs, for when they end.
                 if let Some(m) = pids.iter().filter_map(|p| mark_path(*p)).find(|p| p.exists()) && let Some(id) = v["tool_use_id"].as_str() && ["Bash", "Agent", "Task", "Workflow", "Monitor"].contains(&v["tool_name"].as_str()?) {
                     use std::io::Write;
@@ -300,6 +315,9 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
                 return None;
             }
             if crate::remote::same() { return None }
+            if ["Agent", "Task", "Workflow", "SendMessage"].contains(&v["tool_name"].as_str()?) && let Some(p) = program(pids) && helpers_theirs(p).is_err() {
+                return Some(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Marigold: a guest began this turn, and it could not be written down that this helper is theirs. Do the work without a helper." } }));
+            }
             let root = std::env::var("CLAUDE_PROJECT_DIR").ok().filter(|d| !d.is_empty()).or_else(|| v["cwd"].as_str().map(Into::into))?;
             let private = crate::remote::trusted();
             let mut more = private.as_ref().map(More::read);
@@ -1106,6 +1124,28 @@ mod tests {
         assert!(p.file_name().unwrap().to_str().unwrap().starts_with(&format!("{me}-")) && !p.starts_with(crate::paths::config_dir()));
         assert_eq!(mark_path(u32::MAX), None);
         assert!(!guests(me));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_guests_helper_stays_a_guests_when_the_owner_writes() {
+        let mut other = std::process::Command::new("sleep").arg("20").spawn().unwrap();
+        let pid = other.id();
+        let call = |agent: Option<&str>| json!({ "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "t1", "agent_id": agent });
+        assert!(!call_is_theirs(&call(Some("a1")), &[pid]), "no guest was here");
+        mark(pid).unwrap();
+        assert!(call_is_theirs(&call(None), &[pid]));
+        helpers_theirs(pid).unwrap();
+        std::fs::write(mark_path(pid).unwrap(), b"owner").unwrap();
+        assert!(!call_is_theirs(&call(None), &[pid]), "the owner's own turn is free");
+        assert!(call_is_theirs(&call(Some("a1")), &[pid]), "what the guest set going isn't");
+        // What had been started before the guest wrote to a helper no longer counts as the owner's when it ends.
+        let own = mark_path(pid).unwrap().with_extension("own");
+        std::fs::write(&own, "t1\n").unwrap();
+        helpers_theirs(pid).unwrap();
+        assert!(!own.exists());
+        let m = mark_path(pid).unwrap();
+        let _ = (other.kill(), other.wait(), std::fs::remove_file(m.with_extension("helpers")), std::fs::remove_file(m));
     }
 
     #[test]

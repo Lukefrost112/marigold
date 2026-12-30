@@ -1016,7 +1016,12 @@ try {
       await k.waitForTimeout(500); assert.ok(await log.evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight < 3), "what became of it is in sight"); await mine.getByText("To everyone").waitFor(); await k.screenshot({ path: `shots/group-${colorScheme}.png` });
       const wide = () => k.evaluate(() => [...document.querySelectorAll(".pane, .talks, .group-box")].filter((e) => e.scrollWidth > e.clientWidth + 1).length);
       assert.equal(await wide(), 0); await k.setViewportSize({ width: 760, height: 560 }); await k.waitForTimeout(300); assert.equal(await wide(), 0); await k.screenshot({ path: `shots/group-small-${colorScheme}.png` });
-      await k.setViewportSize({ width: 1180, height: 780 }); await k.keyboard.press("Control+k"); await k.keyboard.type("stop everybody"); await k.keyboard.press("Enter"); await k.waitForFunction(() => window.calls.filter((c) => c.endsWith(": STOP")).length === 2);
+      await k.setViewportSize({ width: 1180, height: 780 }); await k.keyboard.press("Control+k");
+      const lines = (name) => k.locator("[cmdk-item]", { hasText: name });
+      for (const word of ["until", "stay", "stop"]) { await k.keyboard.press("Control+a"); await k.keyboard.type(word); await k.waitForTimeout(150); assert.equal(await lines("Stop everybody").count(), 0, `"${word}" doesn't stop them all`); }
+      await k.keyboard.press("Control+a"); await k.keyboard.type("between"); await lines("Group chat").waitFor();
+      await k.keyboard.press("Control+,"); await k.getByRole("dialog", { name: "Settings" }).waitFor(); assert.equal(await k.locator(".find").count(), 0); await k.keyboard.press("Escape");
+      await k.keyboard.press("Control+k"); await k.keyboard.type("stop everybody"); await k.keyboard.press("Enter"); await k.waitForFunction(() => window.calls.filter((c) => c.endsWith(": STOP")).length === 2);
       // Nothing arrives: the words are back.
       await k.goto(`${at}/?talks&deaf`); await k.getByRole("button", { name: /^Group chat\./ }).click(); await box.fill("@foot"); await k.keyboard.press("Enter"); await k.keyboard.type("Are you there?"); await k.keyboard.press("Enter");
       await log.getByText(/Linux isn't answering/).waitFor(); assert.equal(await box.inputValue(), "Are you there?");
@@ -1091,7 +1096,7 @@ try {
       const y = await k.evaluate(() => document.querySelector("[role=log]").scrollTop);
       await field.press("Escape");
       assert.equal(await k.getByRole("search").count(), 0);
-      assert.deepEqual(await k.evaluate(() => [document.querySelector("[role=log]").scrollTop, CSS.highlights.size, document.activeElement.getAttribute("role")]), [y, 0, "log"], "you stay where you are");
+      assert.deepEqual(await k.evaluate(() => [document.querySelector("[role=log]").scrollTop, CSS.highlights.size, document.activeElement.matches(".composer textarea")]), [y, 0, true], "you stay where you are, and write on where you wrote");
       assert.equal(await k.getByRole("textbox", { name: "Message footbridge" }).inputValue(), "half a thought");
       await k.close();
     }],
@@ -1302,6 +1307,9 @@ try {
     await page.setViewportSize({ width: 1280, height: 820 });
     await shot("claude-screen");
     await page.getByRole("tab", { name: "Your terminal" }).click();
+    // Chosen already: the click goes into it. And not into the next session's: what is typed there is a message.
+    await page.locator(".composer textarea").focus(); await page.getByRole("tab", { name: "Your terminal" }).click();
+    assert.ok(await page.evaluate(() => document.activeElement.matches(".xterm-helper-textarea")));
     await page.locator(".xterm-helper-textarea").press("Control+d");
     await page.getByRole("button", { name: "Start again" }).click();
     await page.getByRole("button", { name: "Start again" }).waitFor({ state: "detached" });
@@ -1928,6 +1936,10 @@ try {
     const off = await caretOff(g);
     assert.ok(Math.abs(off) <= 1.5, `the caret stands after the last letter: ${off}`);
     await g.screenshot({ path: `shots/own-words-${colorScheme}.png` });
+    // Another session in between: what you began to write is there again.
+    await g.locator('nav button[aria-label^="footbridge"]').click(); await words.waitFor({ state: "detached" });
+    await g.locator('nav button[aria-label^="shopfront"]').click(); await change.click(); await words.waitFor();
+    assert.equal(await words.inputValue(), "2 spans, not 1");
     await card.getByRole("button", { name: "Back to the choices" }).click();
     // Answered elsewhere while the field is open, and the next question has fewer choices.
     await change.click(); await words.waitFor();

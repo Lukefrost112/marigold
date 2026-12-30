@@ -318,6 +318,7 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
             let s = n.may(name, Can::Run)?;
             let text = remote::typed(guest, &text, true, n.rights.trusts(now())).context("there is nothing in it")?;
             guest_turn(&n, name)?;
+            helpers_theirs(&n, name)?;
             done(work::say(s, &of, &text.replace('\n', " ")))
         }
         Act::HelperChat { of, fresh } => {
@@ -366,6 +367,12 @@ static SET: Mutex<std::collections::BTreeMap<String, (Option<u32>, &'static str,
 pub(crate) fn guest_turn(n: &Now, name: &str) -> Result<()> {
     let pid = n.all.iter().find(|s| s.name == name).and_then(|s| s.pid).context("it doesn't run")?;
     marigold_core::guard::mark(pid).context("the owner's computer can't look after this turn")
+}
+
+/// They write to a helper: what it does from here on is theirs, also while the owner's turns come.
+fn helpers_theirs(n: &Now, name: &str) -> Result<()> {
+    let pid = n.all.iter().find(|s| s.name == name).and_then(|s| s.pid).context("it doesn't run")?;
+    marigold_core::guard::helpers_theirs(pid).context("the owner's computer can't look after this helper")
 }
 
 /// A new session for the guest. Its name begins with theirs: so nothing is said about names that are taken by others.

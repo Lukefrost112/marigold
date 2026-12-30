@@ -136,6 +136,8 @@ export function App() {
   const choose = useCallback((name: string) => {
     onward();
     settling();
+    // Asked for in the last session's folder, and not used: it doesn't count in this one's.
+    grab.current = false;
     setSelected(name);
     setBetween(false);
     setPeek(false);
@@ -416,7 +418,7 @@ export function App() {
       // The browser's own: reloading would end your terminals.
       const typed = pressed(e);
       // While a dialog is open they rest: a second one would lie over what is half written there, or a session change behind it.
-      if (document.querySelector(`:is(.dialog, .drawer${typed.toLowerCase() === "k" ? "" : ", .find"})[data-state="open"]`) && (e.key === "F2" || (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) || (e.ctrlKey && !e.altKey && !e.metaKey && (e.shiftKey ? /^[nr]$/i : /^[kjib.,`1-9]$/i).test(typed)))) return e.preventDefault();
+      if (document.querySelector(`:is(.dialog, .drawer${typed.toLowerCase() === "k" || typed === "," || (e.shiftKey && /^[nr]$/i.test(typed)) ? "" : ", .find"})[data-state="open"]`) && (e.key === "F2" || (e.altKey && /^Arrow(Up|Down)$/.test(e.key)) || (e.ctrlKey && !e.altKey && !e.metaKey && (e.shiftKey ? /^[nr]$/i : /^[kjib.,`1-9]$/i).test(typed)))) return e.preventDefault();
       // F2: rename the session you're in (not while typing).
       if (e.key === "F2" && !e.ctrlKey && !e.altKey && row && !(e.target as Element).closest?.("textarea, input, .xterm, [role=dialog]")) return (e.preventDefault(), acts.run("rename", row));
       // Alt+Up, Alt+Down: move the session you're in, as the arrows alone move between them.
@@ -704,8 +706,9 @@ function Palette({ row, run: act, arrange, onStop, onModel, onTalk, onFiles, onO
           <Command.Item value="settings" keywords={[t.settings, ...t.also.settings]} onSelect={run(() => onSettings("general"))}><Icon i={Settings02Icon} /><span className="flex-1">{t.settings}</span><small><kbd dir="ltr">Ctrl+,</kbd></small></Command.Item>
           <Command.Item value="skills turn on off" keywords={[t.skills, ...t.also.skills]} onSelect={run(() => onSettings("skills"))}><Icon i={SparklesIcon} /><span className="flex-1">{t.skills}</span></Command.Item>
           <Command.Item value="remote share sessions guest invite" keywords={[t.remote, t.sharing, t.remoteOther]} onSelect={run(() => onSettings("remote"))}><Icon i={UserMultiple02Icon} /><span className="flex-1">{t.remote}</span></Command.Item>
-          {onStopAll && <Command.Item value="stop everybody" keywords={[t.stopAll, t.stopAllHow]} onSelect={run(onStopAll)}><Icon i={StopIcon} /><span className="flex-1">{t.stopAll}</span></Command.Item>}
-          {onTalks && <Command.Item value="between sessions" keywords={[t.talks, t.talksAbout]} onSelect={run(onTalks)}><Icon i={BubbleChatIcon} /><span className="flex-1">{t.talks}</span></Command.Item>}
+          {/* It asks nothing: only its own name leads to it, no word of a help text, and not "stop" alone. */}
+          {onStopAll && (!typed.trim() || /ever|all/i.test(typed)) && <Command.Item value="stop everybody" keywords={[t.stopAll]} onSelect={run(onStopAll)}><Icon i={StopIcon} /><span className="flex-1">{t.stopAll}</span></Command.Item>}
+          {onTalks && <Command.Item value="between sessions" keywords={[t.talks, t.talksAbout, "between sessions"]} onSelect={run(onTalks)}><Icon i={BubbleChatIcon} /><span className="flex-1">{t.talks}</span></Command.Item>}
           <Command.Item value="resume a conversation" keywords={[t.resume, ...t.also.resume]} onSelect={run(() => onStart("resume"))}><Icon i={WorkHistoryIcon} /><span className="flex-1">{t.resume}</span><small><kbd dir="ltr">Ctrl+Shift+R</kbd></small></Command.Item>
           <Command.Item value="show or hide the terminal" keywords={[t.toggleTerminal, ...t.also.terminal]} onSelect={run(onTerminal)}><Icon i={ComputerTerminal01Icon} /><span className="flex-1">{t.toggleTerminal}</span><small><kbd dir="ltr">Ctrl+`</kbd></small></Command.Item>
           <Command.Item value="fold or show the sidebar" keywords={[t.toggleSidebar, ...t.also.sidebar]} onSelect={run(onFold)}><Icon i={SidebarLeftIcon} /><span className="flex-1">{t.toggleSidebar}</span><small><kbd dir="ltr">Ctrl+B</kbd></small></Command.Item>

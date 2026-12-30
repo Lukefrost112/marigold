@@ -84,7 +84,7 @@ export function AskDialog({ open, row, onOpen, onClose }: { open: boolean; row: 
               <div className="flex items-center justify-end gap-2">
                 <small className="me-auto text-dim">{t.askHow}</small>
                 <Dialog.Close asChild><Button>{t.cancel}</Button></Dialog.Close>
-                <Button type="submit" className="main" disabled={busy || !text.trim()}>{t.send}</Button>
+                <Button type="submit" className="main" disabled={busy || !text.trim() || chars > plan.max_chars}>{t.send}</Button>
               </div>
             </form>
           )}

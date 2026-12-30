@@ -325,7 +325,10 @@ fn a_renamed_session_still_sends_and_gets_its_mail_by_its_first_name() {
         client::request(&Request::Rename { name: if to == "peer-2" { "ren-peer" } else { "peer-2" }.into(), to: to.into() }).unwrap();
         std::thread::sleep(Duration::from_millis(2300)); // The keeper has looked at what waits.
     }
-    let mail = client::request(&Request::TakeMail { name: "ren-peer".into() }).unwrap().text.unwrap_or_default();
+    // Restarted: gone, and there again under the name it has now.
+    client::request(&Request::Kill { name: "peer-3".into() }).unwrap();
+    create("peer-3", "sleep 60");
+    let mail = client::request(&Request::TakeMail { name: "peer-3".into() }).unwrap().text.unwrap_or_default();
     assert!(mail.contains("hi"), "{mail}");
     let long = client::request(&Request::Send { name: "peer-3".into(), from: "first-name".into(), text: "x".repeat(8001) }).unwrap_err().to_string();
     assert!(long.contains("8001") && long.contains("8000"), "{long}");

@@ -557,7 +557,7 @@ pub fn may_send_now(s: &proto::SessionInfo) -> Option<String> {
     }
 }
 
-/// Stop the program; the session stays in the list as exited, so Restart brings it back.
+/// Stop the program; the session leaves the list, and its conversation is under Resume.
 pub fn stop(name: &str) -> Result<()> {
     client::request(&Request::Kill { name: name.into() })?;
     Ok(())

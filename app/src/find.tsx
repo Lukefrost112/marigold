@@ -41,6 +41,8 @@ export function Find({ list, drawn, box, inner, earlier, onGo }: Props) {
   const typed = useDeferredValue(open ? text.trim() : "");
   const [on, setOn] = useState(0);
   const field = useRef<HTMLInputElement>(null);
+  /** You were writing: closed, the keys go on there. In the conversation the next digit would answer a question. */
+  const from = useRef<HTMLElement | null>(null);
   const hits = useMemo(() => (typed ? list.flatMap((b) => places(said(b), typed).map((_, nth) => ({ key: b.key, nth }))) : []), [list, typed]);
   const now = hits[Math.min(on, hits.length - 1)];
 
@@ -49,6 +51,8 @@ export function Find({ list, drawn, box, inner, earlier, onGo }: Props) {
       if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || pressed(e).toLowerCase() !== "f" || (e.target as Element).closest?.(".xterm")) return;
       e.preventDefault(); // the browser's own finds only what is drawn
       if (document.querySelector("[role=dialog]") || box.current?.closest("[inert]")) return;
+      const at = document.activeElement;
+      if (at !== field.current) from.current = at?.matches(".composer textarea") ? (at as HTMLElement) : null;
       setOpen(true);
       field.current?.select();
       field.current?.focus();
@@ -95,7 +99,7 @@ export function Find({ list, drawn, box, inner, earlier, onGo }: Props) {
 
   if (!open) return null;
   const clear = () => void (CSS.highlights?.delete("find"), CSS.highlights?.delete("find-now"));
-  const close = () => (setOpen(false), clear(), box.current?.focus({ preventScroll: true }));
+  const close = () => (setOpen(false), clear(), (from.current?.isConnected ? from.current : box.current)?.focus({ preventScroll: true }));
   return (
     <div role="search" className="find-here" onKeyDown={(e) => {
       if (e.key === "Escape") (e.stopPropagation(), close());

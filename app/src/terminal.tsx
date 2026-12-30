@@ -313,7 +313,7 @@ export function TerminalPanel({ row, folders, tab: wanted, setTab, grab, onClose
           e.currentTarget.querySelector<HTMLElement>(`[data-tab="${CSS.escape(next)}"]`)?.focus();
         }}>
           {tabs.map(([t, label]) => (
-            <button key={t} type="button" role="tab" data-tab={t} aria-selected={tab === t} tabIndex={tab === t ? 0 : -1} title={t === "claude" ? words.screenHint : shortPath(t === "mine" ? row.cwd : t)} onClick={() => setTab(t, true)} className="btn min-w-0 flex-initial px-3">
+            <button key={t} type="button" role="tab" data-tab={t} aria-selected={tab === t} tabIndex={tab === t ? 0 : -1} title={t === "claude" ? words.screenHint : shortPath(t === "mine" ? row.cwd : t)} onClick={(e) => (t === tab ? e.currentTarget.closest("section")!.querySelector("textarea")?.focus() : setTab(t, true))} className="btn min-w-0 flex-initial px-3">
               <span className="cut">{label}</span>
             </button>
           ))}

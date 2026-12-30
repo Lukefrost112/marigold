@@ -133,12 +133,6 @@ pub fn absolute(path: &str, cwd: &str) -> String {
 
 /// As this program can open it.
 pub fn local(linux: &str) -> PathBuf {
-    #[cfg(windows)]
-    if let Some(rest) = linux.strip_prefix("/mnt/")
-        && let (Some(drive), true) = (rest.chars().next(), rest.len() == 1 || rest.as_bytes().get(1) == Some(&b'/'))
-    {
-        return PathBuf::from(format!("{}:\\{}", drive.to_ascii_uppercase(), rest.get(2..).unwrap_or("").replace('/', "\\")));
-    }
     marigold_core::paths::local(linux)
 }
 

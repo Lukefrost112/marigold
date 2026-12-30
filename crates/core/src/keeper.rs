@@ -521,6 +521,8 @@ impl Keeper {
 
     fn kill(&self, name: &str) -> Result<()> {
         let (session, _) = self.sessions.lock().unwrap().remove(name).context("no such session")?;
+        let born = session.lock().unwrap().born_name.clone();
+        self.mail_stays(&born, name);
         let pid = session.lock().unwrap().pid;
         if let Some(pid) = pid {
             // portable-pty starts the program as a session leader, so its pid is
@@ -547,8 +549,18 @@ impl Keeper {
         if session.lock().unwrap().exit_code.is_none() {
             bail!("session {name:?} is still running; kill it instead");
         }
+        let born = session.lock().unwrap().born_name.clone();
         map.remove(name);
+        drop(map);
+        self.mail_stays(&born, name);
         Ok(())
+    }
+
+    /// A session that goes can come again at once under the name it has now (a restart): what waits for it is found by that one then.
+    fn mail_stays(&self, born: &str, name: &str) {
+        for p in self.hub_queue.lock().unwrap().iter_mut().filter(|p| p.to == born) {
+            p.to = name.into();
+        }
     }
 
     fn rename(&self, name: &str, to: &str) -> Result<()> {

@@ -687,18 +687,20 @@ fn above(lines: &[&str], first: usize, last: usize) -> (String, String) {
     let dash = |i: usize| lines[i].trim_start().starts_with("╌╌");
     // Since 2.1.358 without the bars, or with one before some of the lines. Whatever else is asked about (an address to fetch) stands
     // between them too. Of a file that changes the chat has it already.
-    let frame = (from..first).rev().find(|&i| rule(lines[i]) && !dash(i)).and_then(|edge| {
+    // However long it is; a line of "-" in it is no edge.
+    let edge = |i: usize| rule(lines[i]) && ["──", "▔▔", "━━"].iter().any(|e| lines[i].trim_start().starts_with(e));
+    let frame = (0..first).rev().find(|&i| edge(i)).and_then(|edge| {
         let kind = (edge + 1..first).map(|i| plain(lines[i])).find(|l| !l.is_empty())?;
         let mut d = (edge + 1..first).filter(|&i| dash(i));
         let (a, b) = (d.next()?, d.next_back()?);
-        (!kind.ends_with(" file") && !kind.ends_with(" notebook") && b > a + 1).then_some((a, b))
+        (!kind.ends_with(" file") && !kind.ends_with(" notebook") && b > a + 1).then_some((edge, a, b))
     });
-    let dashed = |i: usize| dash(i) && (frame.is_some_and(|(a, b)| i == a || i == b) || (i + 1 < first && bar(i + 1)) || (i > 0 && bar(i - 1)));
-    let top = (from..first).rev().find(|&i| rule(lines[i]) && !field(i) && !dashed(i)).map_or(from, |i| i + 1);
+    let dashed = |i: usize| dash(i) && (frame.is_some_and(|(_, a, b)| i == a || i == b) || (i + 1 < first && bar(i + 1)) || (i > 0 && bar(i - 1)));
+    let top = if let Some((edge, ..)) = frame { edge + 1 } else { (from..first).rev().find(|&i| rule(lines[i]) && !field(i) && !dashed(i)).map_or(from, |i| i + 1) };
     let text = (top..first).filter(|&i| !field(i) && !dashed(i) && !(i + 1 < first && field(i + 1))).map(|i| plain(lines[i])).collect::<Vec<_>>().join("\n").trim().to_string();
     // Said as for a short one: what kind it is, the command, what it is for, the question.
     let barred = (top..first).position(bar).map(|i| (top + i, (top + i..first).find(|&i| !bar(i)).unwrap_or(first)));
-    let text = match frame.map(|(a, b)| (a + 1, b)).or(barred) {
+    let text = match frame.map(|(_, a, b)| (a + 1, b)).or(barred) {
         Some((b, e)) => {
             let said = |r: std::ops::Range<usize>| r.filter(|&i| !dashed(i)).map(|i| plain(lines[i])).filter(|l| !l.is_empty()).collect::<Vec<_>>();
             let command = (b..e).map(|i| if bar(i) { lines[i].trim_start().trim_start_matches("│ ") } else { lines[i].strip_prefix(' ').unwrap_or(lines[i]) }.trim_end()).collect::<Vec<_>>().join("\n");
@@ -1356,6 +1358,12 @@ mod tests {
         let s = format!("{}\n Bash command\n Make a file\n\n{d}\n touch a.txt\n   && ls\n{d}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
         assert_eq!(question(&s).unwrap().text, "Bash command\n\ntouch a.txt\n  && ls\nMake a file\n\nDo you want to proceed?");
         assert!(s.contains(&question(&s).unwrap().anchor));
+        // As long as it is, and with a line in it that looks like an edge: nobody says yes to what they can't see.
+        let long: String = (1..=30).map(|i| if i == 20 { " ---\n".into() } else { format!(" echo {i}\n") }).collect();
+        let s = format!("● Earlier\n\n{}\n Bash command\n Count\n\n{d}\n{long}{d}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
+        let q = question(&s).unwrap();
+        assert!(q.text.starts_with("Bash command\n\necho 1\n") && q.text.contains("\n---\necho 21\n") && q.text.ends_with("echo 30\nCount\n\nDo you want to proceed?"), "{}", q.text);
+        assert!(s.contains(&q.anchor));
         // What an edit changes stands in the chat already.
         let s = format!("{}\n Edit file\n a.rs\n{d}\n 1 - x\n 1 + y\n{d}\n Do you want to make this edit to a.rs?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
         assert_eq!(question(&s).unwrap().text, "Do you want to make this edit to a.rs?");

@@ -104,8 +104,14 @@ pub fn local(linux_path: &str) -> PathBuf {
     }
 }
 
-/// `\\wsl.localhost\<distro>` + the path with backslashes (pure, so it is testable on Linux).
+/// `\\wsl.localhost\<distro>` + the path with backslashes (pure, so it is testable on Linux). A Windows drive goes by its letter: Windows
+/// may not look into /mnt/c through WSL.
 pub fn local_on_windows(distro: &str, linux_path: &str) -> PathBuf {
+    if let Some(rest) = linux_path.strip_prefix("/mnt/")
+        && let (Some(drive @ 'a'..='z'), true) = (rest.chars().next(), rest.len() == 1 || rest.as_bytes().get(1) == Some(&b'/'))
+    {
+        return PathBuf::from(format!("{}:\\{}", drive.to_ascii_uppercase(), rest.get(2..).unwrap_or("").replace('/', "\\")));
+    }
     PathBuf::from(format!("\\\\wsl.localhost\\{distro}{}", linux_path.replace('/', "\\")))
 }
 
@@ -267,6 +273,9 @@ mod tests {
             local_on_windows("Debian", "/home/ana/.claude/projects"),
             PathBuf::from(r"\\wsl.localhost\Debian\home\ana\.claude\projects")
         );
+        for (linux, windows) in [("/mnt/c/Users/a", "C:\\Users\\a"), ("/mnt/d", "D:\\"), ("/mnt/data/x", "\\\\wsl.localhost\\Debian\\mnt\\data\\x"), ("/mnt/wsl", "\\\\wsl.localhost\\Debian\\mnt\\wsl")] {
+            assert_eq!(local_on_windows("Debian", linux), PathBuf::from(windows));
+        }
     }
 
     #[test]
