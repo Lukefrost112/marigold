@@ -283,8 +283,10 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
   // Follow the end while the reader is at it; never pull them back down.
   useEffect(() => {
     const o = new ResizeObserver(() => {
+      // Another chat is shown: this one's box is gone a moment before its effects end.
+      const el = box.current;
+      if (!el) return;
       if (stick.current) return bottom();
-      const el = box.current!;
       setAway(el.scrollHeight - el.scrollTop - el.clientHeight >= 60);
     });
     o.observe(inner.current!);
@@ -317,6 +319,7 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
   }, [drawn]);
   /** Go to this piece. `off`: so far under the upper edge; else its beginning is there. `hit`: to the place that was looked for in it. */
   const to = useRef<{ key: string; off?: number; line?: boolean; hit?: Hit } | null>(null);
+  const went = useRef(0);
   const goTo = (go: NonNullable<typeof to.current>): boolean => {
     const i = list.findIndex((b) => b.key === go.key);
     if (i < 0) return false;
@@ -357,6 +360,7 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
     const go = to.current, el = go && inner.current!.querySelector<HTMLElement>(`:scope > [data-key="${go.key}"]`);
     if (!el) return;
     to.current = null;
+    const mine = ++went.current, since = performance.now();
     const mark = go.line ? el.previousElementSibling! : el;
     const place = () => {
       const frame = box.current?.getBoundingClientRect();
@@ -380,6 +384,13 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
       place();
       const b = box.current;
       if (b) setAway(b.scrollHeight - b.scrollTop - b.clientHeight >= 60);
+      // Some of it gets its height a few frames later still. The place is held for a second, or until a person moves the page.
+      const hold = () => {
+        if (mine !== went.current || hand.current > since || stick.current || performance.now() - since > 1000) return;
+        place();
+        requestAnimationFrame(hold);
+      };
+      if (go.off !== undefined && !go.hit) hold();
     })));
     if (!still() && go.off === undefined && !go.hit) el.querySelector(".you")?.animate([{ boxShadow: "0 0 0 2px var(--focus)" }, { boxShadow: "0 0 0 2px var(--focus)", offset: 0.5 }, { boxShadow: "0 0 0 2px transparent" }], { duration: 1200 });
   });

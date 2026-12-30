@@ -935,6 +935,13 @@ try {
         await go("footbridge"); await k.waitForTimeout(300); await still();
         const is = await seen();
         assert.ok(is[0] === was[0] && Math.abs(is[1] - was[1]) <= 2, `the same place: ${was} and ${is}`);
+        // Also when something above it gets its height some frames later (the browser's own holding doesn't always catch that).
+        await k.addStyleTag({ content: "[role=log] { overflow-anchor: none }" });
+        await go("notes"); await k.getByRole("log", { name: /notes/ }).getByText("Found it.").waitFor();
+        await k.evaluate(() => { const see = new MutationObserver(() => { const e = document.querySelector("[role=log][aria-label*=footbridge] .turn"); if (e) (see.disconnect(), setTimeout(() => (e.style.paddingTop = "90px"), 200)); }); see.observe(document.body, { childList: true, subtree: true, attributes: true }); });
+        await go("footbridge"); await k.waitForTimeout(500); await still();
+        const late = await seen();
+        assert.ok(late[0] === was[0] && Math.abs(late[1] - was[1]) <= 2, `the same place, late: ${was} and ${late}`);
         await k.close();
       }
     }],

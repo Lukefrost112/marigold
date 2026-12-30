@@ -68,7 +68,7 @@ export function Talks({ all: log, rows, onSession, onClose }: { all: Talk[]; row
   useLayoutEffect(() => ((end.current = true), setBehind(false), setMost(STEP), down()), [who]);
   // The box below grows with what you write, and the window changes: the end stays in sight.
   useEffect(() => {
-    const o = new ResizeObserver(() => end.current && down());
+    const o = new ResizeObserver(() => box.current && end.current && down());
     o.observe(box.current!);
     return () => o.disconnect();
   }, []);
