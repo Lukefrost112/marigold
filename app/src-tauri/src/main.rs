@@ -720,6 +720,9 @@ fn interrupt(app: AppHandle, name: String) -> Result<(), String> {
     let _one = keyboard(&name);
     to_session(&name)?; // with a subagent in front Esc would stop that one
     let back = chat::stop(|| chat::live_screen(&name), |k, a| input(name.clone(), k.into(), false, a.map(Into::into)).map_err(anyhow::Error::msg)).map_err(|e| format!("{e:#}"))?;
+    if back.is_some() {
+        live::note_stop(&name);
+    }
     give_back(&app, &name, back);
     Ok(())
 }

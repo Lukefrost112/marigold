@@ -1083,10 +1083,54 @@ pub fn apply(sessions: &mut [SessionInfo], records: &HashMap<String, HookRecord>
     }
 }
 
+/// No hook tells of Esc while Claude thinks or writes. Its conversation does ("[Request interrupted by user]"), unless it had not begun to
+/// answer: then the message is taken back and nothing is written at all, and Marigold's own note says it ([`note_stop`]). Without
+/// either, [`derive`] goes by the word on the screen, and by silence.
+/// Looked up only for a session in a turn whose screen shows no work and stands still: at work its line there moves all the time.
+fn see_stops(sessions: &[SessionInfo], records: &mut HashMap<String, HookRecord>, stopped: impl Fn(&SessionInfo, &HookRecord) -> Option<u64>) {
+    for s in sessions.iter().filter(|s| s.status == Status::Idle && s.quiet_secs > 0 && crate::agent::Agent::of(&s.argv) == crate::agent::Agent::Claude) {
+        let Some(r) = record_for(records, s).filter(|r| r.turn_start.is_some()) else { continue };
+        let Some(at) = stopped(s, r).filter(|at| *at > r.ts) else { continue };
+        let ts = r.ts;
+        let Some(r) = records.values_mut().find(|x| x.ts == ts && belongs_to(x, s)) else { continue };
+        (r.event, r.kind, r.ts, r.turn_start) = ("PostToolUseFailure".into(), Some("interrupt".into()), at, None);
+    }
+}
+
+fn stopped_at(dir: &Path, s: &SessionInfo, r: &HookRecord) -> Option<u64> {
+    // The file's own time, by the clock of the computer where the hooks run.
+    let ours = std::fs::metadata(dir.join(format!("{}.stopped", s.name))).and_then(|m| m.modified()).ok();
+    let ours = ours.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
+    let its = r.session_id.as_deref().and_then(|id| stop_in(&crate::transcript::session_file(&s.cwd, id)));
+    ours.max(its)
+}
+
+/// When the last thing said in a conversation is that it was stopped.
+fn stop_in(file: &Path) -> Option<u64> {
+    use std::io::{Read as _, Seek, SeekFrom};
+    const END: u64 = 32 * 1024;
+    let mut f = std::fs::File::open(file).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(END))).ok()?;
+    let mut b = Vec::new();
+    f.take(END).read_to_end(&mut b).ok()?;
+    let text = String::from_utf8_lossy(&b);
+    let last = text.lines().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| matches!(s(v, "type"), Some("user" | "assistant")))?;
+    let says = last.pointer("/message/content/0/text")?.as_str()?;
+    (s(&last, "type") == Some("user") && says.starts_with("[Request interrupted by user")).then(|| crate::transcript::parse_iso_ms(s(&last, "timestamp")?))?
+}
+
+/// Marigold stopped this session before it answered.
+pub fn note_stop(name: &str) {
+    let _ = std::fs::write(status_dir().join(format!("{name}.stopped")), b"");
+}
+
 /// [`apply`] with the files in [`status_dir`]. Returns the records it read
 /// (the desk also takes the Claude conversation ids from them).
 pub fn apply_from_disk(sessions: &mut [SessionInfo]) -> HashMap<String, HookRecord> {
-    let records = read_all(&status_dir());
+    let dir = status_dir();
+    let mut records = read_all(&dir);
+    see_stops(sessions, &mut records, |s, r| stopped_at(&dir, s, r));
     if !records.is_empty() {
         apply(sessions, &records, now_ms());
     }
@@ -1784,5 +1828,38 @@ mod tests {
         let busy = SessionInfo { status: Status::Working, ..Default::default() };
         assert_eq!(derive(Some(&stop), &busy, 10_000).tool.as_deref(), Some("Agent"));
         assert_eq!(derive(Some(&HookRecord { agents: vec![], ..stop }), &busy, 10_000).tool, None);
+    }
+
+    #[test]
+    fn a_stop_that_no_hook_tells_is_seen() {
+        let mut i = info(Status::Idle, "", 1);
+        i.argv = vec!["claude".into()];
+        let rec = |event: &str, turn| HookRecord { event: event.into(), ts: 1000, turn_start: turn, ..Default::default() };
+        let after = |i: &SessionInfo, r: HookRecord, at: Option<u64>| {
+            let mut all = HashMap::from([(i.name.clone(), r)]);
+            see_stops(std::slice::from_ref(i), &mut all, |_, _| at);
+            derive(all.get(&i.name), i, 6000).activity
+        };
+        let on = || rec("UserPromptSubmit", Some(1000));
+        assert_eq!(after(&i, on(), Some(2000)), "Interrupted");
+        assert_ne!(after(&i, on(), Some(900)), "Interrupted", "that one was before this message");
+        assert_ne!(after(&i, on(), None), "Interrupted");
+        assert_ne!(after(&i, rec("Stop", None), Some(2000)), "Interrupted", "it had ended by itself");
+        i.status = Status::Working;
+        assert_ne!(after(&i, on(), Some(2000)), "Interrupted", "its screen shows that it works");
+
+        let f = std::env::temp_dir().join(format!("marigold-stop-{}.jsonl", std::process::id()));
+        let line = |kind: &str, text: &str| serde_json::json!({"type": kind, "timestamp": "2026-12-30T18:04:33.442Z", "message": {"content": [{"type": "text", "text": text}]}}).to_string();
+        let stop = line("user", "[Request interrupted by user]");
+        for (lines, want) in [
+            (vec![line("assistant", "Boats"), stop.clone(), r#"{"type":"mode","mode":"normal"}"#.into()], true),
+            (vec![line("assistant", &"long ".repeat(20_000)), line("user", "[Request interrupted by user for tool use]")], true),
+            (vec![stop.clone(), line("user", "go on")], false),
+            (vec![line("assistant", "[Request interrupted by user] is what it says")], false),
+        ] {
+            std::fs::write(&f, lines.join("\n") + "\n").unwrap();
+            assert_eq!(stop_in(&f), want.then_some(1_798_653_873_442), "{}", &lines[0][..60]);
+        }
+        std::fs::remove_file(f).unwrap();
     }
 }

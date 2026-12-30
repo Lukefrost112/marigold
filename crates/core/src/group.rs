@@ -110,6 +110,9 @@ pub fn stop(name: &str) -> Got {
         if s.status == Status::Working {
             let keys = |k: &str, on: Option<&str>| client::request(&Request::Input { name: name.into(), text: k.into(), enter: false, expect: on.map(Into::into) }).map(drop);
             back = chat::stop(screen, keys)?;
+            if back.is_some() {
+                live::note_stop(name);
+            }
             let end = Instant::now() + Duration::from_secs(3);
             while works(&screen()?) && Instant::now() < end {
                 std::thread::sleep(Duration::from_millis(60));
