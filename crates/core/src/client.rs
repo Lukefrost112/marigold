@@ -118,6 +118,13 @@ fn answer_of(line: &str) -> std::result::Result<Response, (bool, anyhow::Error)>
     })
 }
 
+/// Whether a question may be asked again when the line broke. One that got through and only lost its answer may have been
+/// carried out: asked again, a message would be typed twice. Looking twice does no harm.
+#[cfg(any(test, not(unix)))]
+fn again(req: &Request, got_through: bool) -> bool {
+    !got_through || matches!(req, Request::List | Request::Status { .. } | Request::Peek { .. })
+}
+
 fn read_response(reader: &mut BufReader<Stream>) -> Result<Response> {
     let mut line = String::new();
     reader.read_line(&mut line)?;
@@ -403,15 +410,17 @@ pub mod wsl {
         Ok(Bridge { _child: child, stdin, stdout })
     }
 
-    fn ask(b: &mut Bridge, line: &str) -> Result<String> {
-        b.stdin.write_all(line.as_bytes())?;
-        b.stdin.write_all(b"\n")?;
-        b.stdin.flush()?;
+    /// `Err` with `true`: the question went out whole, and the line broke before its answer.
+    fn ask(b: &mut Bridge, line: &str) -> std::result::Result<String, (bool, anyhow::Error)> {
+        // In one piece, its end included: without that end nothing is carried out.
+        b.stdin.write_all(format!("{line}\n").as_bytes()).map_err(|e| (false, e.into()))?;
+        let lost = || (true, anyhow::anyhow!("The connection to Linux broke off. This may have arrived all the same: look before you do it again"));
+        b.stdin.flush().map_err(|_| lost())?;
         let mut answer = String::new();
-        if b.stdout.read_line(&mut answer)? == 0 {
-            bail!("the WSL bridge closed");
+        match b.stdout.read_line(&mut answer) {
+            Ok(n) if n > 0 => Ok(answer),
+            _ => Err(lost()),
         }
-        Ok(answer)
     }
 
     pub fn bridge_request(req: &Request) -> Result<Response> {
@@ -419,10 +428,14 @@ pub mod wsl {
         let mut guard = BRIDGE.lock().unwrap();
         let answer = match guard.as_mut().map(|b| ask(b, &line)) {
             Some(Ok(a)) => a,
+            Some(Err((through, e))) if !super::again(req, through) => {
+                *guard = None;
+                return Err(e);
+            }
             _ => {
                 *guard = None;
                 let mut new = start_bridge()?;
-                let a = ask(&mut new, &line)?;
+                let a = ask(&mut new, &line).map_err(|(_, e)| e)?;
                 *guard = Some(new);
                 a
             }
@@ -434,7 +447,7 @@ pub mod wsl {
                 *guard = None;
                 if !unheard { return Err(e) }
                 let mut new = start_bridge()?;
-                let r = super::answer_of(&ask(&mut new, &line)?).map_err(|(_, e)| e)?;
+                let r = super::answer_of(&ask(&mut new, &line).map_err(|(_, e)| e)?).map_err(|(_, e)| e)?;
                 *guard = Some(new);
                 r
             }
@@ -448,7 +461,16 @@ pub mod wsl {
 
 #[cfg(test)]
 mod answers {
-    use super::answer_of;
+    use super::{answer_of, again};
+    use crate::proto::Request;
+
+    #[test]
+    fn a_message_that_may_have_arrived_is_not_sent_again() {
+        let say = Request::Input { name: "a".into(), text: "hello".into(), enter: true, expect: None };
+        assert!(again(&say, false) && !again(&say, true));
+        assert!(!again(&Request::Kill { name: "a".into() }, true));
+        assert!(again(&Request::List, true) && again(&Request::Peek { name: "a".into() }, true));
+    }
 
     #[test]
     fn what_wsl_says_itself_is_no_answer_and_is_said_in_words() {
