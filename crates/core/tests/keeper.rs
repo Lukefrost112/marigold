@@ -660,6 +660,66 @@ fn real_claude_screen_words() {
     client::request(&Request::Kill { name: "words".into() }).unwrap();
 }
 
+/// "Stop everybody" with hooks, as it is for a person: while its question waits, with a subagent at work and it itself at rest, and
+/// with both at work. Settings as above.
+#[test]
+#[ignore = "needs Claude Code and a trusted folder; uses some tokens"]
+fn real_claude_stops_its_subagents() {
+    use marigold_core::{chat, group::{self, How}, live, proto::Status, status};
+    keeper();
+    let claude = marigold_core::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
+    let hook = serde_json::json!([{ "hooks": [{ "type": "command", "command": format!("{} hook", env!("CARGO_BIN_EXE_marigold")) }] }]);
+    let all: serde_json::Map<String, serde_json::Value> = marigold_core::setup::EVENTS.iter().map(|e| (e.to_string(), hook.clone())).collect();
+    let settings = serde_json::json!({ "hooks": all }).to_string();
+    let argv = [&claude, "--model", "haiku", "--setting-sources", "project", "--strict-mcp-config", "--settings", &settings, "--permission-mode", "default", "--allowedTools", "Bash(sleep *)", "Agent"].map(String::from).to_vec();
+    client::request(&Request::Create { name: "subs".into(), cwd: std::env::var("CLAUDE_FOLDER").unwrap(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
+    let now = || {
+        let mut l: Vec<_> = client::request(&Request::List).unwrap().sessions.into_iter().filter(|s| s.name == "subs").collect();
+        live::apply_from_disk(&mut l);
+        l.pop().unwrap()
+    };
+    let running = || now().all_agents().filter(|a| a.ended.is_none()).count();
+    let until = |what: &str, secs: u64, f: &dyn Fn() -> bool| {
+        let end = Instant::now() + Duration::from_secs(secs);
+        while !f() {
+            assert!(Instant::now() < end, "{what}: {:?} {}\n{}", now().status, running(), screen("subs"));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    until("prompt", 20, &|| screen("subs").contains("mode on"));
+    std::thread::sleep(Duration::from_secs(1));
+    chat::say("subs", "Run exactly this Bash command: touch /tmp/marigold-subs-test").unwrap();
+    until("asks", 20, &|| chat::question(&screen("subs")).is_some());
+    let before = chat::question(&screen("subs"));
+    assert_eq!(group::stop("subs").how, How::Asks);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(chat::question(&screen("subs")), before, "its question stands as it was");
+    input("subs", "\x1b", false, None).unwrap();
+    until("at rest", 10, &|| now().status == Status::Idle);
+
+    let ask = "Start ONE subagent with the Agent tool in the background (run_in_background true); its only task: run the Bash command `sleep 50` in the foreground and then say FINISHED. When it is started, say only: started.";
+    for busy in [false, true] {
+        chat::say("subs", ask).unwrap();
+        until("a subagent at work", 30, &|| running() > 0);
+        if busy {
+            until("rests", 20, &|| now().status == Status::Idle);
+            chat::say("subs", "Now run the Bash command `sleep 40` yourself, in the foreground.").unwrap();
+            until("both", 20, &|| screen("subs").contains("sleep 40") && status::classify(&screen("subs")).0 == Status::Working);
+            std::thread::sleep(Duration::from_secs(1));
+        } else {
+            until("rests", 20, &|| now().status != Status::Working || screen("subs").contains("started"));
+        }
+        let at = Instant::now();
+        let got = group::stop("subs");
+        println!("== busy {busy}: {got:?} after {:?}", at.elapsed());
+        until("the subagent ends too", 25, &|| running() == 0);
+        println!("== none left after {:?}\n{}", at.elapsed(), screen("subs"));
+        until("it rests", 15, &|| now().status == Status::Idle);
+        assert_eq!(got.how, How::Stopped, "at rest, but its subagent worked");
+    }
+    client::request(&Request::Kill { name: "subs".into() }).unwrap();
+}
+
 #[test]
 fn everybody_stop_presses_esc_only_where_something_works() {
     use marigold_core::group::{self, How};

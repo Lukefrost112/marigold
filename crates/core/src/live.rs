@@ -122,6 +122,13 @@ fn given_name(v: &Value, id: &str) -> Option<String> {
 /// about a subagent only (the session's own status must not change): the
 /// subagent's start/stop, and tool events fired inside it (they carry `agent_id`).
 fn track_agents(agents: &mut Vec<SubAgent>, wfs: &mut Vec<Workflow>, v: &Value, event: &str, now: u64) -> bool {
+    // One that was stopped says nothing itself (there is no SubagentStop for it): whoever stopped it does.
+    if event == "PostToolUse" && s(v, "tool_name") == Some("TaskStop")
+        && let Some(id) = v.get("tool_input").and_then(|i| s(i, "task_id"))
+        && let Some(a) = agents.iter_mut().chain(wfs.iter_mut().flat_map(|w| w.agents.iter_mut())).find(|a| a.id.as_deref() == Some(id) && a.ended.is_none())
+    {
+        (a.ended, a.ts, a.tool, a.activity) = (Some(now), now, None, "Stopped".into());
+    }
     // The session's own Workflow call: it is not a subagent event.
     if workflow::track_launch(wfs, v, event, now) {
         return false;
@@ -1381,6 +1388,11 @@ mod tests {
         apply(&mut sessions, &recs, 1_300);
         assert_eq!(sessions[0].agents.len(), 1);
         assert_eq!(sessions[0].agents[0].desc, "Debugger – scrollback");
+        // Claude stops it: no SubagentStop comes for that.
+        let stop = |r: &HookRecord, id: &str| ev_at(json!({"hook_event_name":"PostToolUse","tool_name":"TaskStop","tool_input":{"task_id":id},"tool_response":{"task_id":id,"task_type":"local_agent"}}), Some(r), 1_400);
+        assert_eq!(stop(&r, "another").agents[0].ended, None);
+        let r = stop(&r, "bg-7");
+        assert_eq!((r.agents[0].ended, r.agents[0].activity.as_str()), (Some(1_400), "Stopped"));
     }
 
     const WF_SCRIPT: &str = include_str!("../tests/fixtures/workflow-script.js");
