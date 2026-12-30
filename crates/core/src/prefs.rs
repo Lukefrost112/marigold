@@ -75,6 +75,9 @@ pub struct SessionPrefs {
     /// Session -> project, set by hand. An empty name: in none, whatever its folder says.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub members: BTreeMap<String, String>,
+    /// Session -> when it asked at the end of an answer (Unix ms), and the owner said that needs no reply.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub let_be: BTreeMap<String, u64>,
     /// What a newer version wrote: kept as it is.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, serde_json::Value>,
@@ -105,6 +108,8 @@ pub enum Change {
     /// Put `name` just before or just after another session; `pinned` and `project` when it landed in another part
     /// of the sidebar (project "": none).
     Place { name: String, before: Option<String>, after: Option<String>, pinned: Option<bool>, project: Option<String> },
+    /// What it asked at the end of its answer (then) needs no reply.
+    LetBe { name: String, asked: u64 },
     Pin { name: String, on: bool },
     Color { name: String, color: Option<TagColor> },
     Icon { name: String, icon: Option<String> },
@@ -216,6 +221,10 @@ impl SessionPrefs {
                 changed = true;
             }
         }
+        if let Some(at) = self.let_be.remove(old) {
+            self.let_be.insert(new.to_string(), at);
+            changed = true;
+        }
         changed
     }
 
@@ -225,7 +234,7 @@ impl SessionPrefs {
         let n = self.order.len() + self.pinned.len();
         self.order.retain(|x| x != name);
         self.pinned.retain(|x| x != name);
-        let a = self.colors.remove(name).is_some() | self.icons.remove(name).is_some() | self.members.remove(name).is_some();
+        let a = self.colors.remove(name).is_some() | self.icons.remove(name).is_some() | self.members.remove(name).is_some() | self.let_be.remove(name).is_some();
         let b = self.ids.remove(name).is_some();
         a || b || n != self.order.len() + self.pinned.len()
     }
@@ -363,6 +372,7 @@ impl SessionPrefs {
                     self.members.insert(name, p);
                 }
             }
+            Change::LetBe { name, asked } => drop(self.let_be.insert(name, asked)),
             Change::Pin { name, on } => pin(&mut self.pinned, &name, on),
             Change::Color { name, color } => drop(self.set_color(&name, color)),
             Change::Icon { name, icon } => {
@@ -500,10 +510,14 @@ mod tests {
         p.apply(change(serde_json::json!({"do": "color", "name": "a", "color": "teal"})), &[]).unwrap();
         p.apply(change(serde_json::json!({"do": "new_project", "project": "P", "name": "a"})), &[]).unwrap();
         assert!(p.apply(change(serde_json::json!({"do": "icon", "name": "a", "icon": "dragon"})), &[]).unwrap_err().contains("flask"));
+        p.apply(change(serde_json::json!({"do": "let_be", "name": "a", "asked": 7})), &[]).unwrap();
+        let p2: SessionPrefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(p2.let_be.get("a"), Some(&7), "still known after a restart");
         assert!(p.rename("a", "b"));
+        assert_eq!(p.let_be.get("b"), Some(&7));
         assert_eq!((p.pinned.clone(), p.icons.get("b").map(String::as_str), p.color("b"), p.project_of("b", "/")), (names(&["b"]), Some("flask"), Some(TagColor::Teal), Some("P")));
         assert!(p.forget("b"));
-        assert_eq!((p.pinned.len(), p.icons.len(), p.colors.len(), p.members.len()), (0, 0, 0, 0));
+        assert_eq!((p.pinned.len(), p.icons.len(), p.colors.len(), p.members.len(), p.let_be.len()), (0, 0, 0, 0, 0));
     }
 
     #[test]

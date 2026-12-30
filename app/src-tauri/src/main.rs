@@ -93,20 +93,18 @@ struct Shared {
     heavy: Vec<Heavy>,
     records: HashMap<String, HookRecord>,
     last: Option<Sessions>,
-    /// Questions that need no answer: which session, and when it asked.
-    let_be: HashMap<String, Option<u64>>,
 }
 
 type Db = Mutex<Shared>;
 
-fn row(s: &SessionInfo, p: &SessionPrefs, let_be: &HashMap<String, Option<u64>>) -> Row {
+fn row(s: &SessionInfo, p: &SessionPrefs) -> Row {
     Row {
         name: s.name.clone(),
         cwd: s.cwd.clone(),
         agent: Agent::of(&s.argv),
         status: work::shown_status(s),
         failed: live::failed(s),
-        asks: live::asks(s) && let_be.get(&s.name) != Some(&s.since_ms),
+        asks: live::asks(s) && (s.since_ms.is_none() || p.let_be.get(&s.name) != s.since_ms.as_ref()),
         activity: s.activity.clone(),
         note: s.note.clone(),
         doing: s.doing.clone(),
@@ -127,7 +125,7 @@ fn show_list(app: &AppHandle, db: &mut Shared, error: Option<String>, can_type: 
     let prefs = desk::prefs();
     desk::in_order(&mut db.sessions, &prefs.order);
     // With an error the rows are the last ones known: they go on in Linux, and the page says that it connects again.
-    let now = Sessions { rows: db.sessions.iter().map(|s| row(s, &prefs, &db.let_be)).collect(), projects: prefs.projects.clone(), left: if error.is_none() { db.left.iter().map(|l| Before { name: l.name.clone(), cwd: l.cwd.clone() }).collect() } else { Vec::new() }, heavy: db.heavy.clone(), error, can_type };
+    let now = Sessions { rows: db.sessions.iter().map(|s| row(s, &prefs)).collect(), projects: prefs.projects.clone(), left: if error.is_none() { db.left.iter().map(|l| Before { name: l.name.clone(), cwd: l.cwd.clone() }).collect() } else { Vec::new() }, heavy: db.heavy.clone(), error, can_type };
     if db.last.as_ref() != Some(&now) {
         ask_for_you(app, db.last.as_ref(), &now);
         db.last = Some(now.clone());
@@ -497,14 +495,15 @@ fn arrange(app: AppHandle, change: Change) -> Result<(), String> {
 
 /// What it asked at the end of its answer needs no reply.
 #[tauri::command(async)]
-fn let_be(app: AppHandle, name: String) {
+fn let_be(app: AppHandle, name: String) -> Result<(), String> {
     let db = app.state::<Db>();
+    let Some(asked) = db.lock().unwrap().sessions.iter().find(|s| s.name == name).and_then(|s| s.since_ms) else { return Ok(()) };
+    desk::arrange(marigold_core::prefs::Change::LetBe { name, asked }, &[]).map_err(|e| format!("{e:#}"))?;
     let mut db = db.lock().unwrap();
-    let Some(asked) = db.sessions.iter().find(|s| s.name == name).map(|s| s.since_ms) else { return };
-    db.let_be.insert(name, asked);
     if let Some((None, can_type)) = db.last.as_ref().map(|l| (l.error.clone(), l.can_type)) {
         show_list(&app, &mut db, None, can_type);
     }
+    Ok(())
 }
 
 /// One thing to say in Marigold's own notification window: which session, what kind of news, and what it wants.

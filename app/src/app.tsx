@@ -541,7 +541,7 @@ export function App() {
                       <Opens>{unanswered && <p role="status" className="strip" title={data?.error ?? undefined}><Dots />{t.reconnecting}</p>}</Opens>
                       <Opens>{error && <Problem onClose={() => (setError(null), settle())}>{error}</Problem>}</Opens>
                       <Opens>{waiting && question && <Ask name={row.name} agent={t.agents[row.agent]} question={question} items={items ?? []} locked={locked} onError={setError} />}</Opens>
-                      <Opens>{row.asks && <p className="strip asks"><Icon i={HelpCircleIcon} /><span className="min-w-0 flex-1">{t.asksYou}</span><Button onClick={() => void bridge.letBe(row.name).then(() => settle())}>{t.letBe}</Button></p>}</Opens>
+                      <Opens>{row.asks && <p className="strip asks"><Icon i={HelpCircleIcon} /><span className="min-w-0 flex-1">{t.asksYou}</span><Button onClick={() => void bridge.letBe(row.name).then(() => settle()).catch((e) => setError(String(e)))}>{t.letBe}</Button></p>}</Opens>
                       <Opens>{unreadable && <p className="strip bg-(--tint)">{t.unreadable(statusLine(row), row.name)}</p>}</Opens>
                       <Opens>{!waiting && menu && <MenuCard name={row.name} agent={t.agents[row.agent]} title={shown.at(-1)?.input} menu={menu} onMenu={turn} onError={setError} />}</Opens>
                       <Strip show={!showOverview} key={`runs ${row.name}`} row={row} now={now} onOpen={openWork} />
