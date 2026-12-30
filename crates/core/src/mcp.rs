@@ -48,7 +48,7 @@ fn tools() -> Value {
         },
         {
             "name": "send_message",
-            "description": "Send a message to another agent session in Marigold. It is typed into that session as a new prompt, marked as coming from you (not from the user). If that session is busy it is queued: a Claude session gets it at its next tool call (mid-turn), a Gemini session when it goes idle (dropped after 15 min). Limit: 6 messages to the same session per 10 minutes. Answers arrive later as a message typed into YOUR session; don't wait or poll for them. Only message other agents when the user asked you to work with them.",
+            "description": "Send a message to another agent session in Marigold. It is typed into that session as a new prompt, marked as coming from you (not from the user). If that session is busy it is queued: a Claude session gets it at its next tool call (mid-turn), a Gemini session when it goes idle. If it stays busy for 15 minutes the message is dropped. Limit: 6 messages to the same session per 10 minutes. Answers arrive later as a message typed into YOUR session; don't wait or poll for them. Only message other agents when the user asked you to work with them.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -91,7 +91,7 @@ fn call(hub: &dyn Hub, me: Option<&str>, name: &str, args: &Value) -> Value {
         "send_message" => match me {
             None => Err(anyhow::anyhow!("this agent is not running inside a Marigold session (no MARIGOLD_SESSION), so it can't send")),
             Some(me) => hub.send(&arg("to"), me, &arg("text")).map(|what| match what.as_str() {
-                "queued" => format!("Queued: {} is busy. A Claude session gets it at its next tool call; a Gemini session when it goes idle (dropped after 15 min).", arg("to")),
+                "queued" => format!("Queued: {} is busy. A Claude session gets it at its next tool call; a Gemini session when it goes idle. If it stays busy for 15 minutes the message is dropped.", arg("to")),
                 _ => format!("Delivered to {}. Its answer, if any, will arrive as a new message in your session.", arg("to")),
             }),
         },

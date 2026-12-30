@@ -38,12 +38,18 @@ pub const MAX_CHARS: usize = 8000;
 /// The text without escape or control characters (newlines and tabs stay),
 /// trimmed and capped at [`MAX_CHARS`].
 pub fn sanitize(text: &str) -> String {
-    let clean: String = text
-        .chars()
-        .filter(|&c| c == '\n' || c == '\t' || !(c.is_control() || ('\u{80}'..='\u{9f}').contains(&c)))
-        .take(MAX_CHARS)
-        .collect();
+    let clean: String = cleaned(text).take(MAX_CHARS).collect();
     clean.trim().to_string()
+}
+
+fn cleaned(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.trim().chars().filter(|&c| c == '\n' || c == '\t' || !(c.is_control() || ('\u{80}'..='\u{9f}').contains(&c)))
+}
+
+/// Said to who sends more than fits. Its end would be missing, and neither side would know.
+pub fn too_long(text: &str) -> Option<String> {
+    let n = cleaned(text).count();
+    (n > MAX_CHARS).then(|| format!("the message has {n} characters, and at most {MAX_CHARS} go through: write it to a file and send the path, or send it in parts"))
 }
 
 /// What the target sees: who sent it and how to answer, then the text.
@@ -84,9 +90,10 @@ pub const TYPING_QUIET_MS: u64 = 3000;
 /// cleared it (Enter, Ctrl+C, Ctrl+U), `None` = nothing a person typed.
 /// Escape sequences are skipped whole: focus reports, mouse reports and
 /// terminal replies arrive with nobody typing, and arrow keys move the cursor
-/// without adding text.
+/// without adding text. The end of a line inside a paste sends nothing.
 pub fn typed_state(data: &[u8]) -> Option<bool> {
     let mut state = None;
+    let mut pasting = false;
     let mut i = 0;
     while i < data.len() {
         let b = data[i];
@@ -98,6 +105,7 @@ pub fn typed_state(data: &[u8]) -> Option<bool> {
                 // between them counts as typed.
                 Some(b'[') => {
                     i += 1;
+                    pasting = data[i..].starts_with(b"200~") || (pasting && !data[i..].starts_with(b"201~"));
                     while i < data.len() && !(0x40..=0x7e).contains(&data[i]) {
                         i += 1;
                     }
@@ -119,6 +127,7 @@ pub fn typed_state(data: &[u8]) -> Option<bool> {
             continue;
         }
         match b {
+            b'\r' | b'\n' if pasting => state = Some(true),
             b'\r' | b'\n' | 0x03 | 0x15 => state = Some(false),
             0x20.. | b'\t' | 0x08 => state = Some(true),
             _ => {}
@@ -162,6 +171,7 @@ impl RateLimit {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pending {
     pub from: String,
+    /// The name it was created with: that one stays when it is renamed.
     pub to: String,
     /// The full envelope, ready to type.
     pub message: String,
@@ -257,6 +267,9 @@ mod tests {
         }
         // A person's paste counts as typed text.
         assert_eq!(typed_state(b"\x1b[200~pasted\x1b[201~"), Some(true));
+        // The end of a line in it sends nothing: what was pasted still stands there.
+        assert_eq!(typed_state(b"\x1b[200~a\nb\r\x1b[201~"), Some(true));
+        assert_eq!(typed_state(b"\x1b[200~a\nb\r\x1b[201~\r"), Some(false));
         assert!(person_typing(true, 0, 99_999));
         assert!(person_typing(false, 10_000, 11_000));
         assert!(!person_typing(false, 10_000, 10_000 + TYPING_QUIET_MS));

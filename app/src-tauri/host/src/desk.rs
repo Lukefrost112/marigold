@@ -531,7 +531,7 @@ pub fn send_now(name: &str, text: &str) -> Result<()> {
         // Only while it offers it: with nothing in the queue the key would do something else. When it doesn't, it has
         // read the message already: no failure, or the text would come back and be sent twice.
         for _ in 0..10 {
-            if marigold_core::chat::live_screen(name)?.contains(AGY_SAYS_NOW) {
+            if marigold_core::chat::live_screen(name).is_ok_and(|s| s.contains(AGY_SAYS_NOW)) {
                 let _ = client::request(&Request::Input { name: name.into(), text: AGY_SEND_NOW.into(), enter: false, expect: Some(AGY_SAYS_NOW.into()) });
                 break;
             }
@@ -539,7 +539,11 @@ pub fn send_now(name: &str, text: &str) -> Result<()> {
         }
         return Ok(());
     }
-    client::request(&Request::Input { name: name.into(), text: SEND_NOW.into(), enter: false, expect: None })?;
+    let pressed = client::request(&Request::Input { name: name.into(), text: SEND_NOW.into(), enter: false, expect: None });
+    // The message is there already: said to have failed, it would be sent twice.
+    if text.is_empty() {
+        pressed?;
+    }
     Ok(())
 }
 

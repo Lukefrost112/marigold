@@ -3,7 +3,7 @@ import { Dialog } from "radix-ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { bridge } from "./bridge";
 import { Conversation, Part, Queue } from "./chat";
-import { setDraft, useDraft } from "./drafts";
+import { draft, setDraft, useDraft } from "./drafts";
 import { applyUpdate, since } from "./logic";
 import { Heard, Mic, useHoldToTalk } from "./talk";
 import { clearVoiceError, talkingTo, useVoice } from "./voice";
@@ -130,11 +130,13 @@ function Say({ session, id, name, items }: { session: string; id: string; name: 
     if (!what || busy) return;
     setBusy(true);
     setError("");
+    // Away at once: what is typed while it is on its way is the next one.
+    setDraft(to, "");
     try {
       await bridge.helperSay(session, id, what);
       setSent([...waits, { text: what, after: items.length }]);
-      setDraft(to, "");
     } catch (e) {
+      setDraft(to, [what, draft(to)].filter((x) => x.trim()).join("\n"));
       setError(t.notDelivered(name, String(e)));
     }
     setBusy(false);

@@ -228,6 +228,9 @@ impl Keeper {
         if clean.is_empty() {
             bail!("the message is empty");
         }
+        if let Some(why) = hub::too_long(text) {
+            bail!(why);
+        }
         if target.exit_code.is_some() {
             hub::log(from, to, "refused (exited)", &clean);
             bail!("{to} has exited");
@@ -249,7 +252,7 @@ impl Keeper {
         } else {
             self.hub_queue.lock().unwrap().push(hub::Pending {
                 from: from.into(),
-                to: to.into(),
+                to: self.first_name(to),
                 message,
                 queued_at: crate::live::now_ms(),
             });
@@ -271,6 +274,11 @@ impl Keeper {
             .unwrap_or_else(|| name.to_string())
     }
 
+    /// The name it was created with.
+    fn first_name(&self, name: &str) -> String {
+        self.get(name).map_or_else(|| name.to_string(), |(s, _)| s.lock().unwrap().born_name.clone())
+    }
+
     /// Is a person typing into this session (text waiting in its prompt line), or looking at a menu in it?
     fn person_typing(&self, name: &str) -> bool {
         self.get(name).is_some_and(|(s, _)| {
@@ -285,13 +293,14 @@ impl Keeper {
     /// Take the messages queued for `to` (its hook delivers them mid-turn).
     fn hub_take(&self, to: &str) -> Vec<String> {
         let to = &self.current_name(to);
+        let first = self.first_name(to);
         let mut q = self.hub_queue.lock().unwrap();
-        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *q).into_iter().partition(|p| p.to == *to);
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *q).into_iter().partition(|p| p.to == first);
         *q = rest;
         drop(q);
         for p in &mine {
             let short = p.message.split_once('\n').map(|x| x.1).unwrap_or("");
-            crate::hub::log(&p.from, &p.to, "delivered (by the session's hook, nothing typed)", short);
+            crate::hub::log(&p.from, to, "delivered (by the session's hook, nothing typed)", short);
         }
         mine.into_iter().map(|p| p.message).collect()
     }
@@ -359,20 +368,21 @@ impl Keeper {
             let mut typed_into = std::collections::HashSet::new();
             for p in pending {
                 let short = p.message.split_once('\n').map(|x| x.1).unwrap_or("").to_string();
-                match self.live_info(&p.to) {
-                    None => crate::hub::log(&p.from, &p.to, "dropped (session gone)", &short),
-                    Some(i) if i.exit_code.is_some() => crate::hub::log(&p.from, &p.to, "dropped (exited)", &short),
+                let to = self.current_name(&p.to);
+                match self.live_info(&to) {
+                    None => crate::hub::log(&p.from, &to, "dropped (session gone)", &short),
+                    Some(i) if i.exit_code.is_some() => crate::hub::log(&p.from, &to, "dropped (exited)", &short),
                     // Someone is typing there: wait, however long (never type over a person).
-                    Some(_) if self.person_typing(&p.to) => keep.push(p),
+                    Some(_) if self.person_typing(&to) => keep.push(p),
                     // One message per target per round: after typing, it is busy again.
-                    Some(i) if crate::hub::can_deliver(&i) && typed_into.insert(p.to.clone()) => {
-                        match self.hub_type(&p.to, &p.message) {
-                            Ok(()) => crate::hub::log(&p.from, &p.to, "delivered (from queue)", &short),
-                            Err(e) => crate::hub::log(&p.from, &p.to, &format!("dropped ({e})"), &short),
+                    Some(i) if crate::hub::can_deliver(&i) && typed_into.insert(to.clone()) => {
+                        match self.hub_type(&to, &p.message) {
+                            Ok(()) => crate::hub::log(&p.from, &to, "delivered (from queue)", &short),
+                            Err(e) => crate::hub::log(&p.from, &to, &format!("dropped ({e})"), &short),
                         }
                     }
                     Some(_) if now.saturating_sub(p.queued_at) > crate::hub::QUEUE_TTL_MS => {
-                        crate::hub::log(&p.from, &p.to, "dropped (still busy after 15 min)", &short)
+                        crate::hub::log(&p.from, &to, "dropped (still busy after 15 min)", &short)
                     }
                     Some(_) => keep.push(p),
                 }

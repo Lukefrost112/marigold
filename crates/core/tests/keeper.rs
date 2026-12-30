@@ -320,6 +320,16 @@ fn a_renamed_session_still_sends_and_gets_its_mail_by_its_first_name() {
     assert!(mail.contains("for you") && mail.contains("\"ren-peer\""), "{mail}");
     let log = std::fs::read_to_string(marigold_core::hub::log_path()).unwrap();
     assert!(log.contains("Renamed-X -> ren-peer: queued"), "sender shown by its current name: {log}");
+    // What waited for it already goes with it, also when it is renamed twice; and one that is too long is refused, not cut.
+    for to in ["peer-2", "peer-3"] {
+        client::request(&Request::Rename { name: if to == "peer-2" { "ren-peer" } else { "peer-2" }.into(), to: to.into() }).unwrap();
+        std::thread::sleep(Duration::from_millis(2300)); // The keeper has looked at what waits.
+    }
+    let mail = client::request(&Request::TakeMail { name: "ren-peer".into() }).unwrap().text.unwrap_or_default();
+    assert!(mail.contains("hi"), "{mail}");
+    let long = client::request(&Request::Send { name: "peer-3".into(), from: "first-name".into(), text: "x".repeat(8001) }).unwrap_err().to_string();
+    assert!(long.contains("8001") && long.contains("8000"), "{long}");
+    client::request(&Request::Rename { name: "peer-3".into(), to: "ren-peer".into() }).unwrap();
     // Nobody else may take the old name.
     assert!(client::request(&Request::Rename { name: "ren-peer".into(), to: "first-name".into() }).is_err());
     client::request(&Request::Kill { name: "Renamed-X".into() }).ok();

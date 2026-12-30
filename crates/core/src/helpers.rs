@@ -183,7 +183,11 @@ pub fn say(s: &mut impl Screen, name: &str, text: &str) -> Result<()> {
         tidy(s);
         return sent;
     }
-    to_session(s)
+    // It has the message: said to have failed, it would be sent twice. The next one is refused while a helper is in front.
+    if to_session(s).is_err() {
+        tidy(s);
+    }
+    Ok(())
 }
 
 /// Stop one thing that runs in the background: a subagent, a workflow (their names), or a command (its text).
