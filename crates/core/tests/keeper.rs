@@ -461,7 +461,7 @@ fn real_claude_helpers() {
     // It was the other one that got the message: its own file has it.
     let project = marigold_core::paths::home().join(".claude/projects").join(std::env::var("CLAUDE_FOLDER").unwrap().replace(['/', '.'], "-"));
     let asked = || std::process::Command::new("grep").args(["-rlE", "--include=agent-*.jsonl", "-m1", &format!(r#""text":"{word}"#)]).arg(&project).output().is_ok_and(|o| !o.stdout.is_empty());
-    let deadline = Instant::now() + Duration::from_secs(25);
+    let deadline = Instant::now() + Duration::from_secs(12);
     while !asked() {
         assert!(Instant::now() < deadline, "no answer:\n{}", screen("help"));
         std::thread::sleep(Duration::from_millis(500));
@@ -575,6 +575,65 @@ fn real_claude_gives_a_message_back() {
     println!("{}", screen("back"));
     assert!(all.contains("\"Say only: hi\"") && !all.contains("boats.Say") && !all.contains("rhymes.Say"));
     client::request(&Request::Kill { name: "back".into() }).unwrap();
+}
+
+/// Everything Marigold reads from Claude Code's screen in a working day, on the Claude Code that is installed: run it after an update of
+/// that one. The mode, a question about a command, Claude's own question, the queue. Settings as above.
+#[test]
+#[ignore = "needs Claude Code and a trusted folder; uses a few tokens"]
+fn real_claude_screen_words() {
+    use marigold_core::{chat, mode, proto::Status, status};
+    keeper();
+    let claude = marigold_core::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
+    let argv = [&claude, "--model", "haiku", "--setting-sources", "project", "--strict-mcp-config", "--permission-mode", "default"].map(String::from).to_vec();
+    client::request(&Request::Create { name: "words".into(), cwd: std::env::var("CLAUDE_FOLDER").unwrap(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
+    let see = || Ok(screen("words"));
+    let keys = |k: &str, a: &str| input("words", k, false, Some(a)).map(drop);
+    let until = |what: &str, f: &dyn Fn(&str) -> bool| {
+        let end = Instant::now() + Duration::from_secs(12);
+        while !f(&screen("words")) {
+            assert!(Instant::now() < end, "{what}:\n{}", screen("words"));
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    };
+    until("a mode", &|s| mode::read(s).is_some());
+    std::thread::sleep(Duration::from_secs(1));
+    let mut modes = vec![mode::read(&screen("words")).unwrap()];
+    for _ in 0..5 {
+        modes.push(mode::turn(None, see, keys).unwrap().mode);
+    }
+    println!("== modes {modes:?}");
+    assert!(modes.contains(&"edits") && modes.contains(&"plan"));
+    assert!(mode::turn(Some("manual"), see, keys).unwrap().found);
+
+    chat::say("words", "Run exactly this Bash command: touch /tmp/marigold-words-test").unwrap();
+    until("asks about the command", &|s| chat::question(s).is_some());
+    let q = chat::question(&screen("words")).unwrap();
+    println!("== {q:#?}\n{}", screen("words"));
+    assert_eq!(status::classify(&screen("words")).0, Status::Waiting);
+    assert!(q.text.contains("touch /tmp/marigold-words-test") && q.choices.len() >= 2 && chat::in_the_way("words", &screen("words")).is_some());
+    let no = q.choices.iter().position(|c| c.label.starts_with("No")).expect("a No");
+    chat::answer(&q, no, see, keys).unwrap();
+    until("told no", &|s| status::classify(s).1 == "Interrupted");
+    println!("== told no\n{}", screen("words"));
+
+    chat::say("words", "Use the AskUserQuestion tool now: ask me which fruit I like, with the options Apple and Pear, each with a short description. Then say only the fruit.").unwrap();
+    until("its own question", &|s| chat::question(s).is_some_and(|q| q.choices.iter().any(|c| c.label.contains("Pear"))));
+    let q = chat::question(&screen("words")).unwrap();
+    println!("== {q:#?}\n{}", screen("words"));
+    assert_eq!(status::classify(&screen("words")).0, Status::Waiting);
+    assert!(q.choices.iter().all(|c| !c.label.is_empty()) && q.choices.iter().find(|c| c.label.contains("Pear")).is_some_and(|c| !c.detail.is_empty()));
+    chat::answer(&q, q.choices.iter().position(|c| c.label.contains("Pear")).unwrap(), see, keys).unwrap();
+    until("answered", &|s| status::classify(s).0 != Status::Waiting);
+
+    until("at rest", &|s| status::classify(s).0 == Status::Idle);
+    chat::say("words", "Write a poem of 80 lines about boats.").unwrap();
+    until("works", &|s| status::classify(s).0 == Status::Working);
+    chat::say("words", "And then say hi.").unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    println!("== queue {:?}\n{}", chat::queued_on_screen(&screen("words")), screen("words"));
+    assert_eq!(status::classify(&screen("words")).0, Status::Working);
+    client::request(&Request::Kill { name: "words".into() }).unwrap();
 }
 
 #[test]

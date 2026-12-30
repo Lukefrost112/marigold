@@ -634,15 +634,23 @@ fn above(lines: &[&str], first: usize, last: usize) -> (String, String) {
     let field = |i: usize| i > 0 && rule(lines[i]) && plain(lines[i - 1]).starts_with("Search:");
     // Claude Code puts a long command between two dashed lines, with a bar before each of its lines: that is what it asks about.
     let bar = |i: usize| lines[i].trim_start().starts_with("│ ") && !lines[i].trim_end().ends_with('│');
-    let dashed = |i: usize| lines[i].trim_start().starts_with("╌╌") && ((i + 1 < first && bar(i + 1)) || (i > 0 && bar(i - 1)));
+    let dash = |i: usize| lines[i].trim_start().starts_with("╌╌");
+    // Since 2.1.358 without the bars. A changed file stands between two such lines too: that one isn't part of the question.
+    let frame = (from..first).rev().find(|&i| rule(lines[i]) && !dash(i)).and_then(|edge| {
+        let kind = (edge + 1..first).map(|i| plain(lines[i])).find(|l| !l.is_empty())?;
+        let mut d = (edge + 1..first).filter(|&i| dash(i));
+        let (a, b) = (d.next()?, d.next_back()?);
+        (kind.ends_with(" command") && b > a + 1).then_some((a, b))
+    });
+    let dashed = |i: usize| dash(i) && (frame.is_some_and(|(a, b)| i == a || i == b) || (i + 1 < first && bar(i + 1)) || (i > 0 && bar(i - 1)));
     let top = (from..first).rev().find(|&i| rule(lines[i]) && !field(i) && !dashed(i)).map_or(from, |i| i + 1);
     let text = (top..first).filter(|&i| !field(i) && !dashed(i) && !(i + 1 < first && field(i + 1))).map(|i| plain(lines[i])).collect::<Vec<_>>().join("\n").trim().to_string();
     // Said as for a short one: what kind it is, the command, what it is for, the question.
-    let text = match (top..first).position(bar).map(|i| top + i) {
-        Some(b) => {
-            let e = (b..first).find(|&i| !bar(i)).unwrap_or(first);
+    let barred = (top..first).position(bar).map(|i| (top + i, (top + i..first).find(|&i| !bar(i)).unwrap_or(first)));
+    let text = match barred.or(frame.map(|(a, b)| (a + 1, b))) {
+        Some((b, e)) => {
             let said = |r: std::ops::Range<usize>| r.filter(|&i| !dashed(i)).map(|i| plain(lines[i])).filter(|l| !l.is_empty()).collect::<Vec<_>>();
-            let command = (b..e).map(|i| lines[i].trim_start().trim_start_matches("│ ").trim_end()).collect::<Vec<_>>().join("\n");
+            let command = (b..e).map(|i| if bar(i) { lines[i].trim_start().trim_start_matches("│ ") } else { lines[i].strip_prefix(' ').unwrap_or(lines[i]) }.trim_end()).collect::<Vec<_>>().join("\n");
             let head = said(top..b);
             let (kind, about) = head.split_first().map_or(("", &[][..]), |(k, a)| (*k, a));
             format!("{kind}\n\n{command}\n{}\n\n{}", about.join("\n"), said(e..first).join("\n")).trim().to_string()
@@ -1051,8 +1059,20 @@ fn answer_in(read: impl Fn(&str) -> Option<Question>, seen: &Question, index: us
             bail!("not an answer");
         }
         keys(&choice.key, &seen.anchor)?;
+        // The first question after its mode was changed only moves its pointer there (2.1.358, every time). Not where words are to be
+        // written: there the pointer is all that a number does.
+        let says = !choice.detail.is_empty() || (choice.label.starts_with("Yes") || choice.label.starts_with("No")) && !choice.label.contains("tell Claude");
+        let mut since = None;
         // "Write-in..." opens its field under the same lines.
-        return taken(&seen.anchor, || screen().map(|s| if !seen.write && question(&s).is_some_and(|q| q.write) { String::new() } else { s }));
+        taken(&seen.anchor, || screen().map(|s| if !seen.write && question(&s).is_some_and(|q| q.write) { String::new() } else { s }))?;
+        while says && let Some(now) = question(&screen()?).filter(|q| q.pointer == index && seen.pointer != index && q.text == seen.text && q.choices == seen.choices) {
+            if since.get_or_insert_with(std::time::Instant::now).elapsed().as_millis() > 400 {
+                keys("\r", &now.anchor)?;
+                return taken(&now.anchor, screen);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        return Ok(());
     }
     let mut moved: Option<(usize, std::time::Instant)> = None;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -1168,10 +1188,34 @@ mod tests {
  Esc to cancel";
 
     #[test]
+    fn a_number_that_only_moves_the_pointer_is_followed_by_enter() {
+        let ask = |on: usize, last: &str| {
+            let c: Vec<String> = ["Yes", "Yes, and always allow rm", last].iter().enumerate().map(|(i, l)| format!(" {} {}. {l}", if i == on { '❯' } else { ' ' }, i + 1)).collect();
+            format!("{}\n Bash command\n\n   rm notes.txt\n\n Do you want to proceed?\n{}\n\n esc to cancel", "─".repeat(60), c.join("\n"))
+        };
+        // (its last choice, what the number does to the pointer, is it taken at once, typed)
+        for (last, at_once, want) in [("No", false, "3\r"), ("No", true, "3"), ("No, and tell Claude what to do differently", false, "3")] {
+            let (on, typed) = (std::cell::Cell::new(Some(0)), std::cell::RefCell::new(String::new()));
+            let draw = || on.get().map_or(PROMPT.to_string(), |i| ask(i, last));
+            answer(&question(&draw()).unwrap(), 2, || Ok(draw()), |k, a| {
+                assert!(draw().contains(a));
+                typed.borrow_mut().push_str(k);
+                on.set(if at_once || k == "\r" { None } else { Some(2) });
+                Ok(())
+            }).unwrap();
+            assert_eq!(*typed.borrow(), want, "{last}");
+        }
+    }
+
+    #[test]
     fn a_long_command_between_dashes_is_in_the_question() {
         let d = "╌".repeat(60);
         let s = format!("  Look for it\n{}\n Bash command\n Look for notes.txt\n\n{d}\n │ find /p/proj\n │  -name notes.txt\n{d}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
         assert_eq!(question(&s).unwrap().text, "Bash command\n\nfind /p/proj\n -name notes.txt\nLook for notes.txt\n\nDo you want to proceed?");
+        // 2.1.358 has no bars there.
+        let s = format!("{}\n Bash command\n Make a file\n\n{d}\n touch a.txt\n   && ls\n{d}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
+        assert_eq!(question(&s).unwrap().text, "Bash command\n\ntouch a.txt\n  && ls\nMake a file\n\nDo you want to proceed?");
+        assert!(s.contains(&question(&s).unwrap().anchor));
         // What an edit changes stands in the chat already.
         let s = format!("{}\n Edit file\n a.rs\n{d}\n 1 - x\n 1 + y\n{d}\n Do you want to make this edit to a.rs?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
         assert_eq!(question(&s).unwrap().text, "Do you want to make this edit to a.rs?");

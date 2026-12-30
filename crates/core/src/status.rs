@@ -36,6 +36,14 @@ pub fn classify(screen: &str) -> (Status, String) {
     if let Some(l) = lines.iter().find(|l| l.starts_with("Trust this ") && l.ends_with('?') && l.len() < 60) && lines.last().is_some_and(|l| l.contains("enter to confirm")) {
         return (Status::Waiting, l.to_string());
     }
+    // Claude's own question, by its head. A menu that a person opened (/theme) has the same last line.
+    if lines.last().is_some_and(|l| l.contains("enter to select") && l.contains("esc to cancel"))
+        && let Some(at) = lines.iter().rposition(|l| l.starts_with("────"))
+        && lines.get(at + 1).is_some_and(|l| l.starts_with("Ask · "))
+        && let Some(asks) = lines.get(at + 2)
+    {
+        return (Status::Waiting, shorten(asks, 80));
+    }
     // With its message box open the agent asks nothing: a menu stands in the box's place. What looks like one is its own text.
     let has_choice = !box_open(screen) && lines.iter().any(|l| is_choice_line(l));
     for l in lines.iter().rev() {
@@ -232,6 +240,14 @@ mod tests {
         assert_eq!(classify(&format!("{list}{line}\n{menu}")), (Status::Waiting, "Do you want to proceed?".into()));
         assert_eq!(classify(&format!("{list}{line}\n❯ earlier\n{line}\n{menu}")).0, Status::Waiting);
         assert_eq!(classify(&format!("{line}\nWould you like to go on?\n\n❯ 1. Yes\n  2. No\n{line}\n  3. Chat about this\n")).0, Status::Waiting);
+    }
+
+    #[test]
+    fn claudes_own_question_waits() {
+        let line = "─".repeat(60);
+        let ask = |head: &str| format!("❯ ask me\n\n{line}\n  {head}\n\n  Which fruit do you like?\n\n  ❯ 1. Apple\n       Crisp.\n    2. Type something else\n\n  ↑/↓ to navigate · enter to select · esc to cancel\n");
+        assert_eq!(classify(&ask("Ask · Fruit")), (Status::Waiting, "Which fruit do you like?".into()));
+        assert_eq!(classify(&ask("Theme")).0, Status::Idle, "a menu somebody opened");
     }
 
     #[test]
