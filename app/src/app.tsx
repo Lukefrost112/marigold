@@ -15,7 +15,7 @@ import { onward, settle } from "./focus";
 import { Leaving, Opens, Presence, settling, useCalm, useKeyHints, useLast, useLasting, useMovesOver } from "./motion";
 import { t } from "./words";
 import { CopyButton, Open } from "./markdown";
-import { arrived, draft, givenBack, isIt, stillOnWay, movePics, sendCommand, setDraft, useOnWay } from "./drafts";
+import { arrived, draft, stillOnWay, movePics, sendCommand, setDraft, useOnWay } from "./drafts";
 import { FILE_ICON, Side, type View } from "./side";
 import { Edge, useListWidth } from "./edge";
 import { Sidebar } from "./sidebar";
@@ -29,7 +29,7 @@ import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
 import { RunThere } from "./share";
 import { TerminalPanel, type TermTab } from "./terminal";
-import { done, isVoiceBox, putBefore, setVoiceNames, talk, useVoiceLevel, voice } from "./voice";
+import { done, isVoiceBox, putBefore, setVoiceNames, talk, useStoppedWords, useVoiceLevel, voice } from "./voice";
 import { Overview, Strip } from "./work";
 import type { Act } from "./actions";
 import type { Change, ChatEvent, Found, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
@@ -270,9 +270,9 @@ export function App() {
     const offMode = bridge.onMode((m) => setModes((all) => (m.mode && all[m.session] !== m.mode ? { ...all, [m.session]: m.mode } : all)));
     const offQuestion = bridge.onQuestion((q) => q.session === watching.current && setQuestion(q.question));
     const offDraft = bridge.onDraft((d) => putBefore(d.session, d.text));
-    const offBack = bridge.onBack((d) => { const text = givenBack(d.session, d.back); if (text && (!draft(d.session).trim() || !isIt(text, draft(d.session)))) putBefore(d.session, text); });
-    return () => (offChat(), offMenu(), offMode(), offQuestion(), offDraft(), offBack());
+    return () => (offChat(), offMenu(), offMode(), offQuestion(), offDraft());
   }, [take, turn]);
+  useStoppedWords();
 
   const turnTo = useCallback(async (name: string, have: Stamp | null, still: () => boolean) => {
     const g = await bridge.select(name, have);

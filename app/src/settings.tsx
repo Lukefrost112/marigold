@@ -1,6 +1,7 @@
 import { Cancel01Icon, RefreshIcon, Search01Icon, Settings02Icon, SparklesIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons";
 import { Dialog, Switch } from "radix-ui";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { reopen } from "./drafts";
 import { bridge } from "./bridge";
 import { play } from "./sounds";
 import { setHooks, useSetup } from "./first";
@@ -165,7 +166,7 @@ export function useUpdates() {
 /** At the bottom of the sidebar, only when there is one. Without a connection nothing is said here: Settings says it. */
 export function UpdateLine() {
   const { ready } = useUpdate();
-  return ready ? <Button className="justify-start" onClick={() => void bridge.reopen()}><Icon i={RefreshIcon} size={18} /><span className="cut">{t.updateReady(ready)}</span></Button> : null;
+  return ready ? <Button className="justify-start" onClick={() => void reopen()}><Icon i={RefreshIcon} size={18} /><span className="cut">{t.updateReady(ready)}</span></Button> : null;
 }
 
 function UpdateSetting() {
@@ -177,7 +178,7 @@ function UpdateSetting() {
       <Toggle label={t.updatesName} hint={t.updatesHint} on={p.updates} onChange={(updates) => setPrefs({ updates })} />
       <div className="setting">
         <span className="flex min-w-0 flex-col" role="status"><span>{t.version(u.own)}</span><small className="clamp-2">{u.busy ? t.updateBusy : u.failed ? t.updateFailed(u.failed) : u.ready ? t.updateReady(u.ready) : looked ? t.updateNone : null}</small></span>
-        {u.ready ? <Button onClick={() => void bridge.reopen()}>{t.reopen}</Button> : <Button disabled={u.busy} onClick={() => void look(true).then(() => setLooked(true))}>{t.updateLook}</Button>}
+        {u.ready ? <Button onClick={() => void reopen()}>{t.reopen}</Button> : <Button disabled={u.busy} onClick={() => void look(true).then(() => setLooked(true))}>{t.updateLook}</Button>}
       </div>
     </>
   );

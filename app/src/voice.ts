@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
-import { draft, setDraft } from "./drafts";
+import { draft, givenBack, isIt, setDraft } from "./drafts";
 import { t } from "./words";
 
 /** Talking instead of typing. The microphone is recorded by the program and the words written down by Whisper, on this
@@ -140,4 +140,12 @@ export function useVoiceEvents() {
     const offs = [bridge.onTalk((down) => (down ? talk("hold") : void done(true))), bridge.onBar((on) => !on && void done(false))];
     return () => offs.forEach((off) => off());
   }, []);
+}
+
+/** What Stop took back out of the prompt goes into the message box again: in this window and in a guest's. */
+export function useStoppedWords() {
+  useEffect(() => bridge.onBack((d) => {
+    const text = givenBack(d.session, d.back), now = draft(d.session);
+    if (text && (!now.trim() || !isIt(text, now))) putBefore(d.session, text);
+  }), []);
 }

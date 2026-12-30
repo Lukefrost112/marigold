@@ -7,10 +7,24 @@ import { t } from "./words";
 
 /** What is typed for each session and not sent yet. It belongs to the session, not to the
  *  box on the screen: switching away while it is being sent must neither lose it nor send
- *  it twice. Kept while the window is open (a reload too), never written to a file of ours. */
+ *  it twice. Kept while the window is open (a reload too). Only when Marigold is opened again for a new version do they wait on the disk, until
+ *  the new window has them. */
 const KEY = "drafts";
 /** There is none in the tests, where no window is. */
 const kept = (key: string) => (typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(key));
+/** The new version is a new program: what this window kept for itself is gone in it. The small windows leave it for the big one. */
+if (typeof localStorage !== "undefined" && !/bar|note/.test(location.search)) {
+  for (const key of [KEY, "draft-pics"]) {
+    const over = localStorage.getItem(`over-${key}`);
+    if (over !== null && sessionStorage.getItem(key) === null) sessionStorage.setItem(key, over);
+    localStorage.removeItem(`over-${key}`);
+  }
+}
+export async function reopen() {
+  const drop = () => [KEY, PICS].forEach((key) => localStorage.removeItem(`over-${key}`));
+  for (const key of [KEY, PICS]) localStorage.setItem(`over-${key}`, sessionStorage.getItem(key) ?? "{}");
+  await bridge.reopen().catch((e) => (drop(), Promise.reject(e)));
+}
 const drafts = new Map<string, string>(Object.entries(JSON.parse(kept(KEY) ?? "{}") as Record<string, string>));
 const sending = new Set<string>();
 const listeners = new Set<() => void>();

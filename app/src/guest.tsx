@@ -6,6 +6,7 @@ import { bridge, line as wire } from "./bridge";
 import { Ask, Conversation, Problem, Queue } from "./chat";
 import { Composer } from "./composer";
 import { arrived, stillOnWay, useOnWay } from "./drafts";
+import { useStoppedWords } from "./voice";
 import { settle } from "./focus";
 import { applyUpdate, baseName, outputs, seen, since, statusLine, quiet } from "./logic";
 import { Open } from "./markdown";
@@ -72,6 +73,7 @@ export function GuestApp() {
   const [mode, setMode] = useState<{ session: string; mode: Mode | null } | null>(null);
   const [turning, setTurning] = useState(false);
   useEffect(() => ((extra.saved = setSaved), bridge.onMode(setMode)), []);
+  useStoppedWords();
   const [again, setAgain] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i); }, []);
