@@ -128,6 +128,9 @@ export function quiet(r: Row, now: number): "step" | "tool" | null {
 }
 
 /** It waits for you: a menu on its screen, or a question at the end of what it said. */
+/** A choice of Claude's that is a field for your own words (`own_words` in chat.rs). */
+export const ownWords = (label: string): boolean => /^(\[ \] )?(Type something|Tell Claude what)/.test(label);
+
 export const needs = (r: Pick<Row, "status" | "asks">): boolean => r.status === "waiting" || !!r.asks;
 /** How it stands, for the eye. */
 export const seen = (r: Row): Row["status"] => (needs(r) ? "waiting" : r.status);

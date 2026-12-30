@@ -271,14 +271,21 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
             let i = q.choices.iter().position(|c| c.key == key && c.label == label).context("it isn't asking that any more")?;
             done(chat::answer(&q, i, || chat::live_screen(name), |k, a| typed(name, k, Some(a))))
         }
-        Act::AnswerText { text, answer } => {
+        Act::AnswerText { text, answer, label } => {
             n.may(name, Can::Answer)?;
             let (_, q) = open_question(&n, name).filter(|(s, _)| s.text == text).context("it isn't asking that any more")?;
             if show::asks(n.may(name, Can::Answer).ok().and_then(|s| n.tool(s)).as_deref(), &q) != show::Asks::Question { bail!("only the owner answers this one") }
             let answer = remote::plain(&answer).context("there is nothing in it")?;
             guest_turn(&n, name)?;
             let whose = if n.rights.trusts(now()) { "from the guest, whom the owner trusts like themselves" } else { "from the guest, not the owner" };
-            done(chat::write_answer(&q, Some(&format!("({whose}) {}", answer.replace('\n', " "))), || chat::live_screen(name), |k, a| typed(name, k, Some(a))))
+            let said = format!("({whose}) {}", answer.replace('\n', " "));
+            done(match label {
+                Some(l) => {
+                    let i = q.choices.iter().position(|c| c.label == l).context("it isn't asking that any more")?;
+                    chat::write_choice(&q, i, &said, || chat::live_screen(name), |k, a| typed(name, k, Some(a)))
+                }
+                None => chat::write_answer(&q, Some(&said), || chat::live_screen(name), |k, a| typed(name, k, Some(a))),
+            })
         }
         Act::Interrupt {} => {
             n.may(name, Can::Write)?;

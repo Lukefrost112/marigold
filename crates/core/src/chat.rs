@@ -599,11 +599,7 @@ pub fn write_answer(seen: &Question, text: Option<&str>, mut screen: impl FnMut(
         keys("\x1b", &seen.anchor)?;
         return taken(&seen.anchor, screen);
     };
-    // One line: Enter would send it, and other control characters are keys.
-    let line = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.is_empty() {
-        bail!("Write an answer first");
-    }
+    let line = one_line(text)?;
     // Something of an earlier try can stand in it.
     keys("\x15", &seen.anchor)?;
     keys(&line, &seen.anchor)?;
@@ -617,6 +613,53 @@ pub fn write_answer(seen: &Question, text: Option<&str>, mut screen: impl FnMut(
     }
     keys("\r", &seen.anchor)?;
     taken(&seen.anchor, screen)
+}
+
+/// A choice of Claude's that is a field: "Type something else", also as one to tick; "Tell Claude what to change" under a plan.
+/// Once there are words in it, those stand there instead.
+pub fn own_words(label: &str) -> bool {
+    let l = label.strip_prefix("[ ] ").unwrap_or(label);
+    l.starts_with("Type something") || l.starts_with("Tell Claude what")
+}
+
+/// The person's words into the field `index` of a question that also has choices. The pointer goes there one line at a time and is read
+/// back: a number ticks it in a list to tick, and an answer that begins with a number would tick another. In such a list the
+/// question stays, with these words as one that is ticked.
+pub fn write_choice(seen: &Question, index: usize, text: &str, mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
+    if !seen.choices.get(index).is_some_and(|c| own_words(&c.label)) || seen.anchor.trim().is_empty() {
+        bail!("not a place for your own words");
+    }
+    let line = one_line(text)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+    let mut moved: Option<(usize, std::time::Instant)> = None;
+    let mut wrote = false;
+    let start: String = line.chars().take(12).collect();
+    loop {
+        let Some(now) = question(&screen()?).filter(|q| q.text == seen.text && q.choices.len() == seen.choices.len()) else { bail!("the question on the screen has changed") };
+        if wrote {
+            if now.pointer == index && now.choices[index].label.contains(start.trim_end()) {
+                keys("\r", &now.anchor)?;
+                return taken(&now.anchor, screen);
+            }
+        } else if now.pointer == index {
+            keys(&line, &now.anchor)?;
+            wrote = true;
+        } else if moved.is_none_or(|(from, at)| from != now.pointer || at.elapsed().as_millis() > 1200) {
+            keys(if now.pointer < index { "\x1b[B" } else { "\x1b[A" }, &now.anchor)?;
+            moved = Some((now.pointer, std::time::Instant::now()));
+        }
+        if std::time::Instant::now() > deadline {
+            bail!("The answer didn't arrive: write it in the terminal");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+}
+
+/// One line: Enter would send it, and other control characters are keys.
+fn one_line(text: &str) -> Result<String> {
+    let line = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.is_empty() { bail!("Write an answer first") }
+    Ok(line)
 }
 
 /// agy (Gemini) points with ">" in its menus, where its prompt and your own messages have one too: only a screen that
@@ -635,19 +678,20 @@ fn above(lines: &[&str], first: usize, last: usize) -> (String, String) {
     // Claude Code puts a long command between two dashed lines, with a bar before each of its lines: that is what it asks about.
     let bar = |i: usize| lines[i].trim_start().starts_with("│ ") && !lines[i].trim_end().ends_with('│');
     let dash = |i: usize| lines[i].trim_start().starts_with("╌╌");
-    // Since 2.1.358 without the bars. A changed file stands between two such lines too: that one isn't part of the question.
+    // Since 2.1.358 without the bars, or with one before some of the lines. Whatever else is asked about (an address to fetch) stands
+    // between them too. Of a file that changes the chat has it already.
     let frame = (from..first).rev().find(|&i| rule(lines[i]) && !dash(i)).and_then(|edge| {
         let kind = (edge + 1..first).map(|i| plain(lines[i])).find(|l| !l.is_empty())?;
         let mut d = (edge + 1..first).filter(|&i| dash(i));
         let (a, b) = (d.next()?, d.next_back()?);
-        (kind.ends_with(" command") && b > a + 1).then_some((a, b))
+        (!kind.ends_with(" file") && !kind.ends_with(" notebook") && b > a + 1).then_some((a, b))
     });
     let dashed = |i: usize| dash(i) && (frame.is_some_and(|(a, b)| i == a || i == b) || (i + 1 < first && bar(i + 1)) || (i > 0 && bar(i - 1)));
     let top = (from..first).rev().find(|&i| rule(lines[i]) && !field(i) && !dashed(i)).map_or(from, |i| i + 1);
     let text = (top..first).filter(|&i| !field(i) && !dashed(i) && !(i + 1 < first && field(i + 1))).map(|i| plain(lines[i])).collect::<Vec<_>>().join("\n").trim().to_string();
     // Said as for a short one: what kind it is, the command, what it is for, the question.
     let barred = (top..first).position(bar).map(|i| (top + i, (top + i..first).find(|&i| !bar(i)).unwrap_or(first)));
-    let text = match barred.or(frame.map(|(a, b)| (a + 1, b))) {
+    let text = match frame.map(|(a, b)| (a + 1, b)).or(barred) {
         Some((b, e)) => {
             let said = |r: std::ops::Range<usize>| r.filter(|&i| !dashed(i)).map(|i| plain(lines[i])).filter(|l| !l.is_empty()).collect::<Vec<_>>();
             let command = (b..e).map(|i| if bar(i) { lines[i].trim_start().trim_start_matches("│ ") } else { lines[i].strip_prefix(' ').unwrap_or(lines[i]) }.trim_end()).collect::<Vec<_>>().join("\n");
@@ -1061,7 +1105,7 @@ fn answer_in(read: impl Fn(&str) -> Option<Question>, seen: &Question, index: us
         keys(&choice.key, &seen.anchor)?;
         // The first question after its mode was changed only moves its pointer there (2.1.358, every time). Not where words are to be
         // written: there the pointer is all that a number does.
-        let says = !choice.detail.is_empty() || (choice.label.starts_with("Yes") || choice.label.starts_with("No")) && !choice.label.contains("tell Claude");
+        let says = !own_words(&choice.label) && (!choice.detail.is_empty() || (choice.label.starts_with("Yes") || choice.label.starts_with("No")) && !choice.label.contains("tell Claude"));
         let mut since = None;
         // "Write-in..." opens its field under the same lines.
         taken(&seen.anchor, || screen().map(|s| if !seen.write && question(&s).is_some_and(|q| q.write) { String::new() } else { s }))?;
@@ -1204,6 +1248,37 @@ mod tests {
                 Ok(())
             }).unwrap();
             assert_eq!(*typed.borrow(), want, "{last}");
+        }
+    }
+
+    #[test]
+    fn your_own_words_go_into_the_field_among_the_choices() {
+        let plan = include_str!("../tests/fixtures/claude/plan-with-a-field-2.1.358.txt");
+        let tick = include_str!("../tests/fixtures/claude/tick-with-a-field-2.1.358.txt").replace("[✔] Type", "[ ] Type");
+        let fetch = question(include_str!("../tests/fixtures/claude/fetch-2.1.358.txt")).unwrap();
+        assert!(fetch.text.contains("url: https://example.com/") && fetch.text.contains("fetch content from example.com"), "{}", fetch.text);
+        for (screen, from) in [(plan.replace("❯ 3.", "  3.").replace("  1. Yes", "❯ 1. Yes"), 0), (plan.to_string(), 2), (tick, 0)] {
+            let q = question(&screen).unwrap();
+            let last = q.choices.iter().position(|c| own_words(&c.label)).unwrap();
+            assert_eq!((q.pointer, last), (from, 2), "{q:?}");
+            let (on, typed) = (std::cell::Cell::new(Some(from)), std::cell::RefCell::new(String::new()));
+            let draw = || {
+                let Some(on) = on.get() else { return PROMPT.to_string() };
+                let mut s = screen.replace('❯', " ");
+                if !typed.borrow().is_empty() { s = s.replace("Type something else", &typed.borrow()).replace("Tell Claude what to change", &typed.borrow()) }
+                s.replace(&format!("  {}. ", on + 1), &format!("❯ {}. ", on + 1))
+            };
+            write_choice(&q, last, "2 plums,\nplease", || Ok(draw()), |k, a| {
+                assert!(draw().contains(a), "{k:?}");
+                match k {
+                    "\x1b[B" => on.set(on.get().map(|i| i + 1)),
+                    "\r" => { assert_eq!((on.get(), typed.borrow().as_str()), (Some(2), "2 plums, please")); on.set(None) }
+                    k => { assert_eq!(on.get(), Some(2), "words only in the field"); typed.borrow_mut().push_str(k) }
+                }
+                Ok(())
+            }).unwrap();
+            assert!(on.get().is_none());
+            assert!(write_choice(&q, 0, "x", || Ok(screen.clone()), |_, _| panic!("that one is no field")).is_err());
         }
     }
 

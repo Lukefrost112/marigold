@@ -37,9 +37,9 @@ pub fn classify(screen: &str) -> (Status, String) {
         return (Status::Waiting, l.to_string());
     }
     // Claude's own question, by its head. A menu that a person opened (/theme) has the same last line.
-    if lines.last().is_some_and(|l| l.contains("enter to select") && l.contains("esc to cancel"))
+    if lines.last().is_some_and(|l| l.contains("↑/↓ to navigate") && l.contains("esc to cancel"))
         && let Some(at) = lines.iter().rposition(|l| l.starts_with("────"))
-        && lines.get(at + 1).is_some_and(|l| l.starts_with("Ask · "))
+        && lines.get(at + 1).is_some_and(|l| l.starts_with("Ask · ") || l.starts_with("Ask  "))
         && let Some(asks) = lines.get(at + 2)
     {
         return (Status::Waiting, shorten(asks, 80));
@@ -247,6 +247,7 @@ mod tests {
         let line = "─".repeat(60);
         let ask = |head: &str| format!("❯ ask me\n\n{line}\n  {head}\n\n  Which fruit do you like?\n\n  ❯ 1. Apple\n       Crisp.\n    2. Type something else\n\n  ↑/↓ to navigate · enter to select · esc to cancel\n");
         assert_eq!(classify(&ask("Ask · Fruit")), (Status::Waiting, "Which fruit do you like?".into()));
+        assert_eq!(classify(&ask("Ask  Fruit ✔   Size   Submit").replace("enter to select", "space to toggle")).0, Status::Waiting, "one of several");
         assert_eq!(classify(&ask("Theme")).0, Status::Idle, "a menu somebody opened");
     }
 

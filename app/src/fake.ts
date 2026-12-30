@@ -94,6 +94,13 @@ const question: Question = {
   ],
 };
 
+/** A plan: its last choice is a field. */
+const plan: Question = {
+  text: "Would you like to proceed?", pointer: 0, anchor: "plan",
+  choices: [{ key: "1", label: "Yes, and use auto mode", detail: "" }, { key: "2", label: "Yes, manually approve edits", detail: "" }, { key: "3", label: "Tell Claude what to change", detail: "shift+tab to approve with this feedback" }],
+};
+const asks = (): Question => (location.search.includes("ownwords") ? plan : question);
+
 const FILES: Record<string, string> = {
   "beam.svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' width='400' height='200'><path d='M20 60Q200 190 380 60' fill='none' stroke='#4a7' stroke-width='6'/></svg>",
   "solver.rs": "//! Solves K u = f for the free nodes.\n\nuse crate::matrix::Matrix;\n\n/// Displacement of every node.\npub fn solve(k: &Matrix, f: &[f64], fixed: &[usize]) -> Vec<f64> {\n    let n = f.len() - fixed.len();\n    let free: Vec<usize> = (0..f.len()).filter(|i| !fixed.contains(i)).collect();\n    // A fixed node does not move.\n    let mut u = vec![0.0; f.len()];\n    for (row, &i) in free.iter().enumerate().take(n) {\n        u[i] = k.reduced(&free).solve(f)[row];\n    }\n    u\n}\n",
@@ -212,12 +219,12 @@ export const fake: Bridge = {
       if (have) {
         const from = lengths[name] ?? 0, away = Number(new URLSearchParams(location.search).get("away") ?? -1), news: Item[] = away < 0 ? [] : Array.from({ length: away || 1 }, (_, i) => ({ kind: "reply", text: i ? `Part ${i + 1} of it.\n\nWith the numbers for **span ${i + 1}** below.` : "Written while you were away.", cut: false }));
         onChat?.({ session: name, generation: g, first: true, stamp: [1, have[1] + 1], missing: false, update: { from, items: news, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: 0 } });
-        onQuestion?.({ session: name, question: r.status === "waiting" ? question : name === "research" && location.search.includes("ticks") ? TICKS(ticked) : null });
+        onQuestion?.({ session: name, question: r.status === "waiting" ? asks() : name === "research" && location.search.includes("ticks") ? TICKS(ticked) : null });
         return onMenu?.({ session: name, menu: null });
       }
       const items = name === "footbridge" ? chat : name === "shopfront" ? [...chat.slice(1, 8), tool("8", "Bash", "Push the branch", "git push origin fix-support", null)] : chat.slice(1, 8);
       onChat?.({ session: name, generation: g, first: true, stamp: [1, 1], missing: r.agent === "other", update: r.agent === "gemini" ? { model: "gemini-4-neon-high", from: 0, items: geminiSaid, earlier: false, queue: [], wordless: 0 } : r.agent === "claude" ? { model: location.search.includes("lower") ? "claude-opus-4-8" : "claude-opus-5-5", tokens: 3400, from: 0, items, earlier: name === "footbridge", queue: name === "footbridge" ? waiting() : [], wordless: name === "footbridge" && location.search.includes("phone") ? 1 : 0 } : null });
-      onQuestion?.({ session: name, question: r.status === "waiting" ? question : name === "research" && location.search.includes("ticks") ? TICKS(ticked) : null });
+      onQuestion?.({ session: name, question: r.status === "waiting" ? asks() : name === "research" && location.search.includes("ticks") ? TICKS(ticked) : null });
       onMenu?.({ session: name, menu: null });
     }, 10);
     return g;
@@ -306,8 +313,9 @@ export const fake: Bridge = {
     return { mode, found };
   },
   onDraft: (f) => ((onDraft = f), () => {}),
-  answerText: async (name, _, text) => {
-    calls.push(`answerText ${name} ${text}`);
+  answerText: async (name, _, text, index) => {
+    calls.push(`answerText ${name} ${text}${index === undefined ? "" : ` ${index}`}`);
+    if (index !== undefined) onSessions?.({ projects, rows: rows.map((r) => (r.name === name ? { ...r, status: "working", activity: "Reading your answer" } : r)), error: null, can_type: true });
     onQuestion?.({ session: name, question: text === null ? TICKS(ticked) : null });
   },
   menuChoose: async (name, q, i, once) => {

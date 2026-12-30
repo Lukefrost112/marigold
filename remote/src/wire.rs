@@ -37,7 +37,8 @@ pub enum Act {
     Picture { data: String },
     /// `text`: the question they saw. `key`, `label`: the choice; a menu without numbers has no keys.
     Answer { text: String, key: String, label: String },
-    AnswerText { text: String, answer: String },
+    /// `label`: the choice that is a field, where there are others to choose.
+    AnswerText { text: String, answer: String, #[serde(default, skip_serializing_if = "Option::is_none")] label: Option<String> },
     Interrupt {},
     /// "helper", "flow" or "job"
     Stop { what: String, of: String },

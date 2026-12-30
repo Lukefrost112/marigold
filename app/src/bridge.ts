@@ -18,7 +18,8 @@ export interface Bridge {
   expandFolder(folder: string): Promise<string>;
   answer(name: string, question: Question, index: number): Promise<void>;
   /** In your own words; null goes back to the choices. */
-  answerText(name: string, question: Question, text: string | null): Promise<void>;
+  /** `index`: the choice that is a field, where there are others to choose. */
+  answerText(name: string, question: Question, text: string | null, index?: number): Promise<void>;
   interrupt(name: string): Promise<void>;
   screen(name: string): Promise<string>;
   openLink(url: string): Promise<void>;
@@ -157,7 +158,7 @@ const tauri: Bridge = {
   arrange: (change) => invoke("arrange", { change }),
   expandFolder: (folder) => invoke("expand_folder", { folder }),
   answer: (name, question, index) => invoke("answer", { name, question, index }),
-  answerText: (name, question, text) => invoke("answer_text", { name, question, text }),
+  answerText: (name, question, text, index) => invoke("answer_text", { name, question, text, index }),
   interrupt: (name) => invoke("interrupt", { name }),
   screen: (name) => invoke("screen", { name }),
   openLink: (url) => invoke("open_link", { url }),

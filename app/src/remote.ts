@@ -106,7 +106,7 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
     askPlan: () => Promise.resolve(null), made: () => Promise.resolve([]), talks: () => Promise.resolve(null), past: () => Promise.resolve([]),
     interrupt: (name) => act(name, { interrupt: {} }),
     answer: (name, q, i) => act(name, { answer: { text: q.text, key: q.choices[i]!.key, label: q.choices[i]!.label } }),
-    answerText: (name, q, answer) => (answer === null ? no() : act(name, { answer_text: { text: q.text, answer } })),
+    answerText: (name, q, answer, index) => (answer === null ? no() : act(name, { answer_text: { text: q.text, answer, ...(index === undefined ? {} : { label: q.choices[index]!.label }) } })),
     workStop: (name, which) => act(name, { stop: { what: which.what, of: which.id } }),
     helperSay: (name, of, text) => act(name, { helper_say: { of, text } }),
     agentChat: (name, of, fresh) => act(name, { helper_chat: { of, fresh } }),

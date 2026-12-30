@@ -84,7 +84,7 @@ pub fn question(q: &Question, tool: Option<&str>, can: &BTreeSet<Can>) -> Option
     if kind == Asks::Permission || tool == Some("ExitPlanMode") {
         // Words of its own can be anything there too.
         if q.write { return None; }
-        q.choices.retain(|c| { let l = c.label.trim().to_ascii_lowercase(); l == "yes" || l == "no" || l.starts_with("no,") || l.contains("manually approve") });
+        q.choices.retain(|c| { let l = c.label.trim().to_ascii_lowercase(); l == "yes" || l == "no" || l.starts_with("no,") || l.contains("manually approve") || kind == Asks::Question && marigold_core::chat::own_words(&c.label) });
         q.pointer = 0;
     }
     (q.write || !q.choices.is_empty()).then_some(q)

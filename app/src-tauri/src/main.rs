@@ -614,8 +614,11 @@ fn answer(name: String, question: Question, index: usize) -> Result<(), String> 
 
 /// An answer in the person's own words, or back to the choices.
 #[tauri::command(async)]
-fn answer_text(name: String, question: Question, text: Option<String>) -> Result<(), String> {
+fn answer_text(name: String, question: Question, text: Option<String>, index: Option<usize>) -> Result<(), String> {
     let _one = keyboard(&name);
+    if let (Some(i), Some(t)) = (index, &text) {
+        return chat::write_choice(&question, i, t, || chat::live_screen(&name), |k, a| typed(&name, k, a)).map_err(|e| format!("{e:#}"));
+    }
     chat::write_answer(&question, text.as_deref(), || chat::live_screen(&name), |k, a| typed(&name, k, a)).map_err(|e| format!("{e:#}"))
 }
 

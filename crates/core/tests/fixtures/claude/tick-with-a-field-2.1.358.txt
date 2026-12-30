@@ -1,0 +1,36 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5
+ ▝▝   ▝▝   ~/Projects/bridge
+
+  ✉ You've got mail · a letter from the Claude Code team · /letter to open
+
+❯ Use the AskUserQuestion tool with one question "Which fruits?" multiSelect true, options Apple, Pear. Then say what I 
+  answered.                                                                                                             
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Fruits
+
+  Which fruits?
+  ❯ 1. [ ] Apple
+           Apple
+    2. [ ] Pear
+           Pear
+    3. [✔] Type something else
+       Submit
+
+  ↑/↓ to navigate · space to toggle · esc to cancel

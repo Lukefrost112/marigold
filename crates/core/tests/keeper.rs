@@ -627,6 +627,30 @@ fn real_claude_screen_words() {
     until("answered", &|s| status::classify(s).0 != Status::Waiting);
 
     until("at rest", &|s| status::classify(s).0 == Status::Idle);
+    // Own words: in a list to tick (it stays, with a button to go on), and under a plan.
+    chat::say("words", "Use the AskUserQuestion tool with one question, multiSelect true: which fruits, options Apple and Pear. Then say only what I answered.").unwrap();
+    until("a list to tick", &|s| chat::question(s).is_some_and(|q| q.choices.iter().any(|c| c.label.starts_with("[ ] Type"))));
+    let q = chat::question(&screen("words")).unwrap();
+    assert_eq!(status::classify(&screen("words")).0, Status::Waiting);
+    chat::write_choice(&q, q.choices.iter().position(|c| chat::own_words(&c.label)).unwrap(), "2 red plums", see, keys).unwrap();
+    until("ticked", &|s| s.contains("[✔] 2 red plums"));
+    let q = chat::question(&screen("words")).unwrap();
+    println!("== {q:#?}");
+    chat::answer(&q, q.choices.iter().position(|c| c.label == "Submit").unwrap(), see, keys).unwrap();
+    until("read", &|s| s.contains("→ 2 red plums") && status::classify(s).0 == Status::Idle);
+    assert!(mode::turn(Some("plan"), see, keys).unwrap().found);
+    chat::say("words", "Without looking at any file: plan to add a line to notes.txt. Two lines of plan, then call ExitPlanMode.").unwrap();
+    until("the plan", &|s| chat::question(s).is_some_and(|q| q.choices.iter().any(|c| chat::own_words(&c.label))));
+    let q = chat::question(&screen("words")).unwrap();
+    println!("== {q:#?}");
+    chat::write_choice(&q, q.choices.iter().position(|c| chat::own_words(&c.label)).unwrap(), "3 lines, and say the word marmalade", see, keys).unwrap();
+    until("the plan again", &|s| status::classify(s).0 == Status::Working || chat::question(s).is_some_and(|q| q.text.contains("marmalade")) || s.contains("Rejected"));
+    input("words", "\x1b", false, None).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    if chat::question(&screen("words")).is_some() {
+        input("words", "\x1b", false, None).unwrap();
+    }
+    until("at rest", &|s| status::classify(s).0 == Status::Idle && mode::read(s).is_some());
     chat::say("words", "Write a poem of 80 lines about boats.").unwrap();
     until("works", &|s| status::classify(s).0 == Status::Working);
     chat::say("words", "And then say hi.").unwrap();

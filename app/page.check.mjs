@@ -1858,6 +1858,23 @@ try {
     await g.keyboard.press("Enter");
     await g.getByRole("tab", { name: "Resume", selected: true }).waitFor();
     assert.equal(await say.inputValue(), "");
+    // Claude has a field among its choices: a plan's "Tell Claude what to change". By its number too, and a digit there is a word.
+    await g.goto(`${at}?ownwords`);
+    await g.locator('nav button[aria-label^="shopfront"]').click();
+    const change = card.getByRole("button", { name: /Tell Claude what to change/ });
+    await change.waitFor();
+    assert.ok(!(await change.textContent()).includes("shift+tab"), "a key of the terminal says nothing here");
+    await change.focus(); await g.keyboard.press("3");
+    const words = card.getByRole("textbox", { name: "Tell Claude what to change" });
+    await words.waitFor();
+    await g.keyboard.type("2 spans, not 1");
+    assert.equal(await words.inputValue(), "2 spans, not 1", "the number that opened it isn't in it");
+    await g.screenshot({ path: `shots/own-words-${colorScheme}.png` });
+    await card.getByRole("button", { name: "Back to the choices" }).click();
+    await change.click(); await words.fill("2 spans, not 1"); await g.keyboard.press("Enter");
+    await g.waitForFunction(() => window.calls.at(-1) === "answerText shopfront 2 spans, not 1 2");
+    await card.waitFor({ state: "detached" });
+    assert.ok(!(await g.evaluate(() => window.calls)).some((c) => c.startsWith("answer shopfront")), "no choice was pressed for it");
     await g.close();
     }],
     ["settings", async () => {

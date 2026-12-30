@@ -1,0 +1,36 @@
+
+ ▐▛███▛█   Claude Code v2.1.358
+▝▜██████▀  Haiku 5.5
+ ▝▝   ▝▝   ~/Projects/bridge
+
+  ✉ You've got mail · a letter from the Claude Code team · /letter to open
+
+❯ Use the AskUserQuestion tool once with TWO questions: 1) "Which fruits?" multiSelect true, options Apple, Pear, Plum  
+  with short descriptions. 2) "Which size?" options Small, Large with short descriptions. Then say done.                
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Fruits   Size   Submit
+
+  Which fruits?
+  ❯ 1. [ ] Apple
+           Crisp and sweet, the common choice
+    2. [ ] Pear
+           Soft, juicy and mildly sweet
+    3. [ ] Plum
+           Small, tart-sweet stone fruit
+    4. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel

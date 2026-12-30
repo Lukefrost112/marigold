@@ -2,7 +2,7 @@ import { Alert02Icon, ArrowDown02Icon, ArrowRight01Icon, BotIcon, CommandLineIco
 import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bridge } from "./bridge";
 import { t } from "./words";
-import { asked, bareCommand, baseName, blocks, cards, changed, commandIn, counted, fileKind, group, modelName, pressed, quiet, short, since, toolsLine, toolWords, waitsFor, type Block } from "./logic";
+import { asked, bareCommand, baseName, blocks, cards, changed, commandIn, counted, fileKind, group, modelName, ownWords, pressed, quiet, short, since, toolsLine, toolWords, waitsFor, type Block } from "./logic";
 import { CopyButton, Markdown, Open } from "./markdown";
 import { coloured, FILE_ICON, Lines } from "./side";
 import type { Item, Output, Question, Row, ToolItem } from "./types";
@@ -471,14 +471,14 @@ function Counting({ to }: { to: number }) {
 const Doing = ({ text, said }: { text: string; said: string }) => text === said ? <span className="cut" dir="auto">{text}</span> : <><span key={text} className="cut verb" aria-hidden>{text}</span><span className="sr-only">{said}</span></>;
 
 /** An answer in your own words: Gemini's "Write-in...". */
-function OwnWords({ busy, onSend }: { busy: boolean; onSend: (text: string | null) => void }) {
+function OwnWords({ busy, label = t.yourAnswer, onSend }: { busy: boolean; label?: string; onSend: (text: string | null) => void }) {
   const [text, setText] = useState("");
   const box = useRef<HTMLInputElement>(null);
   // You pressed "Write-in...": what comes next is typing.
   useEffect(() => box.current?.focus(), []);
   return (
     <form className="own-words" onSubmit={(e) => (e.preventDefault(), !busy && text.trim() && onSend(text))}>
-      <input ref={box} dir="auto" className="field" aria-label={t.yourAnswer} placeholder={t.yourAnswer} value={text} readOnly={busy} onChange={(e) => setText(e.target.value)} />
+      <input ref={box} dir="auto" className="field" aria-label={label} placeholder={label} value={text} readOnly={busy} onChange={(e) => setText(e.target.value)} />
       <Button type="submit" className="main" disabled={busy || !text.trim()}>{t.answerIt}</Button>
       <Button type="button" disabled={busy} onClick={() => onSend(null)}>{t.toChoices}</Button>
     </form>
@@ -488,8 +488,13 @@ function OwnWords({ busy, onSend }: { busy: boolean; onSend: (text: string | nul
 /** The agent's question, in the place where you write, with its own choices as buttons. */
 export function Ask({ name, agent, question, items, locked, onError }: { name: string; agent: string; question: Question; items: Item[]; locked: boolean; onError: (e: string) => void }) {
   const [busy, setBusy] = useState(false);
+  /** The choice you are writing in: Claude has fields among its choices. */
+  const [own, setOwn] = useState<number | null>(null);
   useEffect(() => setBusy(false), [question]);
+  // Another question, not the same one with its pointer elsewhere.
+  useEffect(() => setOwn(null), [question.text, question.choices.length]);
   const pick = (index: number) => {
+    if (ownWords(question.choices[index]!.label)) return setOwn(index);
     setBusy(true);
     bridge.answer(name, question, index).catch((e) => (onError(String(e)), setBusy(false)));
   };
@@ -513,7 +518,7 @@ export function Ask({ name, agent, question, items, locked, onError }: { name: s
   const now = useRef(pick);
   now.current = pick;
   useEffect(() => {
-    if (locked || busy) return;
+    if (locked || busy || own !== null) return;
     const key = (e: KeyboardEvent) => {
       const at = e.target as Element;
       // On its way out: it has been answered.
@@ -521,11 +526,12 @@ export function Ask({ name, agent, question, items, locked, onError }: { name: s
       if (e.repeat || (at === read.current && performance.now() - readAt.current < 400) || e.ctrlKey || e.altKey || e.metaKey || at === card.current || !(card.current.contains(at) || at.closest("[role=log]"))) return;
       const typed = pressed(e);
       const i = question.choices.findIndex((c) => /^\d$/.test(c.key) && c.key === typed);
-      if (i >= 0) now.current(i);
+      // Of a choice that is a field, the number would be written into it.
+      if (i >= 0) (e.preventDefault(), now.current(i));
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [locked, busy, question]);
+  }, [locked, busy, question, own]);
   const { title, kind, about } = asked(question.text);
   const run = useMemo(() => commandIn(about, items), [about, items]);
   // What it is for stands with its kind, so the box holds only what runs.
@@ -541,11 +547,13 @@ export function Ask({ name, agent, question, items, locked, onError }: { name: s
           {run && <CopyButton text={() => run.command} label={t.copyCommand} />}
         </div>
       )}
-      {locked ? <p dir="auto" className="stands mt-4">{t.answerThere(name)}</p> : question.write ? <OwnWords key={question.anchor} busy={busy} onSend={(text) => (setBusy(true), void bridge.answerText(name, question, text).catch((e) => (onError(String(e)), setBusy(false))))} /> : (
+      {locked ? <p dir="auto" className="stands mt-4">{t.answerThere(name)}</p> : question.write ? <OwnWords key={question.anchor} busy={busy} onSend={(text) => (setBusy(true), void bridge.answerText(name, question, text).catch((e) => (onError(String(e)), setBusy(false))))} /> : own !== null ? (
+        <OwnWords key={own} busy={busy} label={question.choices[own]!.label.replace(/^\[ \] /, "")} onSend={(text) => (text === null ? (setOwn(null), requestAnimationFrame(() => card.current?.querySelectorAll<HTMLElement>(".choices button")[own]?.focus())) : (setBusy(true), void bridge.answerText(name, question, text, own).then(() => setOwn(null)).catch((e) => (onError(String(e)), setBusy(false)))))} />
+      ) : (
         <div className="choices">
           {question.choices.map((c, i) => (
             <Button key={i} disabled={busy} className={cn(i === question.pointer && "main")} onClick={() => pick(i)}>
-              {/^\d$/.test(c.key) && <kbd>{c.key}</kbd>}<span className="answer stands" dir="auto">{c.label}</span>{c.detail && <small dir="auto">{c.detail}</small>}
+              {/^\d$/.test(c.key) && <kbd>{c.key}</kbd>}<span className="answer stands" dir="auto">{c.label}</span>{c.detail && !ownWords(c.label) && <small dir="auto">{c.detail}</small>}
             </Button>
           ))}
         </div>
