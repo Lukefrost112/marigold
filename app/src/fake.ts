@@ -145,7 +145,7 @@ export const calls: string[] = ((window as unknown as { calls: string[] }).calls
   menu: (e: MenuEvent) => onMenu?.(e),
   mode: (session: string, mode: Mode | null) => onMode?.({ session, mode }),
   draft: (session: string, text: string) => onDraft?.({ session, text }),
-  back: (session: string, shown: string, o: Partial<Back> = {}) => onBack?.({ session, back: { shown, text: shown, from: null, cut: false, ...o } }),
+  back: (session: string, shown: string, o: Partial<Back> = {}) => onBack?.({ session, back: { shown, text: shown, from: null, cut: false, known: false, ...o } }),
   /** The bar's key held down, then let go. */
   talk: (down: boolean) => onTalk?.(down),
   level: (level: number) => onLevel?.(level),

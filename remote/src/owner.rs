@@ -294,13 +294,19 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
             live::note_stop(name);
             let back = chat::given_back(shown, file.as_deref());
             let letters = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>();
-            let theirs = back.shown.starts_with(remote::NOTE) || back.from.as_deref().and_then(|f| f.strip_prefix(chat::GUEST)).is_some_and(|f| letters(f) == letters(guest));
-            if !theirs && back.from.is_none() && back.text == back.shown && !back.shown.contains("[Pasted text #") {
-                // The owner's, and written down nowhere else: it stays where it was.
+            let marked = !back.known && back.shown.starts_with("[Pasted text #") && back.shown.find(']') == Some(back.shown.len() - 1);
+            // As they wrote it, without the note before it. Only a mark for a paste, and nothing in the file yet: their window knows if it is theirs.
+            let theirs = match &back.from {
+                Some(f) => f.strip_prefix(chat::GUEST).filter(|f| letters(f) == letters(guest)).map(|_| back.text.clone()),
+                None if marked => Some(back.shown.clone()),
+                None => remote::read(&back.shown.split_whitespace().collect::<Vec<_>>().join(" ")).map(|(_, t)| remote::pictures(&t).0),
+            };
+            if theirs.is_none() && !back.known && !back.shown.contains("[Pasted text #") {
+                // The owner's, and written down nowhere else: it stays where it was. One that is in the chat doesn't: the next would be added to it.
                 typed(name, &format!("\x1b[200~{}\x1b[201~", back.shown.replace('\x1b', "")), None)?;
             }
-            // Theirs goes back to them; what is another's they are told nothing about.
-            Ok(if theirs { serde_json::json!({ "back": back }) } else { Value::Null })
+            // What is another's they are told nothing about.
+            Ok(theirs.map_or(Value::Null, |text| serde_json::json!({ "back": chat::Back { shown: text.clone(), text, from: None, cut: back.cut, known: back.known } })))
         }
         Act::Stop { what, of } => {
             let s = n.may(name, Can::Run)?;

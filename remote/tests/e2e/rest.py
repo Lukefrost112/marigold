@@ -34,6 +34,15 @@ try:
     while time.time() < end and not has("was told: now"): time.sleep(.2)
     ok(r["error"] is None and has("hurry") and has("was told: now"), "at once, while it works"); time.sleep(1.5)
     ok(g.do("proj", {"say": {"text": "", "now": True}})["error"] is None and g.do("proj", {"say": {"text": ""}})["error"] is None, "nothing to send is no mistake"); time.sleep(.5)
+    stop = lambda t: (g.do("proj", {"say": {"text": t}}), time.sleep(1), g.do("proj", {"interrupt": {}}))[2]
+    for t in ["this is too slow", "too slow:\n" + "\n".join(f"line {n}" for n in range(9))]:
+        r = stop(t); b = (r["ok"] or {}).get("back") or {}; ok(r["error"] is None and b.get("text") == t and b["from"] is None, "stopped before it answered: their words come back to them, whole")
+    sh("marigold", "send", "proj", "the owner's own, too slow"); end = time.time() + 15
+    while time.time() < end and not has("own, too slow"): time.sleep(.2)
+    time.sleep(.5); r = g.do("proj", {"interrupt": {}}); ok(r["error"] is None and r["ok"] is None, "the owner's don't"); time.sleep(.5)
+    g.do("proj", {"say": {"text": "alone"}}); end = time.time() + 15
+    while time.time() < end and not has("alone"): time.sleep(.2)
+    ok(has("alone") and not has("too slow[Marigold"), "and nothing of it stands before the next message")
     ask0 = g.do("proj", {"say": {"text": "ask run"}}); ok(ask0["error"] is None, "it asks for something only the owner may allow")
     g.until(lambda v: "later" in text(v) and "Marigold: the owner is away" in text(v) and v, "the answer for now", 30); k = ctl(do="state")["kept"]
     ok(len(k) == 1 and "rm notes.txt" in k[0]["what"] and os.path.exists(T + "/p/a/proj/notes.txt"), "said no for now, and kept for the owner")

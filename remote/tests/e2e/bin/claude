@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for Claude Code: writes what is typed to a transcript, and puts questions on its screen ("ask run", "ask colour", "ask plan").
 "try CMD": what the hook says to a command. "really CMD": the same, and then it runs. "work CMD": a slow command first, so that mail comes in the middle.
-"open plan": a plan in Plannotator, whose answer goes into the chat. "serve": a background command with a web page."""
+"too slow": waits until it is stopped, and gives the message back. "open plan": a plan in Plannotator, whose answer goes into the chat. "serve": a background command with a web page."""
 import sys, os, json, re, tty, subprocess
 tty.setraw(0); i = sys.argv[sys.argv.index("--resume") + 1] if "--resume" in sys.argv else "99999999-1111-1111-1111-111111111111"
 if "--fork-session" in sys.argv: import uuid; i = str(uuid.uuid4())
@@ -41,6 +41,17 @@ while True:
         put("user", [{"type":"text","text":t}]+[{"type":"image","source":{"type":"base64","media_type":"image/png","data":""}} for _ in im] if im else t)
         if im: put("user", [{"type":"text","text":f"[Image: source: {un(x)}]"} for x in im], isMeta=True)
         subprocess.run(["marigold","hook"],input=json.dumps({"hook_event_name":"UserPromptSubmit","session_id":i,"cwd":os.getcwd(),"transcript_path":f.name,"prompt":t}),capture_output=True,text=True)
+        # Stopped before it answers: what was sent stands in the prompt again, a long one as a mark, and is there to be deleted.
+        if "too slow" in t:
+            draw("working"); w = b""
+            while not w.endswith(b"\x1b"): w += os.read(0, 1)
+            left = [f"[Pasted text #1 +{t.count(chr(10))} lines]"] if t.count("\n") > 4 else t.split("\n"); show = lambda: draw(PROMPT.replace("❯ ", "❯ " + "\n  ".join(left), 1)); show()
+            while left != [""]:
+                k = os.read(0, 1)
+                if k == b"\x15": left[-1] = ""
+                if k == b"\x7f" and len(left) > 1 and not left[-1]: left.pop()
+                show()
+            continue
         asked = next((a for a in ASK if t.endswith("ask " + a)), None)
         if asked:
             tool, given, screen = ASK[asked]

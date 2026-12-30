@@ -97,7 +97,7 @@ pub fn classify(screen: &str) -> (Status, String) {
 
 /// What agy (Gemini) is at: a turning sign of dots at the left edge, a few words and how long, over its prompt and over what
 /// waits in its queue. It is gone when the turn ends; answers and tool results are indented, so none of theirs is taken for it.
-fn agy_works(screen: &str) -> Option<String> {
+pub(crate) fn agy_works(screen: &str) -> Option<String> {
     let lines: Vec<&str> = screen.lines().collect();
     let (Some(top), _) = crate::chat::agy_prompt(&lines)? else { return None };
     let line = lines[..top].iter().rev().find(|l| !(l.trim().is_empty() || l.starts_with("▸ ") || l.starts_with("  ")))?;

@@ -1889,8 +1889,12 @@ try {
     assert.equal(await mine.count(), 0, "it stands in one place");
     // A long one: the prompt has only a mark for it, and the words are the ones that were sent. Another's is not put in your box.
     const long = "unread: a log\n" + "line of it\n".repeat(200) + "its end"; await say.fill(long); await g.keyboard.press("Enter"); await g.waitForFunction(() => !document.querySelector(".composer textarea").value);
-    await g.evaluate(() => window.say.back("research", "[Pasted text #1 +201 lines]", { text: "The message before that one" })); await g.waitForTimeout(150);
+    await g.evaluate(() => window.say.back("research", "[Pasted text #1 +201 lines]", { text: "[Pasted text #1 +201 lines]" })); await g.waitForTimeout(150);
     const got = await say.inputValue(); assert.ok(got === long, `all of it: ${got.length} of ${long.length}, ${JSON.stringify(got.slice(0, 80))}`);
+    // Sent from the phone, and it begins like the one from here before it: the conversation says which.
+    await say.fill("unread: go on with it"); await g.keyboard.press("Enter"); await g.waitForFunction(() => !document.querySelector(".composer textarea").value);
+    await g.evaluate(() => window.say.back("research", "unread: go on", { known: true })); await g.waitForTimeout(150);
+    assert.equal(await say.inputValue(), "unread: go on");
     await say.fill(""); await g.evaluate(() => window.say.back("research", "[Pasted text #2 +2 lines]", { text: "from another session", from: "notes" })); await g.waitForTimeout(150);
     assert.equal(await say.inputValue(), "");
     await say.fill("/resume");

@@ -95,7 +95,8 @@ pub fn stop(name: &str) -> Got {
         let mut s = look(name)?;
         let works = |t: &str| crate::status::classify(t).0 == Status::Working;
         // The keeper can be from before an update and not know this agent's screen; without hooks nobody else says that it works.
-        if s.status == Status::Idle && works(&chat::live_screen(name)?) {
+        // Only what that agent draws itself: words in a chat can say "esc to interrupt" too.
+        if s.status == Status::Idle && crate::status::agy_works(&chat::live_screen(name)?).is_some() {
             s.status = Status::Working;
         }
         let helped = s.all_agents().any(|a| a.ended.is_none()) || s.workflows.iter().any(|w| w.is_running());

@@ -1040,27 +1040,42 @@ pub struct Back {
     /// Another session's or a guest's, as in [`ChatItem::You`]: it is in the conversation, and nobody's to send again as their own.
     pub from: Option<String>,
     pub cut: bool,
+    /// It is in the conversation's file.
+    pub known: bool,
 }
 
 /// The conversation's file has a message as it was sent; the prompt shows of a long one only "[Pasted text #2 +3 lines]". What stood
 /// there is taken for the last message in the file only when it can be that one: it may not have been written down yet.
 pub fn given_back(shown: String, file: Option<&Path>) -> Back {
+    // It is written down at about the same moment.
+    for _ in 0..if file.is_some() { 6 } else { 0 } {
+        let back = given_back_now(&shown, file);
+        if back.known {
+            return back;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    given_back_now(&shown, file)
+}
+
+fn given_back_now(shown: &str, file: Option<&Path>) -> Back {
     let last = file.and_then(|f| Tail::quick(f.to_path_buf()).poll()?.items.into_iter().rev().find_map(|i| match i {
-        ChatItem::You { text, from, cut, .. } => Some((text, from, cut)),
+        // "Everybody stop" tells it to stop right after its Esc.
+        ChatItem::You { text, from, cut, .. } if text.trim() != crate::group::STOP => Some((text, from, cut)),
         _ => None,
     }));
     let bare = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
-    let (head, paste) = shown.split_once("[Pasted text #").map_or((shown.as_str(), None), |(h, p)| (h, Some(p)));
-    let lines = paste.and_then(|p| p.split_once('+')?.1.split(' ').next()?.parse::<usize>().ok());
+    let (head, paste) = shown.split_once("[Pasted text #").map_or((shown, None), |(h, p)| (h, Some(p)));
+    let lines = paste.and_then(|p| p.split_once('+')?.1.split(' ').next()?.parse::<usize>().ok()).unwrap_or(0);
     let is = |(text, from, cut): &(String, Option<String>, bool)| match from {
         // Its note stands before it, which the chat leaves out.
-        Some(_) => shown.starts_with("[Marigold ") || (bare(head).is_empty() && paste.is_some()),
-        None if bare(head).is_empty() => paste.is_some() && (*cut || lines.is_none_or(|n| n.abs_diff(text.matches('\n').count()) <= 1)),
+        Some(_) => shown.starts_with("[Marigold ") || (bare(head).is_empty() && paste.is_some() && (*cut || (0..=8).contains(&(lines as i64 - text.matches('\n').count() as i64)))),
+        None if bare(head).is_empty() => paste.is_some() && (*cut || lines.abs_diff(text.matches('\n').count()) <= 1),
         None => bare(text).starts_with(&bare(head)),
     };
     match last.filter(is) {
-        Some((text, from, cut)) => Back { shown, text, from, cut },
-        None => Back { text: shown.clone(), shown, from: None, cut: false },
+        Some((text, from, cut)) => Back { shown: shown.into(), text, from, cut, known: true },
+        None => Back { text: shown.into(), shown: shown.into(), from: None, cut: false, known: false },
     }
 }
 
@@ -1128,18 +1143,20 @@ fn answer_in(read: impl Fn(&str) -> Option<Question>, seen: &Question, index: us
         if choice.key.len() != 1 || !choice.key.as_bytes()[0].is_ascii_digit() || seen.anchor.trim().is_empty() {
             bail!("not an answer");
         }
-        keys(&choice.key, &seen.anchor)?;
         // The first question after its mode was changed only moves its pointer there (2.1.358, every time). Not where words are to be
         // written: there the pointer is all that a number does.
         let says = !own_words(&choice.label) && (!choice.detail.is_empty() || (choice.label.starts_with("Yes") || choice.label.starts_with("No")) && !choice.label.contains("tell Claude"));
+        // With the pointer there from the start nothing would be seen of that, and a second question of the same words could get an Enter
+        // that was meant for the first: so the Enter goes first, and alone.
+        if says && seen.pointer == index && !choice.label.starts_with('[') {
+            keys("\r", &seen.anchor)?;
+            return taken(&seen.anchor, screen);
+        }
+        keys(&choice.key, &seen.anchor)?;
         let mut since = None;
         // "Write-in..." opens its field under the same lines.
-        let went = taken(&seen.anchor, || screen().map(|s| if !seen.write && question(&s).is_some_and(|q| q.write) { String::new() } else { s }));
-        // With the pointer there from the start the number changes nothing to be seen.
-        if !(says && seen.pointer == index) {
-            went?;
-        }
-        while says && let Some(now) = question(&screen()?).filter(|q| q.pointer == index && q.text == seen.text && q.choices == seen.choices) {
+        taken(&seen.anchor, || screen().map(|s| if !seen.write && question(&s).is_some_and(|q| q.write) { String::new() } else { s }))?;
+        while says && let Some(now) = question(&screen()?).filter(|q| q.pointer == index && seen.pointer != index && q.text == seen.text && q.choices == seen.choices) {
             if since.get_or_insert_with(std::time::Instant::now).elapsed().as_millis() > 400 {
                 keys("\r", &now.anchor)?;
                 return taken(&now.anchor, screen);
@@ -1934,7 +1951,7 @@ mod tests {
         let text = |shown: &str, f: Option<&Path>| given_back(shown.into(), f).text;
         for (shown, want) in [("Write a\npoem about boats", "Write a poem\n\nabout boats"), ("[Pasted text #2 +3 lines]", "Write a poem\n\nabout boats"), ("Something else", "Something else"),
             // Not written down yet: the one before it is not this one.
-            ("[Pasted text #3 +40 lines]", "[Pasted text #3 +40 lines]")] {
+            ("[Pasted text #3 +40 lines]", "[Pasted text #3 +40 lines]"), ("[Pasted text #3]", "[Pasted text #3]")] {
             assert_eq!(text(shown, Some(&f)), want);
         }
         assert_eq!(text("no file", None), "no file");
@@ -1943,8 +1960,13 @@ mod tests {
         std::fs::write(&f, user("Write a poem") + "\n" + &user(hub) + "\n").unwrap();
         for shown in ["[Pasted text #1 +2 lines]", hub] {
             let b = given_back(shown.into(), Some(&f));
-            assert!(b.from.is_some() && b.text == "Look at\nthis", "{b:?}");
+            assert!(b.from.is_some() && b.known && b.text == "Look at\nthis", "{b:?}");
         }
+        assert!(!given_back("[Pasted text #1 +60 lines]".into(), Some(&f)).known, "a longer one is not that one");
+        // Told to stop meanwhile: that is not what was taken back.
+        std::fs::write(&f, user("Stop the pump") + "\n" + &user(crate::group::STOP) + "\n").unwrap();
+        assert_eq!(text("Stop the pump", Some(&f)), "Stop the pump");
+        assert!(given_back("Stop".into(), Some(&f)).text == "Stop the pump");
         std::fs::remove_file(f).unwrap();
     }
 

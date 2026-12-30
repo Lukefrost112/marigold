@@ -268,7 +268,7 @@ export function App() {
     const offMode = bridge.onMode((m) => setModes((all) => (m.mode && all[m.session] !== m.mode ? { ...all, [m.session]: m.mode } : all)));
     const offQuestion = bridge.onQuestion((q) => q.session === watching.current && setQuestion(q.question));
     const offDraft = bridge.onDraft((d) => putBefore(d.session, d.text));
-    const offBack = bridge.onBack((d) => { const text = givenBack(d.session, d.back); if (text) putBefore(d.session, text); });
+    const offBack = bridge.onBack((d) => { const text = givenBack(d.session, d.back); if (text && draft(d.session).trim() !== text.trim()) putBefore(d.session, text); });
     return () => (offChat(), offMenu(), offMode(), offQuestion(), offDraft(), offBack());
   }, [take, turn]);
 

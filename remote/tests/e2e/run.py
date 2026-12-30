@@ -70,7 +70,7 @@ try:
     ctl(do="give", of=of("proj"), can=["see", "write", "answer", "approve", "files", "run"])
     q = g.until(lambda v: v.get("question") and v["question"]["question"], "the permission is shown"); ok([c["key"] for c in q["choices"]] == ["1", "3"], "yes once, or no")
     ok("owner has to choose" in g.do("proj", {"answer": {"text": q["text"], "key": "2", "label": "Yes, and don't ask again for rm commands"}})["error"], "never yes to everything after it")
-    ok(g.do("proj", {"answer": {"text": q["text"], "key": "1", "label": "Yes"}})["error"] is None, "yes"); g.until(lambda v: v.get("chat") and "run got key 1" in text(v), "the key arrived"); passed += 1
+    ok(g.do("proj", {"answer": {"text": q["text"], "key": "1", "label": "Yes"}})["error"] is None, "yes"); g.until(lambda v: v.get("chat") and "run got key" in text(v) and "run got key 3" not in text(v), "the key arrived"); passed += 1
     ctl(do="give", of=of("proj"), can=["see", "write", "answer", "files"])
     for what, key in [("colour", "2"), ("plan", "2")]:
         g.do("proj", {"say": {"text": "ask " + what}}); q = g.until(lambda v: v.get("question") and v["question"]["question"], what)

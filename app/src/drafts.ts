@@ -81,7 +81,7 @@ export const useOnWay = (name: string) => useSyncExternalStore(listen, () => way
 /** Claude writes "[Image #3]" for the path of a picture. */
 const plain = (s: string) => s.replace(/\[Image #\d+\]|'[^'\n]+\.(?:png|jpe?g|gif|webp)'|\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
 /** A message that Stop took out of the agent's prompt (chat.rs, `Back`). */
-export interface Back { shown: string; text: string; from: string | null; cut: boolean }
+export interface Back { shown: string; text: string; from: string | null; cut: boolean; /** The conversation has it: `text` is what was sent. */ known: boolean }
 /** The last message sent from here, whole and with its pictures: the prompt shows only parts of a long one. */
 const sent = new Map<string, { id: number; text: string; whole: string; pics: Pic[]; at: number }>();
 /** Can what the prompt showed be this message? For a long paste it shows "[Pasted text #2 +3 lines]", for a picture "[Image #1]". */
@@ -95,27 +95,34 @@ export function showsIt(shown: string, whole: string): boolean {
   let at = 0;
   return all.startsWith(parts[0]!) && parts.every((p) => { const i = all.indexOf(p, at); at = i + p.length; return i >= 0; });
 }
+/** What the conversation has of a message is this one: the text, and of what was sent with it only what is no picture. */
+function same(b: Back, m: { text: string; whole: string }): boolean {
+  const bare = (s: string) => s.replace(/\[Image #\d+\]/g, "").replace(/\s+/g, "");
+  const got = bare(b.text), text = bare(m.text);
+  return b.cut ? bare(m.whole).startsWith(got) : got.startsWith(text) && bare(m.whole).slice(text.length).includes(got.slice(text.length));
+}
 /** Stopped before it was answered: what goes back into the box, and it is no longer on its way. Null: it is another's, and stands in the chat. */
 export function givenBack(name: string, b: Back, now = Date.now()): string | null {
   const mine = sent.get(name);
-  // Both can look the same as a paste: then it is the one from a moment ago.
-  if (mine && now - mine.at < (b.from ? 60_000 : 600_000) && showsIt(b.shown, mine.whole)) {
+  // Where only the prompt tells, it is the one from a moment ago; one that was answered long since can look the same.
+  if (mine && !b.from && now - mine.at < (b.known && b.text ? 600_000 : 60_000) && (b.known ? same(b, mine) : showsIt(b.shown, mine.whole))) {
     sent.delete(name);
     setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== mine.id));
     addPics(name, mine.pics);
     return mine.text;
   }
-  return b.from ? null : b.cut ? `${b.text}\n${t.cutHere}` : b.text;
+  // Only a mark for a paste that nobody here knows: that is no text.
+  return b.from || (!b.known && /^\[Pasted text #[^\]]*\]$/.test(b.shown)) ? null : b.cut ? `${b.text}\n${t.cutHere}` : b.text;
 }
 /** Those still on their way, for the chat and the queue as they are: as many as came in no longer are. Nor is one after half a minute:
  *  something else became of it, and the chat says what. Asked while drawing: a moment later, the message would stand there twice. */
 export function stillOnWay(all: OnWay[], items: Item[], queue: string[], now = Date.now()): OnWay[] {
-  const same = plain;
+  const words = plain;
   // Gemini cuts a long one in its queue, and reads all of the queue as one message.
-  const has = (q: string, w: OnWay) => same(q) === same(w.text) || (q.endsWith("...") && q.length > 23 && same(w.text).startsWith(same(q.slice(0, -3))));
+  const has = (q: string, w: OnWay) => words(q) === words(w.text) || (q.endsWith("...") && q.length > 23 && words(w.text).startsWith(words(q.slice(0, -3))));
   const left = all.filter((w, i) => {
     const said = items.slice(w.after).filter((x) => x.kind === "you" && !x.from) as Extract<Item, { kind: "you" }>[];
-    return now - w.at < 30_000 && items.length >= w.after && !queue.some((q) => has(q, w)) && said.length <= i && !(w.queued && said.some((x) => same(x.text).includes(same(w.text))));
+    return now - w.at < 30_000 && items.length >= w.after && !queue.some((q) => has(q, w)) && said.length <= i && !(w.queued && said.some((x) => words(x.text).includes(words(w.text))));
   });
   return left.length < all.length ? left : all;
 }
@@ -155,6 +162,7 @@ export async function sendDraft(name: string, now = false, agent: Agent = "other
   for (const p of going) removePic(name, p.path);
   const again = () => {
     back();
+    if (sent.get(name)?.id === way.id) sent.delete(name);
     setDraft(name, [text, draft(name)].filter(Boolean).join("\n"));
     addPics(name, going);
   };
