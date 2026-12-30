@@ -621,6 +621,8 @@ fn real_claude_screen_words() {
     until("asks for a yes", &|s| chat::question(s).is_some());
     let q = chat::question(&screen("words")).unwrap();
     assert!(q.pointer == 0 && q.choices[0].label.starts_with("Yes"));
+    // As long as a person needs to read it: in its first moment Claude Code can drop an Enter, and then "try again" is said.
+    std::thread::sleep(Duration::from_millis(800));
     let at = Instant::now();
     chat::answer(&q, 0, see, keys).unwrap();
     println!("== yes, after {:?}", at.elapsed());

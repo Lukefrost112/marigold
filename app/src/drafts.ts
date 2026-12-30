@@ -103,8 +103,6 @@ export function isIt(got: string, whole: string): boolean {
   const a = tight(got), b = tight(whole);
   return a === b || (a.length > 5000 && b.startsWith(a)) || (!b && /^Lookat(thispicture|thesepictures)\.$/.test(a));
 }
-/** The same words, whether or not a mark for a picture stands with them. */
-export const alike = (a: string, b: string) => plain(a) === plain(b);
 /** Is what Stop took back the last one from here, sent `ago` ms before? */
 export function isMine(b: Back, whole: string, ago: number): boolean {
   if (b.from) return false;

@@ -15,7 +15,7 @@ import { onward, settle } from "./focus";
 import { Leaving, Opens, Presence, settling, useCalm, useKeyHints, useLast, useLasting, useMovesOver } from "./motion";
 import { t } from "./words";
 import { CopyButton, Open } from "./markdown";
-import { arrived, draft, alike, givenBack, stillOnWay, movePics, sendCommand, setDraft, useOnWay } from "./drafts";
+import { arrived, draft, givenBack, isIt, stillOnWay, movePics, sendCommand, setDraft, useOnWay } from "./drafts";
 import { FILE_ICON, Side, type View } from "./side";
 import { Edge, useListWidth } from "./edge";
 import { Sidebar } from "./sidebar";
@@ -268,7 +268,7 @@ export function App() {
     const offMode = bridge.onMode((m) => setModes((all) => (m.mode && all[m.session] !== m.mode ? { ...all, [m.session]: m.mode } : all)));
     const offQuestion = bridge.onQuestion((q) => q.session === watching.current && setQuestion(q.question));
     const offDraft = bridge.onDraft((d) => putBefore(d.session, d.text));
-    const offBack = bridge.onBack((d) => { const text = givenBack(d.session, d.back); if (text && (!draft(d.session).trim() || !alike(draft(d.session), text))) putBefore(d.session, text); });
+    const offBack = bridge.onBack((d) => { const text = givenBack(d.session, d.back); if (text && (!draft(d.session).trim() || !isIt(text, draft(d.session)))) putBefore(d.session, text); });
     return () => (offChat(), offMenu(), offMode(), offQuestion(), offDraft(), offBack());
   }, [take, turn]);
 

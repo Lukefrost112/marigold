@@ -441,6 +441,7 @@ test("what Stop took back is told to be the last one from here, or not", () => {
   expect(isIt("see these\n\n/p/a.pdf\n/p/c.pdf", "see these\n\n/p/a.pdf\n/p/b.png\n/p/c.pdf")).toBe(true);
   expect(isIt("word ".repeat(1600), "word ".repeat(3000))).toBe(true);
   expect(isIt("Look at this picture.", "/p/a.png")).toBe(true);
+  expect(isIt("fix a.png", "fix b.png")).toBe(false);
   // As a guest's window gets it: only the text, and its own pictures are named in its own way.
   for (const [got, whole] of [["look", "look\n\nguest-picture:ab12"], ["Look at this picture.", "guest-picture:ab12\nguest-picture:cd34"], ["word ".repeat(1600).trim(), "word ".repeat(3000)]] as const) expect(isMine(b(got), whole, s)).toBe(true);
 });
