@@ -1058,6 +1058,8 @@ try {
       const k = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
       k.on("pageerror", (e) => problems.push(String(e)));
       k.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+      // The window's clock draws the chat again each second: a search must not wait for that.
+      await k.addInitScript(() => { const every = window.setInterval; window.setInterval = (f, ms, ...a) => (ms === 1000 ? 0 : every(f, ms, ...a)); });
       await k.goto(at);
       await k.evaluate(() => (document.documentElement.style.zoom = "0.9"));
       await k.locator('nav button.row[aria-label^="footbridge ("]').click(); await k.getByText("Found it.").waitFor();
@@ -1083,7 +1085,9 @@ try {
       await k.screenshot({ path: `shots/find-${colorScheme}.png` });
       await field.press("Shift+Enter"); assert.equal(await says.textContent(), "1 of 10");
       await field.fill("nowhere to be found"); await k.getByText("Not found").waitFor();
-      await field.fill("run 47"); await k.waitForTimeout(300);
+      await field.fill("run 47");
+      await k.waitForFunction(() => { const r = [...(CSS.highlights.get("find-now") ?? [])][0], q = r?.getBoundingClientRect(), b = document.querySelector("[role=log]").getBoundingClientRect(); return r?.toString() === "run 47" && q.top > b.top && q.bottom < b.bottom; }, null, { timeout: 3000 });
+      await k.waitForTimeout(300); // It looks again for two frames.
       const y = await k.evaluate(() => document.querySelector("[role=log]").scrollTop);
       await field.press("Escape");
       assert.equal(await k.getByRole("search").count(), 0);
@@ -1335,8 +1339,16 @@ try {
     await page.locator("header.head").getByRole("button", { name: "Gemini 4 Neon. Change the model" }).click();
     await page.waitForFunction(() => window.calls.some((c) => c === "send research /model"));
     assert.equal(await page.locator(".you", { hasText: "/model" }).count(), 0, "no message on its way");
-    // Its own commands behind "/", sent the same way; a "!" is a message there.
+    // Its menu opens a moment later, and nothing can be sent until it is closed.
+    const itsMenu = page.getByRole("region", { name: /^Menu open in/ });
+    await itsMenu.waitFor();
     const toIt = page.getByRole("textbox", { name: "Message Research" });
+    await toIt.fill("/config"); await toIt.press("Enter");
+    assert.equal(await toIt.inputValue(), "/config", "over an open menu nothing is sent, and the text stays");
+    assert.ok(!(await page.evaluate(() => window.calls.includes("send research /config"))));
+    await itsMenu.getByRole("button", { name: /^Close/ }).click();
+    await itsMenu.waitFor({ state: "detached" });
+    // Its own commands behind "/", sent the same way; a "!" is a message there.
     await toIt.fill("/");
     await page.getByRole("option", { name: /^\/resume/ }).waitFor();
     await page.getByRole("option", { name: /^\/tide-tables/ }).waitFor();

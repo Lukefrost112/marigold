@@ -1,5 +1,5 @@
 import { Alert02Icon, ArrowDown02Icon, ArrowRight01Icon, BotIcon, CommandLineIcon, File01Icon, LayoutRightIcon, PencilEdit02Icon, PuzzleIcon, Search01Icon } from "@hugeicons/core-free-icons";
-import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { bridge } from "./bridge";
 import { t } from "./words";
 import { asked, bareCommand, baseName, blocks, cards, changed, commandIn, counted, fileKind, group, modelName, ownWords, pressed, quiet, short, since, toolsLine, toolWords, waitsFor, type Block } from "./logic";
@@ -320,6 +320,8 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
   /** Go to this piece. `off`: so far under the upper edge; else its beginning is there. `hit`: to the place that was looked for in it. */
   const to = useRef<{ key: string; off?: number; line?: boolean; hit?: Hit } | null>(null);
   const went = useRef(0);
+  // A search draws alone: without this the page went to what it found only with the clock's next second.
+  const [, look] = useReducer((n: number) => n + 1, 0);
   const goTo = (go: NonNullable<typeof to.current>): boolean => {
     const i = list.findIndex((b) => b.key === go.key);
     if (i < 0) return false;
@@ -397,7 +399,7 @@ export function Conversation({ items, loading, earlier, row, now, running, sent,
   const calm = quiet(row, now), others = waitsFor(row);
   return (
     <div className="relative min-h-0 flex-1">
-      {own && <Find list={list} drawn={drawn} box={box} inner={inner} earlier={earlier} onGo={goTo} />}
+      {own && <Find list={list} drawn={drawn} box={box} inner={inner} earlier={earlier} onGo={(go) => { goTo(go); look(); }} />}
       <div
         ref={box}
         role="log"
