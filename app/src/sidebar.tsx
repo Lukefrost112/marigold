@@ -39,6 +39,7 @@ export function Sidebar({ data, selected, folded, lost, now, onSelect, onFold, o
   const [target, setTarget] = useState<Target | null>(null);
   // A click that trembles is still a click.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  // A move comes with what was under the pointer before it; that it is over something else now comes by itself (onDragOver).
   const over = (e: DragMoveEvent) => {
     const at = e.over?.data.current as { key: string; name: string | null } | undefined;
     const me = e.active.rect.current.translated;
@@ -71,7 +72,7 @@ export function Sidebar({ data, selected, folded, lost, now, onSelect, onFold, o
       </header>
       {!folded && data && data.rows.length > 0 && data.left && data.left.length > 0 && <AgainCard left={data.left} />}
       {talks}
-      <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={(e) => setHeld(data?.rows.find((r) => r.name === e.active.id) ?? null)} onDragMove={over} onDragCancel={end} onDragEnd={dropped}>
+      <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={(e) => setHeld(data?.rows.find((r) => r.name === e.active.id) ?? null)} onDragMove={over} onDragOver={over} onDragCancel={end} onDragEnd={dropped}>
         <div className="rows scroller" data-holding={held ? "" : undefined} data-lost={lost || undefined}>
         <Glide order={order} view={folded} put={put.current && performance.now() - put.current.at < 1500 ? `row ${put.current.name}` : null}>
           {sections.map((s) => {

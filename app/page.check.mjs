@@ -8,6 +8,12 @@ import { preview } from "vite";
 
 mkdirSync("shots", { recursive: true });
 const server = await preview({ preview: { port: Number(process.env.PORT ?? 4199), host: "127.0.0.1" } });
+/** How far the drawn caret is from the end of what is written in a field of one line. */
+const caretOff = (page) => page.evaluate(() => {
+  const i = document.activeElement, css = getComputedStyle(i), m = document.createElement("canvas").getContext("2d"), r = i.getBoundingClientRect(), z = r.width / i.offsetWidth;
+  m.font = css.font;
+  return document.querySelector(".caret").getBoundingClientRect().left - (r.left + (parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft) + m.measureText(i.value).width) * z);
+});
 const at = `http://127.0.0.1:${process.env.PORT ?? 4199}/`;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 // Ten seconds is long for a page on this machine: what isn't there by then won't come.
@@ -475,6 +481,8 @@ try {
       await c.keyboard.type("foot");
       const k = await look();
       assert.ok(k.there && k.x > k0.x + 10 && k.y >= 0 && k.y + k.h <= k.tall, "the caret in Ctrl+K");
+      const off = await caretOff(c);
+      assert.ok(Math.abs(off) <= 1.5, `and it stands after the last letter: ${off}`);
       await c.keyboard.press("Escape");
       // Windows' animations are off: the box's own, in the same colour.
       await c.emulateMedia({ colorScheme, reducedMotion: "reduce" });
@@ -1869,6 +1877,9 @@ try {
     await words.waitFor();
     await g.keyboard.type("2 spans, not 1");
     assert.equal(await words.inputValue(), "2 spans, not 1", "the number that opened it isn't in it");
+    await g.waitForTimeout(200);
+    const off = await caretOff(g);
+    assert.ok(Math.abs(off) <= 1.5, `the caret stands after the last letter: ${off}`);
     await g.screenshot({ path: `shots/own-words-${colorScheme}.png` });
     await card.getByRole("button", { name: "Back to the choices" }).click();
     await change.click(); await words.fill("2 spans, not 1"); await g.keyboard.press("Enter");
@@ -1996,7 +2007,7 @@ try {
       const p = await open("?asks");
       // An answer that ends with a question: up with the ones that need you, and it can be put back.
       await row(p, "notes").getByText("Shall I push it to the branch?").waitFor();
-      assert.deepEqual((await p.locator("nav button.row .name").allInnerTexts()).slice(0, 2).sort(), ["notes", "shopfront"]);
+      assert.deepEqual((await p.locator("nav button.row .name").allInnerTexts()).slice(1, 3).sort(), ["notes", "shopfront"]);
       await row(p, "notes").click();
       await p.getByText("Its answer ends with a question for you.").waitFor();
       await p.screenshot({ path: `shots/asks-${colorScheme}.png` });
@@ -2192,7 +2203,7 @@ try {
     sb.on("pageerror", (e) => problems.push(String(e)));
     sb.on("console", (m) => m.type() === "error" && problems.push(m.text()));
     const did = () => sb.evaluate(() => window.calls);
-    const namesNow = () => sb.$$eval("nav .row .name", (all) => all.map((e) => e.textContent));
+    const namesNow = () => sb.$$eval("nav .row .name", (all) => all.map((e) => e.textContent).slice(1)); // under the group chat, which stays on top
     const rowOf = (n) => sb.locator(`nav button.row[aria-label^="${n} ("]`);
     const menuOf = async (n, item) => (await rowOf(n).click({ button: "right" }), sb.getByRole("menuitem", { name: item }));
     await sb.goto(`${at}?arranged&queue`);
@@ -2220,7 +2231,7 @@ try {
     // Alt+Down moves it, also while you type.
     await rowOf("footbridge").click();
     await sb.getByRole("textbox", { name: "Message footbridge" }).press("Alt+ArrowDown");
-    await sb.waitForFunction(() => [...document.querySelectorAll("nav .row .name")].map((e) => e.textContent).join() === "shopfront,notes,research,footbridge,old-run");
+    await sb.waitForFunction(() => [...document.querySelectorAll("nav .row .name")].slice(1).map((e) => e.textContent).join() === "shopfront,notes,research,footbridge,old-run");
     // The menu: colour, icon, pin, a new project.
     await (await menuOf("old-run", "Colour")).hover();
     await sb.getByRole("menuitemradio", { name: "Teal" }).click();
@@ -2258,9 +2269,15 @@ try {
     await sb.screenshot({ path: `shots/dragging-${colorScheme}.png` });
     await sb.mouse.up();
     await sb.getByRole("region", { name: "Writing" }).getByText("research").waitFor();
+    // One quick movement and let go: it lands where the pointer is, not where it was a moment before.
+    const from = await rowOf("research").boundingBox(), aim = await rowOf("footbridge").boundingBox();
+    await sb.mouse.move(from.x + 60, from.y + from.height / 2); await sb.mouse.down(); await sb.mouse.move(from.x + 60, from.y + from.height / 2 - 12, { steps: 3 });
+    await sb.mouse.move(aim.x + 60, aim.y + 12); await sb.waitForTimeout(60);
+    assert.equal(await rowOf("footbridge").getAttribute("data-mark"), "before", "the line is where the pointer is");
+    await sb.keyboard.press("Escape"); await sb.mouse.up();
     await carry("research", rowOf("notes"), -14);
     await sb.mouse.up();
-    await sb.waitForFunction(() => [...document.querySelectorAll("nav .row .name")].slice(0, 3).map((e) => e.textContent).join() === "shopfront,research,notes");
+    await sb.waitForFunction(() => [...document.querySelectorAll("nav .row .name")].slice(1, 4).map((e) => e.textContent).join() === "shopfront,research,notes");
     assert.match(await sb.getByRole("heading", { level: 1 }).textContent(), /footbridge/, "carrying one doesn't open it");
     await (await menuOf("research", "Unpin")).click();
     // A folded project keeps its title; folded, the sidebar shows the same faces.

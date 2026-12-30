@@ -42,7 +42,9 @@ export function drawCaret() {
     const css = getComputedStyle(b), many = b instanceof HTMLTextAreaElement;
     for (const k of COPIED) if (twin.style[k] !== css[k]) twin.style[k] = css[k];
     const edges = parseFloat(css.borderLeftWidth) + parseFloat(css.borderRightWidth);
-    const bar = Math.max(0, b.offsetWidth - b.clientWidth - Math.round(edges));
+    // In one line `client…` is what the letters have, without the padding: so its edge is taken from the border, and it has no scroll bar.
+    const bar = many ? Math.max(0, b.offsetWidth - b.clientWidth - Math.round(edges)) : 0;
+    const wide = b.offsetWidth - Math.round(edges) - bar;
     twin.style.whiteSpace = many ? "pre-wrap" : "pre";
     twin.style.width = `${parseFloat(css.width) + (css.boxSizing === "border-box" ? 0 : parseFloat(css.paddingLeft) + parseFloat(css.paddingRight)) - edges - bar}px`;
     // Something has to stand where a line is empty, or there is no line to measure.
@@ -61,7 +63,7 @@ export function drawCaret() {
       return b.setAttribute("data-caret", "");
     }
     const px = (n: number) => Math.round(n * devicePixelRatio * z) / (devicePixelRatio * z);
-    const x = px(b.offsetLeft + b.clientLeft + Math.min(Math.max(inside, 0), b.clientWidth - 2)), top = Math.max(down, 0);
+    const x = px(b.offsetLeft + parseFloat(css.borderLeftWidth) + Math.min(Math.max(inside, 0), wide - 2)), top = Math.max(down, 0);
     // Half scrolled away: only the half in the box.
     const y = px(b.offsetTop + b.clientTop + top), h = px(Math.min(down + tall, b.clientHeight) - top);
     const typed = v !== was.text || at !== was.at;
