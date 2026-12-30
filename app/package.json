@@ -10,6 +10,7 @@
     "check": "node page.check.mjs",
     "tauri": "tauri",
     "stress": "node stress.check.mjs",
+    "walk": "vite build && node walk.check.mjs",
     "preview": "vite preview --port 4196 --host 127.0.0.1"
   },
   "dependencies": {

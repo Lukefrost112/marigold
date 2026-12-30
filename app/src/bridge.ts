@@ -260,6 +260,15 @@ const wire: Wire = {
 };
 
 /** In a plain browser (design work, screenshots, tests): fake sessions. */
-const own = "__TAURI_INTERNALS__" in window ? { bridge: tauri, wire } : await import("./fake").then((f) => ({ bridge: f.fake, wire: f.fakeWire }));
+const own = "__TAURI_INTERNALS__" in window ? { bridge: tauri, wire } : await import("./fake").then((f) => ({ bridge: location.search.includes("late") ? late(f.fake) : f.fake, wire: f.fakeWire }));
+/** ?late: every answer comes after 0 to 700 ms, so not in the order of the questions. */
+function late(b: Bridge): Bridge {
+  let n = Number(new URLSearchParams(location.search).get("late")) || 1;
+  const some = () => (n = (n * 48271) % 2147483647) % 700;
+  return Object.fromEntries(Object.entries(b).map(([k, f]) => [k, typeof f !== "function" || /^on[A-Z]/.test(k) ? f : (...a: unknown[]) => {
+    const r = (f as (...a: unknown[]) => unknown)(...a);
+    return r instanceof Promise ? r.then((v) => new Promise((go) => setTimeout(() => go(v), some())), (e) => new Promise((_, no) => setTimeout(() => no(e), some()))) : r;
+  }])) as unknown as Bridge;
+}
 export const line: Wire = own.wire;
 export const bridge: Bridge = isGuest() ? overTheLine(own.bridge, own.wire) : own.bridge;

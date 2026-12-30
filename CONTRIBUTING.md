@@ -35,6 +35,7 @@ The last line installs your build in place of the released one. Sessions that ar
 |---|---|
 | `cd app && npx tsc --noEmit && npm test` | Types and logic |
 | `cd app && npm run build && npm run check` | The page in a real browser: every key, every state. `THEME=dark` or `light`. The first time: `npx playwright install chromium` |
+| `cd app && npm run walk` | Presses, types and switches at random for a minute while answers come late, and says what broke. `npm run walk -- 60 7,8,9` for other walks |
 | `cargo test -p marigold-core` | The service, the hooks, the reading of conversations |
 | `cd app/src-tauri && cargo test -p marigold-host` | The Windows half's logic |
 | `node site/check.mjs` | The website, at five widths. New pictures of the window for it: `node site/shots.mjs` |
