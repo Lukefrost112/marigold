@@ -563,11 +563,16 @@ fn real_claude_gives_a_message_back() {
     std::thread::sleep(Duration::from_secs(1));
     let file = transcript::session_file(&cwd, &id);
     for text in ["Write a poem of 60 lines\nabout boats.", "Write a poem.\n\nIt has 60 lines.\nIt is about bridges.\nIt rhymes."] {
-        chat::say("back", text).unwrap();
-        std::thread::sleep(Duration::from_millis(900));
-        let back = chat::stop(|| Ok(screen("back")), |k, a| input("back", k, false, a).map(drop)).unwrap();
-        println!("== {back:?}\n{}", screen("back"));
-        assert_eq!(chat::given_back(back.expect("it had answered already"), Some(&file)).text, text);
+        // Now and then it has begun to answer by then: the message stays in the conversation, and that is right.
+        let back = (0..4).find_map(|_| {
+            chat::say("back", text).unwrap();
+            std::thread::sleep(Duration::from_millis(900));
+            let back = chat::stop(|| Ok(screen("back")), |k, a| input("back", k, false, a).map(drop)).unwrap();
+            println!("== {back:?}\n{}", screen("back"));
+            assert!(back.is_some() || screen("back").contains("Interrupted"));
+            back
+        });
+        assert_eq!(chat::given_back(back.expect("it answered every time"), Some(&file)).text, text);
     }
     chat::say("back", "Say only: hi").unwrap();
     std::thread::sleep(Duration::from_secs(4));

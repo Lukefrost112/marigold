@@ -8,7 +8,7 @@ import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
 import { ICONS } from "./icons";
 import { asCommand, began, came, ended, leave, goingIn as goingOf, menuKeys, suggest, went } from "./commands";
-import { showsIt, stillOnWay, withPaths, type OnWay } from "./drafts";
+import { isIt, isMine, showsIt, stillOnWay, withPaths, type OnWay } from "./drafts";
 import type { Flow, Helper, Item, Row, Talk, ToolItem } from "./types";
 import { change, follow, type Sound } from "./sounds";
 import { lively, VERBS, verb } from "./verbs";
@@ -422,4 +422,21 @@ test("what the prompt showed of a message is told to be that message", () => {
   expect(showsIt("[Pasted text #2 +3 lines]", "a\nb\nc\nd")).toBe(true);
   expect(showsIt("[Pasted text #2 +30 lines]", "a\nb\nc\nd")).toBe(false);
   expect(showsIt("Something else", "Write a poem")).toBe(false);
+});
+
+test("what Stop took back is told to be the last one from here, or not", () => {
+  const b = (shown: string, text = shown, known = true, from: string | null = null) => ({ shown, text, known, from, cut: false });
+  const s = 1000;
+  // Written down.
+  expect(isMine(b("Continue"), "Continue with the tests", 5 * s)).toBe(false);
+  expect(isMine(b("[Image #1] what is wrong", "what is wrong"), "what is wrong\n\n/p/a.png", 200 * s)).toBe(true);
+  // Not yet: the conversation has an older one that looks like it.
+  expect(isMine(b("Continue", "Continue with the tests"), "Continue", s)).toBe(true);
+  expect(isMine(b("[Pasted text #2 +3 lines]", "e\nf\ng\nh"), "a\nb\nc\nd", s)).toBe(true);
+  expect(isMine(b("[Pasted text #2 +3 lines]", "[Pasted text #2 +3 lines]", false), "a\nb\nc\nd", 300 * s)).toBe(true);
+  expect(isMine(b("Continue", "Continue", false), "Continue with the tests", 300 * s)).toBe(false);
+  expect(isMine(b("Continue", "Continue", true, "notes"), "Continue", s)).toBe(false);
+  expect(isIt("see these\n\n/p/a.pdf\n/p/c.pdf", "see these\n\n/p/a.pdf\n/p/b.png\n/p/c.pdf")).toBe(true);
+  expect(isIt("word ".repeat(1600), "word ".repeat(3000))).toBe(true);
+  expect(isIt("Look at this picture.", "/p/a.png")).toBe(true);
 });

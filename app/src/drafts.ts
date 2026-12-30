@@ -95,17 +95,27 @@ export function showsIt(shown: string, whole: string): boolean {
   let at = 0;
   return all.startsWith(parts[0]!) && parts.every((p) => { const i = all.indexOf(p, at); at = i + p.length; return i >= 0; });
 }
-/** What the conversation has of a message is this one: the text, and of what was sent with it only what is no picture. */
-function same(b: Back, m: { text: string; whole: string }): boolean {
-  const bare = (s: string) => s.replace(/\[Image #\d+\]/g, "").replace(/\s+/g, "");
-  const got = bare(b.text), text = bare(m.text);
-  return b.cut ? bare(m.whole).startsWith(got) : got.startsWith(text) && bare(m.whole).slice(text.length).includes(got.slice(text.length));
+/** What the conversation has of a message is this one. It has no paths of pictures, and of a very long one only the beginning; one
+ *  without words comes from a guest as "Look at this picture." */
+export function isIt(got: string, whole: string): boolean {
+  const a = plain(got), b = plain(whole);
+  return a === b || (a.length > 6000 && b.startsWith(a)) || (!b && /^Look at (this picture|these pictures)\.$/.test(a));
+}
+/** The same words, whether or not a mark for a picture stands with them. */
+export const alike = (a: string, b: string) => plain(a) === plain(b);
+/** Is what Stop took back the last one from here, sent `ago` ms before? */
+export function isMine(b: Back, whole: string, ago: number): boolean {
+  if (b.from) return false;
+  if (b.known && isIt(b.text, whole)) return ago < (plain(whole) ? 600_000 : 60_000);
+  // The conversation has just what stood there, and it is another one: from the phone, or the terminal.
+  if (b.known && alike(b.shown, b.text)) return false;
+  // Not written down yet, so the conversation can only have one that looks like it. A mark for a paste is all there is to go by.
+  return showsIt(b.shown, whole) && ago < (!b.known && b.shown.includes("[Pasted text #") ? 600_000 : 60_000);
 }
 /** Stopped before it was answered: what goes back into the box, and it is no longer on its way. Null: it is another's, and stands in the chat. */
 export function givenBack(name: string, b: Back, now = Date.now()): string | null {
   const mine = sent.get(name);
-  // Where only the prompt tells, it is the one from a moment ago; one that was answered long since can look the same.
-  if (mine && !b.from && now - mine.at < (b.known && b.text ? 600_000 : 60_000) && (b.known ? same(b, mine) : showsIt(b.shown, mine.whole))) {
+  if (mine && isMine(b, mine.whole, now - mine.at)) {
     sent.delete(name);
     setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== mine.id));
     addPics(name, mine.pics);

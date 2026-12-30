@@ -1047,10 +1047,11 @@ pub struct Back {
 /// The conversation's file has a message as it was sent; the prompt shows of a long one only "[Pasted text #2 +3 lines]". What stood
 /// there is taken for the last message in the file only when it can be that one: it may not have been written down yet.
 pub fn given_back(shown: String, file: Option<&Path>) -> Back {
-    // It is written down at about the same moment.
+    // It is written down at about the same moment. Until then the one before it can look like it: only the very words are sure at once.
+    let words = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     for _ in 0..if file.is_some() { 6 } else { 0 } {
         let back = given_back_now(&shown, file);
-        if back.known {
+        if back.known && words(&back.text) == words(&shown) {
             return back;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -1064,12 +1065,17 @@ fn given_back_now(shown: &str, file: Option<&Path>) -> Back {
         ChatItem::You { text, from, cut, .. } if text.trim() != crate::group::STOP => Some((text, from, cut)),
         _ => None,
     }));
-    let bare = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let bare = |t: &str| {
+        // "[Image #1]" stands for a picture; the chat keeps those beside the text.
+        let mut parts = t.split("[Image #");
+        let first = parts.next().unwrap_or("").to_string();
+        parts.fold(first, |a, p| a + p.split_once(']').map_or(p, |x| x.1)).chars().filter(|c| !c.is_whitespace()).collect::<String>()
+    };
     let (head, paste) = shown.split_once("[Pasted text #").map_or((shown, None), |(h, p)| (h, Some(p)));
     let lines = paste.and_then(|p| p.split_once('+')?.1.split(' ').next()?.parse::<usize>().ok()).unwrap_or(0);
     let is = |(text, from, cut): &(String, Option<String>, bool)| match from {
         // Its note stands before it, which the chat leaves out.
-        Some(_) => shown.starts_with("[Marigold ") || (bare(head).is_empty() && paste.is_some() && (*cut || (0..=8).contains(&(lines as i64 - text.matches('\n').count() as i64)))),
+        Some(_) => bare(head).starts_with("[Marigold") || (bare(head).is_empty() && paste.is_some() && (*cut || (0..=8).contains(&(lines as i64 - text.matches('\n').count() as i64)))),
         None if bare(head).is_empty() => paste.is_some() && (*cut || lines.abs_diff(text.matches('\n').count()) <= 1),
         None => bare(text).starts_with(&bare(head)),
     };
@@ -1963,6 +1969,15 @@ mod tests {
             assert!(b.from.is_some() && b.known && b.text == "Look at\nthis", "{b:?}");
         }
         assert!(!given_back("[Pasted text #1 +60 lines]".into(), Some(&f)).known, "a longer one is not that one");
+        std::fs::write(&f, user("Write a poem\nabout boats") + "\n").unwrap();
+        assert!(given_back("[Image #1] Write a poem".into(), Some(&f)).known, "a picture before it");
+        // The one before looks like it, and it is written down a moment later.
+        let later = std::thread::spawn({ let f = f.clone(); move || {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            std::fs::write(&f, user("Write a poem\nabout boats") + "\n" + &user("Name two\nrivers") + "\n").unwrap();
+        } });
+        assert_eq!(text("[Pasted text #2 +1 lines]", Some(&f)), "Name two\nrivers");
+        later.join().unwrap();
         // Told to stop meanwhile: that is not what was taken back.
         std::fs::write(&f, user("Stop the pump") + "\n" + &user(crate::group::STOP) + "\n").unwrap();
         assert_eq!(text("Stop the pump", Some(&f)), "Stop the pump");
