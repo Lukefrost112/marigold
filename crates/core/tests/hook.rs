@@ -126,3 +126,43 @@ fn a_subagent_that_goes_on_keeps_its_name() {
     assert_eq!(rec.agents[0].desc, "Check the plot");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// /clear in a private session: that the new conversation is private too has to be said before the hook knows it as the one it is in.
+/// Its hook is held at exactly that place and ended, or can't write; the next hook says it.
+#[test]
+fn a_hook_that_is_ended_leaves_a_private_one_private() {
+    for ended in [true, false] {
+        let t = std::env::temp_dir().join(format!("marigold-untold-{}-{ended}", std::process::id()));
+        let (status, remote) = (t.join("status"), t.join("config/marigold/remote"));
+        std::fs::create_dir_all(&status).unwrap();
+        std::fs::create_dir_all(&remote).unwrap();
+        let shares = remote.join("shares.json");
+        std::fs::write(&shares, r#"{"private":["hid"],"talks":{"old":"hid"}}"#).unwrap();
+        let hook = |event: &str, id: &str| {
+            let mut c = Command::new(env!("CARGO_BIN_EXE_marigold"));
+            c.arg("hook").env("MARIGOLD_STATUS_DIR", &status).env("MARIGOLD_SESSION", "hid").env_remove(marigold_core::before::SESSION).env("XDG_CONFIG_HOME", t.join("config")).env("HOME", &t);
+            let mut c = c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+            c.stdin.take().unwrap().write_all(format!(r#"{{"hook_event_name":"{event}","session_id":"{id}","prompt":"x"}}"#).as_bytes()).unwrap();
+            c
+        };
+        let told = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&shares).unwrap()).unwrap()["talks"]["new"] == "hid";
+        assert!(hook("SessionStart", "old").wait().unwrap().success());
+        if ended {
+            let lock = std::fs::File::create(remote.join("edit.lock")).unwrap();
+            lock.lock().unwrap();
+            let mut c = hook("SessionStart", "new");
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            assert!(c.try_wait().unwrap().is_none(), "it waits at that place");
+            c.kill().unwrap();
+            c.wait().unwrap();
+        } else {
+            std::fs::create_dir(remote.join("shares.part")).unwrap();
+            assert!(hook("SessionStart", "new").wait().unwrap().success());
+            std::fs::remove_dir(remote.join("shares.part")).unwrap();
+        }
+        assert!(!told());
+        assert!(hook("UserPromptSubmit", "new").wait().unwrap().success());
+        assert!(told(), "ended: {ended}: {}", std::fs::read_to_string(&shares).unwrap());
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+}

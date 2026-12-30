@@ -136,7 +136,10 @@ def typed(name, text):
     """As the owner, at the session's own screen."""
     import pty
     m, s = pty.openpty(); p = subprocess.Popen(["marigold", "attach", name], env=env, stdin=s, stdout=s, stderr=s, start_new_session=True); os.close(s)
-    threading.Thread(target=lambda: [None for _ in iter(lambda: drain(m), b"")], daemon=True).start(); time.sleep(.8); os.write(m, text.encode()); time.sleep(.2); os.write(m, b"\r"); time.sleep(1); p.kill(); p.wait()
+    up = threading.Event(); threading.Thread(target=lambda: [up.set() for _ in iter(lambda: drain(m), b"")], daemon=True).start()
+    # Not before the screen is there: on a busy computer that takes longer than any wait, and what was typed went nowhere.
+    if not up.wait(30): raise SystemExit(f"{name}: no screen to type at")
+    time.sleep(.8); os.write(m, text.encode()); time.sleep(.2); os.write(m, b"\r"); time.sleep(1); p.kill(); p.wait()
 def drain(m):
     try: return os.read(m, 4096)
     except OSError: return b""

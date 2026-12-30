@@ -84,6 +84,9 @@ pub struct HookRecord {
     /// What it is doing, in its own words ([`crate::doing`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doing: Option<String>,
+    /// That another conversation has begun couldn't be told to the sharing ([`crate::remote::goes_on`]): the one before it ("" if none), to try again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub untold: Option<String>,
 }
 
 /// A finished subagent stays listed this long.
@@ -355,13 +358,15 @@ pub fn run_hook(agy: bool) {
     let ask_icon = !agy && !rec.icon_asked && real_prompt(&v) && !has_icon(&name, &rec.pids);
     rec.icon_asked |= ask_icon;
     let more = (!agy && real_prompt(&v)).then(|| [ask_icon.then(icon_request), Some(crate::doing::request(rec.doing.as_deref()))].into_iter().flatten().collect::<Vec<_>>().join("\n\n"));
+    // Another conversation in the same program (/clear, /branch): what is said about the one before holds for it. Before it is written
+    // down as known: a hook that is ended here, or can't say it, leaves it to the next one. A private one would be open otherwise.
+    if let Some(id) = rec.session_id.as_deref() {
+        let before = prev.as_ref().and_then(|p| p.session_id.as_deref());
+        let from = prev.as_ref().and_then(|p| p.untold.clone()).or_else(|| (before != Some(id)).then(|| before.unwrap_or_default().to_string()));
+        rec.untold = from.filter(|from| crate::remote::goes_on(&rec.pids, Some(from.as_str()).filter(|f| !f.is_empty()), id).is_err());
+    }
     let _ = write_atomic(&dir, &name, &rec);
     drop(_lock);
-    // Another conversation in the same program (/clear, /branch): what is said about the one before holds for it.
-    let before = prev.and_then(|p| p.session_id);
-    if let Some(id) = rec.session_id.as_deref().filter(|id| before.as_deref() != Some(id)) {
-        let _ = crate::remote::goes_on(&rec.pids, before.as_deref(), id);
-    }
     if !agy {
         let more = match crate::guard::hook(&v, &rec.pids) {
             Some(Value::String(line)) => Some([Some(line), more].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")),
