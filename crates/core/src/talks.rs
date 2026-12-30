@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn a_persons_own_stand_in_their_place() {
         use crate::group::{Got, How, Said};
-        let to = vec![Got { name: "a".into(), how: How::Told, why: None }];
+        let to = vec![Got { name: "a".into(), how: How::Told, why: None, back: None }];
         let all = with_yours(put_together("1 a -> b: delivered: one\n5 b -> a: delivered: two\n", ""), vec![Said { at: 3, text: "hello".into(), stop: false, to: to.clone() }]);
         assert_eq!(all.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["one", "hello", "two"]);
         assert_eq!(all[1].you, Some(You { to, stop: false }));

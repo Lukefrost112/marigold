@@ -703,12 +703,25 @@ fn set_mode(app: AppHandle, name: String, to: Option<String>) -> Result<mode::Tu
     Ok(turned)
 }
 
+/// What a stopped session hadn't begun to answer: into its message box.
+fn give_back(app: &AppHandle, name: &str, on_screen: Option<String>) {
+    let Some(shown) = on_screen else { return };
+    let file = {
+        let db = app.state::<Db>();
+        let db = db.lock().unwrap();
+        db.sessions.iter().find(|s| s.name == name).and_then(|s| chat_file(s, &db.records))
+    };
+    let _ = app.emit("draft", serde_json::json!({ "session": name, "text": chat::as_sent(&shown, file.as_deref()) }));
+}
+
 /// Esc: what stops Claude in the terminal.
 #[tauri::command(async)]
-fn interrupt(name: String) -> Result<(), String> {
+fn interrupt(app: AppHandle, name: String) -> Result<(), String> {
     let _one = keyboard(&name);
     to_session(&name)?; // with a subagent in front Esc would stop that one
-    chat::stop(|| chat::live_screen(&name), |k, a| input(name.clone(), k.into(), false, a.map(Into::into)).map_err(anyhow::Error::msg)).map_err(|e| format!("{e:#}"))
+    let back = chat::stop(|| chat::live_screen(&name), |k, a| input(name.clone(), k.into(), false, a.map(Into::into)).map_err(anyhow::Error::msg)).map_err(|e| format!("{e:#}"))?;
+    give_back(&app, &name, back);
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -844,7 +857,7 @@ fn talks(have: Option<String>) -> Option<(String, Vec<marigold_core::talks::Talk
 
 /// From the group chat: a person's message to these, or "everybody stop"; all at the same time, and what became of it for each.
 #[tauri::command(async)]
-fn group_say(names: Vec<String>, text: String, stop: bool) -> Vec<group::Got> {
+fn group_say(app: AppHandle, names: Vec<String>, text: String, stop: bool) -> Vec<group::Got> {
     let at = live::now_ms();
     let to: Vec<group::Got> = std::thread::scope(|s| {
         let all: Vec<_> = names
@@ -857,8 +870,11 @@ fn group_say(names: Vec<String>, text: String, stop: bool) -> Vec<group::Got> {
                 })
             })
             .collect();
-        all.into_iter().zip(&names).map(|(t, n)| t.join().unwrap_or(group::Got { name: n.clone(), how: group::How::Lost, why: None })).collect()
+        all.into_iter().zip(&names).map(|(t, n)| t.join().unwrap_or(group::Got { name: n.clone(), how: group::How::Lost, why: None, back: None })).collect()
     });
+    for g in &to {
+        give_back(&app, &g.name, g.back.clone());
+    }
     let _ = group::keep(&group::Said { at, text, stop, to: to.clone() });
     to
 }

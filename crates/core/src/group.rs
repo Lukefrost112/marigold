@@ -36,6 +36,9 @@ pub struct Got {
     pub how: How,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// A message it hadn't begun to answer when it was stopped ([`chat::stop`]): for its message box.
+    #[serde(skip)]
+    pub back: Option<String>,
 }
 
 /// One message of a person, or one "everybody stop".
@@ -66,7 +69,7 @@ fn got(name: &str, r: Result<How>) -> Got {
         Ok(h) => (h, None),
         Err(e) => (How::Lost, Some(format!("{e:#}"))),
     };
-    Got { name: name.into(), how, why }
+    Got { name: name.into(), how, why, back: None }
 }
 
 /// A person's message to one of them.
@@ -87,7 +90,8 @@ pub fn tell(name: &str, text: &str) -> Got {
 /// "Everybody stop" for one of them. Esc goes only to one that is at work at this moment: in a question it would be an answer, and in an
 /// empty prompt a second one opens a menu.
 pub fn stop(name: &str) -> Got {
-    got(name, (|| {
+    let mut back = None;
+    let got = got(name, (|| {
         let s = look(name)?;
         let helped = s.all_agents().any(|a| a.ended.is_none()) || s.workflows.iter().any(|w| w.is_running());
         match s.status {
@@ -105,7 +109,7 @@ pub fn stop(name: &str) -> Got {
         let works = |t: &str| crate::status::classify(t).0 == Status::Working;
         if s.status == Status::Working {
             let keys = |k: &str, on: Option<&str>| client::request(&Request::Input { name: name.into(), text: k.into(), enter: false, expect: on.map(Into::into) }).map(drop);
-            chat::stop(screen, keys)?;
+            back = chat::stop(screen, keys)?;
             let end = Instant::now() + Duration::from_secs(3);
             while works(&screen()?) && Instant::now() < end {
                 std::thread::sleep(Duration::from_millis(60));
@@ -116,7 +120,8 @@ pub fn stop(name: &str) -> Got {
             Err(_) if s.status == Status::Working && !works(&screen()?) => Ok(How::Silent),
             Err(e) => Err(e),
         }
-    })())
+    })());
+    Got { back, ..got }
 }
 
 fn path() -> PathBuf {

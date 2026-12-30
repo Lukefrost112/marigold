@@ -548,6 +548,35 @@ fn real_claude_stops() {
     client::request(&Request::Kill { name: "stp".into() }).unwrap();
 }
 
+/// Stopped before it answers: the message comes out of the prompt again, and the next one goes in alone. Settings as above.
+#[test]
+#[ignore = "needs Claude Code and a trusted folder; uses a few tokens"]
+fn real_claude_gives_a_message_back() {
+    use marigold_core::{chat, live, transcript};
+    keeper();
+    let claude = marigold_core::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
+    let id = "5f0c1c1e-7a51-4a55-9d0e-".to_string() + &format!("{:012x}", live::now_ms());
+    let argv = [&claude, "--model", "haiku", "--setting-sources", "project", "--strict-mcp-config", "--session-id", &id].map(String::from).to_vec();
+    let cwd = std::env::var("CLAUDE_FOLDER").unwrap();
+    client::request(&Request::Create { name: "back".into(), cwd: cwd.clone(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
+    wait_for(|| screen("back").contains("mode on"));
+    std::thread::sleep(Duration::from_secs(1));
+    let file = transcript::session_file(&cwd, &id);
+    for text in ["Write a poem of 60 lines\nabout boats.", "Write a poem.\n\nIt has 60 lines.\nIt is about bridges.\nIt rhymes."] {
+        chat::say("back", text).unwrap();
+        std::thread::sleep(Duration::from_millis(900));
+        let back = chat::stop(|| Ok(screen("back")), |k, a| input("back", k, false, a).map(drop)).unwrap();
+        println!("== {back:?}\n{}", screen("back"));
+        assert_eq!(chat::as_sent(&back.expect("it had answered already"), Some(&file)), text);
+    }
+    chat::say("back", "Say only: hi").unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    let all = std::fs::read_to_string(&file).unwrap();
+    println!("{}", screen("back"));
+    assert!(all.contains("\"Say only: hi\"") && !all.contains("boats.Say") && !all.contains("rhymes.Say"));
+    client::request(&Request::Kill { name: "back".into() }).unwrap();
+}
+
 #[test]
 fn everybody_stop_presses_esc_only_where_something_works() {
     use marigold_core::group::{self, How};

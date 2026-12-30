@@ -925,30 +925,65 @@ fn shell_line(screen: &str) -> Option<String> {
     first.starts_with('!').then(|| first.to_string())
 }
 
-/// Esc for Claude at work. A "!" command that was stopped goes back into the prompt, where the next message would be
-/// added to it and run: it is taken out again.
-pub fn stop(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, Option<&str>) -> Result<()>) -> Result<()> {
-    let own = shell_line(&screen()?).is_some();
+/// What stands in Claude's prompt, not sent. Its lines are the screen's, and a longer paste is only "[Pasted text #2 +3 lines]" there.
+fn typed(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
+    let top = prompt_box(&lines)?;
+    let own: Vec<&str> = lines[top + 1..].iter().take_while(|l| !l.trim_start().starts_with("────")).map(|l| l.trim_start_matches('❯').trim()).collect();
+    Some(own.join("\n").trim().to_string()).filter(|t| !t.is_empty() && !t.starts_with("Press up to edit"))
+}
+
+/// Esc for Claude at work. What it hadn't answered yet goes back into its prompt, where the next message would be added to it (seen
+/// with 2.1.358: "…about boats.Say only: hi"), and so does a "!" command: it is taken out again. A message is given back, as the
+/// screen has it ([`as_sent`] knows its real words).
+pub fn stop(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, Option<&str>) -> Result<()>) -> Result<Option<String>> {
+    let own = typed(&screen()?).is_some();
     keys("\x1b", None)?;
     if own {
-        return Ok(()); // somebody was typing it: theirs
+        return Ok(None); // somebody was typing it: theirs
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(800);
-    while shell_line(&screen()?).is_none() {
+    let back = loop {
+        if let Some(t) = typed(&screen()?) {
+            break t;
+        }
         if std::time::Instant::now() > deadline {
-            return Ok(());
+            return Ok(None);
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
-    }
+    };
+    let give = Some(back.clone()).filter(|t| !t.starts_with('!'));
     // Ctrl+U empties a line, Backspace joins it to the one before, and leaves the shell mode at the start.
+    let (mut last, mut same) = (back, 0);
     for _ in 0..40 {
         for key in ["\x15", "\x7f"] {
-            let Some(line) = shell_line(&screen()?) else { return Ok(()) };
+            let now = screen()?;
+            let Some(line) = typed(&now).and_then(|t| t.lines().next().map(str::to_string)) else { return Ok(give) };
             keys(key, Some(&line))?;
             std::thread::sleep(std::time::Duration::from_millis(60));
         }
+        match typed(&screen()?) {
+            None => return Ok(give),
+            // It doesn't go: a hint in grey, and no text.
+            Some(t) if t == last && same == 1 => return Ok(None),
+            Some(t) => (same, last) = (u8::from(t == last), t),
+        }
     }
-    Ok(())
+    Ok(give)
+}
+
+/// The words of a message that [`stop`] gave back: the conversation's file has them as they were sent. What the screen shows, if the last
+/// message there is another one.
+pub fn as_sent(on_screen: &str, file: Option<&Path>) -> String {
+    let last = file.and_then(|f| {
+        Tail::quick(f.to_path_buf()).poll()?.items.into_iter().rev().find_map(|i| match i {
+            ChatItem::You { text, from: None, .. } => Some(text),
+            _ => None,
+        })
+    });
+    let bare = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let shown = bare(on_screen.split("[Pasted text #").next().unwrap_or(""));
+    last.filter(|l| bare(l).starts_with(&shown)).unwrap_or_else(|| on_screen.to_string())
 }
 
 /// Esc until the prompt is back: in some menus the first one only goes back a step.
@@ -1712,6 +1747,46 @@ mod tests {
             }).unwrap();
             assert_eq!(typed, want);
         }
+    }
+
+    #[test]
+    fn a_stopped_message_comes_back_out_of_the_prompt() {
+        let line = "─".repeat(60);
+        let draw = |t: &str| format!("● Hello\n\n{line}\n❯ {}\n{line}\n  ⏵⏵ auto mode on", t.replace('\n', "\n  "));
+        // (before Esc, after it, does it go with Ctrl+U, given back)
+        for (before, after, goes, want) in [
+            ("", "Write a poem\nabout boats", true, Some("Write a poem\nabout boats")),
+            ("", "", true, None),
+            ("my own words", "my own words", true, None),
+            ("Press up to edit queued messages", "Press up to edit queued messages", false, None),
+            ("", "Try \"fix the tests\"", false, None),
+        ] {
+            let now = std::cell::RefCell::new(before.to_string());
+            let mut n = 0;
+            let got = stop(|| Ok(draw(&now.borrow())), |k, a| {
+                n += 1;
+                assert!(a.is_none_or(|a| draw(&now.borrow()).contains(a)));
+                let mut t = now.borrow_mut();
+                match k {
+                    "\x1b" => *t = after.into(),
+                    _ if !goes => {}
+                    "\x15" => { let i = t.rfind('\n').map_or(0, |i| i + 1); t.truncate(i) }
+                    _ => { t.pop(); }
+                }
+                Ok(())
+            }).unwrap();
+            assert_eq!(got.as_deref(), want, "{after}");
+            assert!(want.is_none() || now.borrow().is_empty());
+            assert!(before.is_empty() || n == 1, "what stood there before stays");
+        }
+        // The file knows the lines, and what a paste says.
+        let f = std::env::temp_dir().join(format!("marigold-said-{}.jsonl", std::process::id()));
+        std::fs::write(&f, user("Write a poem\n\nabout boats") + "\n").unwrap();
+        for (shown, want) in [("Write a\npoem about boats", "Write a poem\n\nabout boats"), ("[Pasted text #2 +3 lines]", "Write a poem\n\nabout boats"), ("Something else", "Something else")] {
+            assert_eq!(as_sent(shown, Some(&f)), want);
+        }
+        assert_eq!(as_sent("no file", None), "no file");
+        std::fs::remove_file(f).unwrap();
     }
 
     #[test]

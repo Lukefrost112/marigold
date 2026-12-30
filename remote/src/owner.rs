@@ -283,7 +283,7 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
         Act::Interrupt {} => {
             n.may(name, Can::Write)?;
             to_session(name)?;
-            done(chat::stop(|| chat::live_screen(name), |k, a| typed(name, k, a)))
+            done(chat::stop(|| chat::live_screen(name), |k, a| typed(name, k, a)).map(drop))
         }
         Act::Stop { what, of } => {
             let s = n.may(name, Can::Run)?;
