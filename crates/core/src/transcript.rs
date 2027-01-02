@@ -515,6 +515,13 @@ impl Transcript {
             ("event_msg", "task_started") => self.spent = 0,
             ("event_msg", "turn_aborted") if p.get("reason").and_then(Value::as_str) == Some("interrupted") => self.items.push(Item::Note(Text::new("Request interrupted by user"))),
             ("event_msg", "error") => if let Some(m) = p.get("message").and_then(Value::as_str) { self.items.push(Item::Note(Text::new(&crate::live::first_line(m, 200)))) },
+            // Its own question, when you have answered it. What you chose stands under the question here, with its description.
+            ("retained_context", "verified_answer") => {
+                let all: Vec<(&str, &str)> = p.get("questions").and_then(Value::as_array).into_iter().flatten().filter_map(|q| Some((q.get("question")?.as_str()?.lines().next()?, q.get("answer")?.as_str()?))).collect();
+                let said = all.iter().map(|(q, a)| if all.len() > 1 { format!("{q} → {a}") } else { a.to_string() }).collect::<Vec<_>>().join("\n");
+                let input = serde_json::json!({ "questions": all.iter().map(|(q, _)| serde_json::json!({ "question": q })).collect::<Vec<_>>() });
+                if !all.is_empty() { self.done(p.get("call_id").and_then(Value::as_str).unwrap_or(""), "AskUserQuestion", input, &said, false) }
+            }
             ("event_msg", "item_completed") => if let Some(i) = p.get("item") { self.codex_item(i) },
             _ => {}
         }
@@ -857,7 +864,10 @@ mod tests {
             "message And now this [\"/home/ana/a.png\"]",
             "note Request interrupted by user",
             "note Earlier conversation summarised",
+            "AskUserQuestion Which colour? None false",
         ]);
+        let Some(Item::Tool(asked)) = t.items.last() else { panic!() };
+        assert_eq!(asked.result.as_ref().unwrap().text.text, "Blue");
         let Some(Item::Tool(edit)) = t.items.iter().find(|i| matches!(i, Item::Tool(c) if c.name == "Edit")) else { panic!() };
         assert_eq!(edit.detail.text, " one\n-two\n+2\n+3\n");
         let Some(Item::Tool(ls)) = t.items.get(2) else { panic!() };

@@ -19,3 +19,4 @@
 {"timestamp": "2027-01-02T10:00:19.000Z", "type": "token_usage_record", "payload": {"model": "gpt-6.2-sol", "usage": {"input_tokens": 1200, "output_tokens": 7}}}
 {"timestamp": "2027-01-02T10:00:20.000Z", "type": "event_msg", "payload": {"type": "turn_aborted", "turn_id": "t2", "reason": "interrupted"}}
 {"timestamp": "2027-01-02T10:00:21.000Z", "type": "event_msg", "payload": {"type": "item_completed", "thread_id": "01a2d612-aaaa-7171-b25a-000000000001", "turn_id": "t", "item": {"type": "ContextCompaction", "id": "k1"}}}
+{"timestamp": "2027-01-02T10:00:22.000Z", "type": "retained_context", "payload": {"type": "verified_answer", "turn_id": "t3", "call_id": "q1", "questions": [{"question": "Which colour?\nBlue: Cold", "answer": "Blue"}], "acceptance_order": 3}}

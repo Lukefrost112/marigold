@@ -108,8 +108,15 @@ pub struct Turned {
 
 /// To the mode `to`, or to the next one. `keys` types only while the given text is on the screen.
 pub fn turn(to: Option<&str>, mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, &str) -> Result<()>) -> Result<Turned> {
+    let first = screen()?;
+    let codex = crate::codex::here(&first);
+    // It takes no Shift+Tab while it works, and says nothing about that (0.180).
+    let works = |s: &str| codex && crate::codex::works(s).is_some();
+    if works(&first) && to != look(&first).and_then(|s| s.mode) {
+        bail!("ChatGPT changes its mode only between two turns: when it is done, or after a stop");
+    }
     let mut see = move || Ok::<_, anyhow::Error>(look(&screen()?));
-    let Some(mut now) = see()? else { bail!("The mode can be changed when nothing is open: answer or close what it shows first") };
+    let Some(mut now) = look(&first) else { bail!("The mode can be changed when nothing is open: answer or close what it shows first") };
     let start = now.mode;
     if let Some(mode) = start.filter(|m| to == Some(*m)) {
         return Ok(Turned { mode, found: true });
@@ -127,6 +134,8 @@ pub fn turn(to: Option<&str>, mut screen: impl FnMut() -> Result<String>, mut ke
             now = match see()? { Some(s) => s, None => bail!("Something opened in between, so the mode was left as it was") };
         }
         let pressed = Instant::now();
+        // Its turn is said to be over a moment before it is.
+        let mut again = codex;
         let mode = loop {
             std::thread::sleep(Duration::from_millis(30));
             let Some(s) = see()? else { bail!("Something opened in between: look at the mode again when it is answered") };
@@ -135,6 +144,10 @@ pub fn turn(to: Option<&str>, mut screen: impl FnMut() -> Result<String>, mut ke
             if let Some(m) = mode.filter(|m| Some(*m) != now.mode) {
                 now = Shown { mode, ..s };
                 break m;
+            }
+            if again && pressed.elapsed() > Duration::from_millis(700) {
+                again = false;
+                keys(SHIFT_TAB, &now.under)?;
             }
             if pressed.elapsed() > Duration::from_secs(2) {
                 bail!("It doesn't say which mode it is in: change it in the terminal, with Shift+Tab");
@@ -164,6 +177,18 @@ mod tests {
     }
     fn agy(prompt: &str, under: &str) -> String {
         format!("● Done.\n\n{LINE}\n> {prompt}\n{LINE}\n{under}\n")
+    }
+
+    /// Codex drops the key while it works, and for a moment after.
+    #[test]
+    fn codex_changes_its_mode_between_turns() {
+        let screen = |mode: &str, works: bool| format!("› Hi\n\n{}\n\n\n› Ask Codex to do anything\n\n  GPT-6.1 Sol default · /home/ana/notes\n  ← for agents · ? for shortcuts{mode}\n", if works { "• Working (3s • esc to interrupt)" } else { "• Hello." });
+        let typed = Cell::new(0);
+        let none = turn(Some("plan"), || Ok(screen("", true)), |_, _| { typed.set(1); Ok(()) });
+        assert!(none.unwrap_err().to_string().contains("between two turns") && typed.get() == 0);
+        // The first is dropped, the second is taken.
+        let r = turn(Some("plan"), || Ok(screen(if typed.get() > 1 { "     Plan mode (shift+tab to cycle)" } else { "" }, false)), |_, _| { typed.set(typed.get() + 1); Ok(()) });
+        assert_eq!((r.unwrap(), typed.get()), (Turned { mode: "plan", found: true }, 2));
     }
 
     #[test]

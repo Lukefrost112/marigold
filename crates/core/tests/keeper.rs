@@ -697,6 +697,139 @@ fn real_claude_screen_words() {
     client::request(&Request::Kill { name: "words".into() }).unwrap();
 }
 
+/// A whole day with ChatGPT on the Codex that is installed, against a stand-in for OpenAI's server (`CODEX_STANDIN`, its address): the
+/// hooks are allowed on its screen, then a message, a question about a command, one of its own, its modes, the queue, a message from
+/// another session, and the same conversation again after an end. In a Codex home of its own; nothing is signed in, nothing is used up.
+#[test]
+#[ignore = "needs Codex and a stand-in for its server"]
+fn real_codex_works_like_the_others() {
+    use marigold_core::{again, chat, codex, live, mode, status, transcript};
+    let base = std::env::var("CODEX_STANDIN").expect("CODEX_STANDIN");
+    let home = std::env::temp_dir().join(format!("marigold-codex-{}", std::process::id()));
+    let work = home.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let cwd = work.to_string_lossy().to_string();
+    std::fs::write(home.join("config.toml"), format!("model = \"gpt-6.1-sol\"\nmodel_provider = \"mock\"\ncheck_for_update_on_startup = false\n[model_providers.mock]\nname = \"Mock\"\nbase_url = \"{base}\"\nwire_api = \"responses\"\nrequires_openai_auth = false\n[analytics]\nenabled = false\n[projects.\"{cwd}\"]\ntrust_level = \"trusted\"\n")).unwrap();
+    // SAFETY: this test runs alone (it is ignored).
+    unsafe { std::env::set_var("CODEX_HOME", &home) };
+    keeper();
+    // The real program writes its hooks, and only for Codex: the other two files are in the home of this test.
+    let me = env!("CARGO_BIN_EXE_marigold");
+    let events = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"];
+    let group = serde_json::json!([{ "hooks": [{ "type": "command", "command": format!("{me} hook --codex"), "timeout": 10 }] }]);
+    let hooks: serde_json::Map<_, _> = events.iter().map(|e| (e.to_string(), group.clone())).collect();
+    std::fs::write(home.join("hooks.json"), serde_json::json!({ "hooks": hooks }).to_string()).unwrap();
+    assert!(!marigold_core::setup::codex_trusted());
+
+    let program = marigold_core::paths::find_program("codex").expect("codex").to_string_lossy().to_string();
+    let start = |argv: Vec<String>| client::request(&Request::Create { name: "day".into(), cwd: cwd.clone(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
+    let see = || Ok(screen("day"));
+    let keys = |k: &str, a: &str| input("day", k, false, Some(a)).map(drop);
+    let until = |what: &str, f: &dyn Fn(&str) -> bool| {
+        let end = Instant::now() + Duration::from_secs(12);
+        while !f(&screen("day")) {
+            assert!(Instant::now() < end, "{what}:\n{}", screen("day"));
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    };
+    let now = || {
+        let mut all = client::request(&Request::List).unwrap().sessions;
+        let records = live::apply_from_disk(&mut all);
+        let s = all.into_iter().find(|s| s.name == "day").unwrap();
+        let rec = live::record_for(&records, &s).cloned();
+        (s, rec)
+    };
+    let is = |what: &str, f: &dyn Fn(&proto::SessionInfo) -> bool| {
+        let end = Instant::now() + Duration::from_secs(12);
+        while !f(&now().0) {
+            assert!(Instant::now() < end, "{what}: {:#?}\n{}", now().0, screen("day"));
+            std::thread::sleep(Duration::from_millis(80));
+        }
+        now().0
+    };
+
+    start(vec![program, "--no-daemon".into()]);
+    until("the hooks are asked about", &|s| chat::question(s).is_some_and(|q| q.choices.iter().any(|c| c.label.starts_with("Trust all"))));
+    let q = chat::question(&screen("day")).unwrap();
+    chat::answer(&q, q.choices.iter().position(|c| c.label.starts_with("Trust all")).unwrap(), see, keys).unwrap_or_else(|e| panic!("{e}: {q:#?}\n{}", screen("day")));
+    until("at rest", &|s| mode::read(s).is_some() && status::classify(s).0 == Status::Idle);
+    assert!(marigold_core::setup::codex_trusted(), "what was said there is read from its file");
+
+    chat::say("day", "Say hello").unwrap();
+    let s = is("its first answer, from the hooks", &|s| s.live && s.status == Status::Idle && s.note.contains("Hello"));
+    println!("== answered: {s:#?}");
+    let id = now().1.expect("a record").session_id.expect("its id");
+    let file = codex::file(&id).expect("its conversation");
+
+    chat::say("day", "OUT touch made-by-codex.txt").unwrap();
+    let s = is("it needs you", &|s| s.status == Status::Waiting);
+    println!("== asks: {} | {}\n{}", s.activity, s.note, screen("day"));
+    until("its question", &|s| chat::question(s).is_some());
+    let q = chat::question(&screen("day")).unwrap();
+    assert!(q.text.contains("touch made-by-codex.txt"), "{q:#?}");
+    chat::answer(&q, 0, see, keys).unwrap();
+    is("it went on", &|s| s.status == Status::Idle);
+    assert!(work.join("made-by-codex.txt").is_file());
+
+    std::fs::write(work.join("a.txt"), "hello\n").unwrap();
+    chat::say("day", "PATCH it").unwrap();
+    is("a file changed", &|s| s.status == Status::Idle && s.since_ms.is_some() && work.join("made.txt").is_file());
+
+    assert!(mode::turn(Some("plan"), see, keys).unwrap().found);
+    chat::say("day", "ASK me").unwrap();
+    let s = is("its own question", &|s| s.status == Status::Waiting);
+    println!("== own question: {}\n{}", s.activity, screen("day"));
+    until("the colours", &|s| chat::question(s).is_some_and(|q| q.choices.iter().any(|c| c.label.contains("Blue"))));
+    let q = chat::question(&screen("day")).unwrap();
+    chat::answer(&q, q.choices.iter().position(|c| c.label.contains("Blue")).unwrap(), see, keys).unwrap();
+    is("answered", &|s| s.status == Status::Idle);
+    assert!(mode::turn(Some("default"), see, keys).unwrap().found);
+
+    // Its own lists are buttons, and close again.
+    chat::say("day", "/model").unwrap();
+    until("its models", &|s| chat::menu(s).is_some_and(|m| m.text.contains("GPT-6.1 Sol")));
+    input("day", "\x1b", false, None).unwrap();
+    until("closed", &|s| mode::read(s).is_some());
+
+    // Stopped at work: at rest at once, without a Stop from it.
+    chat::say("day", "SLOW one").unwrap();
+    is("at work", &|s| s.status == Status::Working);
+    until("says so itself", &|s| status::classify(s).0 == Status::Working);
+    chat::stop(see, |k, a| input("day", k, false, a).map(drop)).unwrap();
+    is("stopped", &|s| s.status == Status::Idle);
+
+    // A message from another session, while it rests.
+    client::request(&Request::Send { name: "day".into(), from: "notes".into(), text: "RUN echo from-the-other".into() }).unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    is("the message was read", &|s| s.status == Status::Idle);
+    println!("== after the mail\n{}", screen("day"));
+    assert!(screen("day").contains("Marigold hub: message"));
+
+    let mut t = transcript::Transcript::default();
+    for line in std::fs::read_to_string(&file).unwrap().lines() { t.push_line(line); }
+    let said = format!("{t:#?}");
+    for what in ["Say hello", "Hello, that is done.", "touch made-by-codex.txt", "made.txt", "Which colour", "from-the-other"] {
+        assert!(said.contains(what), "{what} isn't in the chat:\n{said}");
+    }
+
+    // It ends, and comes back in the same conversation.
+    let (s, rec) = now();
+    let left = again::note(&[s], &rec.into_iter().map(|r| ("day".to_string(), r)).collect(), &[]);
+    client::request(&Request::Kill { name: "day".into() }).unwrap();
+    wait_for(|| info("day").is_none_or(|s| s.status == Status::Exited));
+    let argv = again::plan(&left).remove(0).1.expect("a way back");
+    println!("== again: {argv:?}");
+    assert!(argv.contains(&id) && argv.contains(&"--no-daemon".to_string()));
+    start(argv);
+    until("back", &|s| mode::read(s).is_some());
+    chat::say("day", "QUESTION now").unwrap();
+    let s = is("it asks in its last words", &|s| s.live && s.note == "Shall I go on?");
+    assert!(live::asks(&s));
+    assert_eq!(now().1.unwrap().session_id, Some(id));
+    client::request(&Request::Kill { name: "day".into() }).unwrap();
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 /// "Stop everybody" for Gemini (agy): at rest, at work, and with its question on the screen. Uses a few tokens of the account it is signed in with.
 #[test]
 #[ignore = "needs agy, signed in"]

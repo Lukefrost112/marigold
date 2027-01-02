@@ -27,13 +27,20 @@ fn is_keys(line: &str) -> bool {
     first("enter ") || first("enter/tab ") || first("←/esc ") || first("r ") && l.contains("fork") || first("esc ") && l.contains([' ', '·']) && !l.starts_with("esc to interrupt")
 }
 
+/// A line across the whole screen.
+fn rule(line: &str) -> bool {
+    line.starts_with("────") && line.chars().all(|c| c == '─')
+}
+
 /// The line on which a message is written, and the last line of the screen with something on it.
 pub(crate) fn prompt(lines: &[&str]) -> Option<(usize, usize)> {
     let last = lines.iter().rposition(|l| !l.trim().is_empty())?;
     let at = lines[..=last].iter().rposition(|l| *l == "›" || l.starts_with("› "))?;
     let under = &lines[at + 1..=last];
     // Its own further lines are indented as well; an empty one comes before what Codex says itself.
-    let own = under.iter().all(|l| l.trim().is_empty() || l.starts_with("  ")) && under.iter().any(|l| l.trim().is_empty());
+    // In a new home it draws a line above the field and one below.
+    let ruled = at > 0 && rule(lines[at - 1]);
+    let own = under.iter().all(|l| l.trim().is_empty() || l.starts_with("  ") || ruled && rule(l)) && under.iter().any(|l| l.trim().is_empty() || ruled && rule(l));
     (own && !is_keys(lines[last])).then_some((at, last))
 }
 
@@ -121,6 +128,13 @@ fn asks(keys: &str) -> bool {
     ["Press enter to ", "enter confirm", "enter continue", "trust all"].iter().any(|k| keys.contains(k)) || keys.contains("enter to submit")
 }
 
+/// These lines with every space: the keeper looks for them before it types an answer, and the line you are on is coloured
+/// to the edge, so it ends in spaces.
+fn as_it_stands(screen: &str, first: usize, last: usize) -> String {
+    let lines: Vec<&str> = screen.lines().skip(first).take(last + 1 - first).collect();
+    lines.join("\n").trim_end().to_string()
+}
+
 /// The question on its screen.
 pub(crate) fn question(screen: &str) -> Option<Question> {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
@@ -133,7 +147,7 @@ pub(crate) fn question(screen: &str) -> Option<Question> {
     if !lines[keys].contains("Press enter to confirm") && !lines[keys].contains("enter to submit") {
         choices.iter_mut().for_each(|c| c.key.clear());
     }
-    (!text.is_empty()).then(|| Question { text, choices, pointer, anchor: lines[start..=last].join("\n"), write: false })
+    (!text.is_empty()).then(|| Question { text, choices, pointer, anchor: as_it_stands(screen, start, last), write: false })
 }
 
 /// A list or a page that a command opened (/model, /permissions, /status).
@@ -149,7 +163,7 @@ pub(crate) fn menu(screen: &str) -> Option<Menu> {
     let picks = lines[keys].contains("enter select") && !part;
     let question = picks.then(|| choices(&lines, start, keys)).flatten().map(|(text, mut choices, pointer, last)| {
         choices.iter_mut().for_each(|c| c.key.clear()); // here a number may only move the pointer
-        Question { text, choices, pointer, anchor: lines[start..=last].join("\n"), write: false }
+        Question { text, choices, pointer, anchor: as_it_stands(screen, start, last), write: false }
     });
     Some(Menu { text, hint: lines[keys].trim().to_string(), question })
 }
@@ -160,12 +174,17 @@ pub(crate) fn here(screen: &str) -> bool {
     prompt(&lines).is_some() || open(&lines).is_some()
 }
 
+/// The line that ends its message field: the last empty one, or the one drawn across.
+fn field_end(lines: &[&str], at: usize, last: usize) -> Option<usize> {
+    (at + 1..=last).rev().find(|&i| lines[i].is_empty() || rule(lines[i]))
+}
+
 /// What stands in its message field, not sent.
 pub fn typed(screen: &str) -> Option<String> {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
     let (at, last) = prompt(&lines)?;
     // What it says itself comes after the last empty line.
-    let end = (at + 1..=last).rev().find(|&i| lines[i].is_empty())?;
+    let end = field_end(&lines, at, last)?;
     let own = lines[at..end].iter().enumerate().map(|(i, l)| if i == 0 { l.trim_start_matches('›').trim() } else { l.trim() }).collect::<Vec<_>>().join("\n");
     Some(own.trim().to_string()).filter(|t| !t.is_empty() && t != EMPTY)
 }
@@ -174,7 +193,7 @@ pub fn typed(screen: &str) -> Option<String> {
 pub(crate) fn works(screen: &str) -> Option<String> {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
     let (at, _) = prompt(&lines)?;
-    let line = lines[..at].iter().rev().filter(|l| !l.is_empty() && !l.starts_with(' ')).find(|l| !l.starts_with("• Queued ") && !l.starts_with("• Messages to be "))?;
+    let line = lines[..at].iter().rev().filter(|l| !l.is_empty() && !rule(l) && !l.starts_with(' ')).find(|l| !l.starts_with("• Queued ") && !l.starts_with("• Messages to be "))?;
     let (what, how) = line.strip_prefix("• ").or_else(|| line.strip_prefix("◦ "))?.rsplit_once(" (").filter(|(_, h)| h.split_once("esc to interrupt)").is_some_and(|(_, rest)| rest.is_empty() || rest.starts_with(" · ")))?;
     Some(format!("{what} ({})", how.split(" • ").next().unwrap_or("").trim()))
 }
@@ -182,7 +201,7 @@ pub(crate) fn works(screen: &str) -> Option<String> {
 /// The last words above its message field say that it was stopped.
 pub(crate) fn stopped(screen: &str) -> bool {
     let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
-    prompt(&lines).is_some_and(|(at, _)| lines[..at].iter().rev().find(|l| !l.is_empty()).is_some_and(|l| l.starts_with("■ Conversation interrupted")))
+    prompt(&lines).is_some_and(|(at, _)| lines[..at].iter().rev().find(|l| !l.is_empty() && !rule(l)).is_some_and(|l| l.starts_with("■ Conversation interrupted")))
 }
 
 /// What waits until its turn is over ("Queued follow-up inputs").
@@ -213,7 +232,7 @@ pub(crate) fn mode(screen: &str) -> Option<(&'static str, String)> {
     let lines: Vec<&str> = screen.lines().collect();
     let trimmed: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();
     let (at, last) = prompt(&trimmed)?;
-    let own = (at + 1..=last).rev().find(|&i| trimmed[i].is_empty())? + 1;
+    let own = field_end(&trimmed, at, last)? + 1;
     Some((if lines[last].contains("Plan mode (shift+tab to cycle)") { "plan" } else { "default" }, lines[own..=last].join("\n")))
 }
 
@@ -292,6 +311,22 @@ mod tests {
     const MODEL: &str = "  >_ OpenAI Codex (v0.180.0)\n     /home/ana/notes\n\n\n\n\n  Select Model and Effort\n\n  1. GPT-6.2 Sol            Fast, go-to model for coding and everyday work.\n› 2. GPT-6.1 Sol (current)  Previous generation model for coding and everyday\n                            work.\n  3. GPT-6 Luna             Fast and affordable model for easier tasks.\n\n  enter select · esc back\n";
     const STATUS: &str = "› Hi\n\n• Hello.\n\n  >_ Session status                                        v0.180.0\n\n   Overview   Configuration   Session\n\n  Limits:              data not available yet\n\n  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close\n";
 
+    /// In a new home: a picture, and lines above and below the field, which stay.
+    #[test]
+    fn its_very_first_screen_is_at_rest() {
+        let line = "─".repeat(60);
+        let first = format!("\n  >_ OpenAI Codex (v0.180.0)\n     /home/ana/notes\n\n       ⣀⣤⣤⣀\n\n\n{line}\n› Ask Codex to do anything\n{line}\n  GPT-6.1 Sol default · /home/ana/notes\n  ← for agents · ? for shortcuts\n");
+        assert!(here(&first) && typed(&first).is_none());
+        assert_eq!(crate::status::classify(&first).0, crate::proto::Status::Idle);
+        assert_eq!(crate::mode::read(&first), Some("default"));
+        assert_eq!(typed(&first.replace("› Ask Codex to do anything", "› half a\n  thought")).as_deref(), Some("half a\nthought"));
+        let ruled = WORKS.replace("› half a thought", &format!("{line}\n› half a thought")).replace("  on two lines\n", &format!("  on two lines\n{line}"));
+        assert_eq!((works(&ruled), queue(&ruled), typed(&ruled)), (works(WORKS), queue(WORKS), typed(WORKS)));
+        assert!(works(&ruled).is_some() && stopped(&first.replace("⣀⣤⣤⣀", "\n■ Conversation interrupted - tell the model what to do")));
+        // Claude Code draws such lines too, with its own sign.
+        assert!(!here(&first.replace('›', "❯")));
+    }
+
     #[test]
     fn the_screens_of_the_others_are_not_its() {
         for who in ["claude", "agy"] {
@@ -346,6 +381,9 @@ mod tests {
         assert_eq!(q.choices.iter().map(|c| (c.key.as_str(), c.label.as_str())).collect::<Vec<_>>(), [("1", "Yes, proceed"), ("2", "Yes, and don't ask again for commands that start with `touch /home/ana/list.txt`"), ("3", "No, and tell Codex what to do differently")]);
         assert_eq!(q.pointer, 0);
         assert!(MAY.contains(&q.anchor), "the keeper compares it with the screen");
+        let coloured = MAY.replace("\n\n", "\n \n").lines().map(|l| if l.starts_with('›') { format!("{l:<118}") } else { l.to_string() }).collect::<Vec<_>>().join("\n");
+        let there = question(&coloured).unwrap();
+        assert!(coloured.contains(&there.anchor) && there.choices == q.choices && there.text == q.text, "also where the line you are on ends in spaces");
         assert_eq!(classify(MAY), (Status::Waiting, "Would you like to run the following command?".into()));
         assert!(chat::menu(MAY).is_none() && chat::in_the_way("notes", MAY).unwrap().contains("waiting for an answer"));
     }
