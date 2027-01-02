@@ -61,6 +61,10 @@ pub fn classify(screen: &str) -> (Status, String) {
     for l in spinner(screen).iter().chain(lines[below..].iter().rev()) {
         let low = l.to_lowercase();
         if spinner(screen).as_ref() == Some(l) || low.contains("esc to interrupt") || low.contains("esc to cancel") && low.contains('…') {
+            // The line under the message box ("← for agents · esc to interrupt") says that it works, not at what: there it stands in no brackets.
+            if low.split_once("esc to interrupt").is_some_and(|(before, _)| before.matches('(').count() == before.matches(')').count() && !before.contains('…')) {
+                return (Status::Working, "Working".into());
+            }
             // "✻ Thinking… (12s · ↑ 1.2k tokens · esc to interrupt)" -> "Thinking… (12s)"
             let text = strip_box(l);
             let text = text.trim_start_matches(|c: char| !c.is_alphanumeric()).trim();
@@ -202,6 +206,9 @@ mod tests {
         assert_eq!(over("Press esc to interrupt it.", "  ? for shortcuts"), Status::Idle);
         assert_eq!(over("Loading… (esc to cancel)", ""), Status::Idle);
         assert_eq!(over("Hi", "  esc to interrupt"), Status::Working);
+        for under in ["  ← for agents · esc to interrupt", "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← 4 agents"] {
+            assert_eq!(classify(&format!("Hi\n\n{under}\n")), (Status::Working, "Working".into()), "{under}");
+        }
     }
 
     #[test]
