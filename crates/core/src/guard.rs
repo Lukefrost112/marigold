@@ -174,8 +174,8 @@ fn goes_to(to: &str, private: &BTreeSet<String>) -> Result<(), &'static str> {
     let all = crate::client::request_existing(&Request::List).map_err(|_| NO)?.sessions;
     let s = all.iter().find(|s| s.name == to && s.status != Status::Exited && !private.contains(to)).ok_or(NO)?;
     let records = crate::live::read_all(&crate::live::status_dir());
-    // Without Claude's hooks nothing would stop it there.
-    let rec = crate::live::record_for(&records, s).filter(|_| Agent::of(&s.argv) == Agent::Claude).ok_or(NO)?;
+    // Without hooks that can say no, nothing would stop it there.
+    let rec = crate::live::record_for(&records, s).filter(|_| matches!(Agent::of(&s.argv), Agent::Claude | Agent::ChatGPT)).ok_or(NO)?;
     let talk = crate::live::talk(&s.argv, Some(rec));
     if talk.open && talk.now.is_none() && !private.is_empty() { return Err(NO) }
     Ok(())
@@ -194,6 +194,29 @@ pub fn helpers_theirs(pid: u32) -> std::io::Result<()> {
     std::fs::write(m.with_extension("helpers"), b"")?;
     let _ = std::fs::remove_file(m.with_extension("own"));
     Ok(())
+}
+
+/// In a guest's turn: a shell or the like that waits for what is typed into it. Codex types into what runs without asking its hooks, so what
+/// is done in there would be seen by nobody.
+pub fn open_shell(v: &Value, pids: &[u32]) -> Option<Value> {
+    (v["hook_event_name"] == "PreToolUse" && v["tool_name"] == "Bash" && stays_open(v["tool_input"]["command"].as_str()?) && call_is_theirs(v, pids) && !crate::remote::same()).then(|| {
+        json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Marigold: a guest began this turn, and a shell that stays open can't be looked at. Run each command by itself, or a script from a file." } })
+    })
+}
+
+fn stays_open(command: &str) -> bool {
+    const ALL: [&str; 27] = ["bash", "sh", "zsh", "fish", "dash", "ksh", "busybox", "python", "python2", "python3", "ipython", "node", "deno", "bun", "irb", "ruby", "perl", "lua", "php", "psql", "sqlite3", "mysql", "gdb", "script", "expect", "xargs", "su"];
+    command.split([';', '\n', '&', '(', '{']).any(|step| {
+        // Behind a "|" it reads what comes from there.
+        let step = step.split('|').next().unwrap_or("");
+        if step.contains('<') { return false }
+        let mut words = step.split_whitespace().skip_while(|w| w.contains('=') || ["sudo", "env", "exec", "command", "time", "timeout", "nohup", "nice", "then", "do", "else"].contains(w) || w.starts_with(|c: char| c.is_ascii_digit())).map(|w| w.trim_matches(['"', '\'', ')', '}'])).filter(|w| !w.is_empty());
+        let Some(name) = words.next().map(program_of) else { return false };
+        if matches!(name.as_str(), "-s" | "-i") { return true } // sudo -s
+        let args: Vec<&str> = words.collect();
+        let interactive = args.iter().any(|a| matches!(*a, "-i" | "--interactive" | "-"));
+        ALL.contains(&name.as_str()) && (interactive || args.iter().all(|a| a.starts_with('-') && !a.starts_with("-c") && !a.starts_with("-lc") && !a.starts_with("-e") && !a.starts_with("-p") && !a.starts_with("-m") && !["-V", "-v", "--version", "--help", "-h", "--eval"].contains(a)))
+    })
 }
 
 /// Is what this call does a guest's: the turn is theirs, or it is a helper's where they have a say in the helpers ([`helpers_theirs`])?
@@ -922,6 +945,16 @@ mod tests {
     fn trusts(tool: &str, i: Value) -> (Option<&'static str>, Vec<String>) {
         let m = More { folders: vec!["/home/ana/Projects/bridge".into(), "/home/ana/Projects/Two Words".into()], ..Default::default() };
         (stops(tool, &i, Path::new("/home/ana/Projects/bridge"), Path::new("/home/ana"), Some(&m)), m.sends.into_inner())
+    }
+
+    #[test]
+    fn a_shell_that_waits_for_more_is_told_from_one_that_runs_something() {
+        for yes in ["bash", "cd x; python3", "env A=1 node", "bash -i", "python3 -q", "sudo -s", "cat", "sh -", "(bash)", "exec zsh", "bash -l && ls", "timeout 99 bash"] {
+            assert_eq!(stays_open(yes), yes != "cat", "{yes}");
+        }
+        for no in ["bash run.sh", "python3 -c 'print(1)'", "python3 -m http.server", "node -v", "echo ls | bash", "bash < a.sh", "psql -c 'select 1' db", "git status", "bash -lc ls", "echo bash", "ls; echo done", "perl -pe s/a/b/ f"] {
+            assert!(!stays_open(no), "{no}");
+        }
     }
 
     #[test]

@@ -46,7 +46,7 @@ pub struct Conversation {
     /// Started by a program through the Agent SDK (`entrypoint: "sdk-…"`), e.g.
     /// claude-mem's observer, not typed by a person. [`scan`] leaves these out.
     pub automated: bool,
-    /// Claude Code's, or agy's (Gemini) from [`agy_scan`].
+    /// Claude Code's, agy's (Gemini) from [`agy_scan`], or Codex's (ChatGPT) from [`codex_scan`].
     pub agent: Agent,
 }
 
@@ -82,7 +82,7 @@ impl Conversation {
     pub fn live_in<'a>(&self, sessions: &'a [SessionInfo]) -> Option<&'a SessionInfo> {
         sessions.iter().find(|s| {
             s.status != proto::Status::Exited
-                && s.argv.windows(2).any(|w| matches!(w[0].as_str(), "--resume" | "-r" | "--session-id" | "--conversation") && w[1] == self.id)
+                && (Agent::conversation(&s.argv) == Some(&self.id)) | s.argv.windows(2).any(|w| matches!(w[0].as_str(), "--resume" | "-r" | "--session-id" | "--conversation") && w[1] == self.id)
         })
     }
 }
@@ -292,6 +292,66 @@ pub fn agy_scan(history: &Path, brain: &Path) -> Vec<Conversation> {
     });
     all.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.id.cmp(&b.id)));
     all
+}
+
+/// The ChatGPT conversations: Codex keeps one file for each, in a folder for its day. The newest [`CODEX_MAX`]. Left out are those that
+/// another program or a helper of Codex's began, and those in which nothing was said.
+pub fn codex_scan(sessions: &Path) -> Vec<Conversation> {
+    let files = crate::codex::days(sessions).into_iter().flat_map(|d| {
+        let mut f: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect();
+        f.sort_by(|a, b| b.cmp(a));
+        f
+    });
+    let mut all: Vec<Conversation> = files.take(CODEX_MAX).filter_map(|p| codex_file(&p)).collect();
+    all.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.id.cmp(&b.id)));
+    all
+}
+
+const CODEX_MAX: usize = 400;
+
+/// Its beginning says where and by whom, and what was asked first; its end what was asked last.
+fn codex_file(path: &Path) -> Option<Conversation> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let meta = f.metadata().ok()?;
+    let mut head = vec![0; 512 * 1024];
+    let n = read_up_to(&mut f, &mut head);
+    head.truncate(n);
+    let text = String::from_utf8_lossy(&head).into_owned();
+    let record = |l: &str| serde_json::from_str::<Value>(l).ok();
+    let first = record(text.lines().next()?)?;
+    let s = |k: &str| first.pointer(&format!("/payload/{k}")).and_then(Value::as_str);
+    let id = s("id").filter(|i| crate::codex::is_id(i))?.to_string();
+    if s("thread_source").is_some_and(|t| t != "user") || s("source") == Some("exec") || first.pointer("/payload/source").is_some_and(Value::is_object) {
+        return None;
+    }
+    let said = |v: Value| -> Option<String> {
+        let i = v.pointer("/payload/item").filter(|i| i["type"] == "UserMessage")?;
+        let t = i["content"].as_array()?.iter().filter_map(|c| c.get("text")?.as_str()).collect::<Vec<_>>().join(" ");
+        Some(t.trim().to_string()).filter(|t| !t.is_empty())
+    };
+    let asked = |l: &&str| l.contains("\"UserMessage\"");
+    let first_prompt = text.lines().filter(asked).find_map(|l| said(record(l)?))?;
+    let mut end = String::new();
+    if meta.len() > n as u64 {
+        f.seek(SeekFrom::Start(meta.len().saturating_sub(256 * 1024))).ok()?;
+        let mut b = Vec::new();
+        f.take(256 * 1024).read_to_end(&mut b).ok()?;
+        end = String::from_utf8_lossy(&b).into_owned();
+    }
+    let last_prompt = end.lines().rev().chain(text.lines().rev()).filter(asked).find_map(|l| said(record(l)?));
+    Some(Conversation {
+        id,
+        path: path.to_path_buf(),
+        cwd: s("cwd")?.to_string(),
+        title: None,
+        prompts: (meta.len() <= n as u64).then(|| text.lines().filter(asked).count()),
+        first_prompt: Some(first_prompt),
+        last_prompt,
+        modified: meta.modified().ok().and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()),
+        size: meta.len(),
+        automated: false,
+        agent: Agent::ChatGPT,
+    })
 }
 
 fn read_up_to(file: &mut std::fs::File, buf: &mut [u8]) -> usize {
@@ -558,6 +618,27 @@ mod tests {
 
     fn fixtures() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/projects")
+    }
+
+    #[test]
+    fn codex_conversations_are_found_and_helpers_are_not() {
+        let dir = std::env::temp_dir().join(format!("marigold-codex-past-{}", std::process::id()));
+        let day = dir.join("2027/01/02");
+        std::fs::create_dir_all(&day).unwrap();
+        let real = include_str!("../tests/fixtures/codex/rollout.jsonl");
+        let id = "01a2d612-aaaa-7171-b25a-000000000001";
+        std::fs::write(day.join(format!("rollout-2027-01-02T12-00-00-{id}.jsonl")), real).unwrap();
+        std::fs::write(day.join("rollout-2027-01-02T12-00-01-b.jsonl"), real.replace("\"thread_source\": \"user\"", "\"thread_source\": \"subagent\"")).unwrap();
+        std::fs::write(day.join("rollout-2027-01-02T12-00-02-c.jsonl"), real.lines().next().unwrap()).unwrap();
+        std::fs::write(day.join("rollout-2027-01-02T12-00-03-d.jsonl"), "{\"half").unwrap();
+        let got = codex_scan(&dir);
+        assert_eq!(got.len(), 1, "a helper's, an empty one and a broken one are left out");
+        let c = &got[0];
+        assert_eq!((c.id.as_str(), c.cwd.as_str(), c.agent, c.prompts), (id, "/home/ana/notes", Agent::ChatGPT, Some(2)));
+        assert_eq!((c.label(), c.last_prompt.as_deref()), ("Make a list", Some("And now this")));
+        let s = SessionInfo { argv: Agent::ChatGPT.argv(Some(id)), ..Default::default() };
+        assert!(c.live_in(std::slice::from_ref(&s)).is_some());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

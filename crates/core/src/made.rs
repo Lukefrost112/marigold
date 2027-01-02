@@ -150,12 +150,7 @@ impl Known {
 
 fn conversation(s: &SessionInfo, records: &HashMap<String, crate::live::HookRecord>) -> Option<PathBuf> {
     let id = crate::live::record_for(records, s).and_then(|r| r.session_id.clone()).or_else(|| Agent::conversation(&s.argv).map(str::to_string))?;
-    match Agent::of(&s.argv) {
-        Agent::Claude => Some(transcript::session_file(&s.cwd, &id)),
-        Agent::Gemini => Some(transcript::agy_file(&id)),
-        _ => None,
-    }
-    .filter(|p| p.is_file())
+    transcript::file_of(Agent::of(&s.argv), &s.cwd, &id).filter(|p| p.is_file())
 }
 
 /// `marigold made`: of every session in the list, the newest first.

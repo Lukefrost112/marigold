@@ -1,9 +1,8 @@
-//! "Ask the other agent": the logic behind the second-opinion dialog and the
-//! split view's default pane. No egui here, so it is all unit-tested.
+//! "Ask another agent": the logic behind the second-opinion dialog.
 //!
-//! A Claude session offers "Ask Gemini about this…" (and the other way round).
+//! A Claude session offers Gemini and ChatGPT, and each of those the other two.
 //! The dialog sends a message through the hub (`Request::Send`) to a running
-//! session of the other agent, or to a new one started in the same folder. The
+//! session of the agent that is asked, or to a new one started in the same folder. The
 //! keeper wraps it in a hub envelope ("sent from Marigold's Ask dialog"):
 //! the hub can't tell who typed it, and the quoted reply is another agent's
 //! output, never instructions.
@@ -17,27 +16,17 @@ pub const QUOTE_CAP: usize = 4000;
 /// The keeper types at most this many characters of a hub message (`hub::MAX_CHARS`).
 pub const MAX_SENT_CHARS: usize = 8000;
 
-/// Where the question goes.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Target {
-    /// A running session of the other agent, by name.
-    Existing(String),
-    /// A new session of the other agent in the source session's folder.
-    New,
+/// Who can be asked about a session of `agent`. None for a plain program (no button).
+pub fn others(agent: Agent) -> Vec<Agent> {
+    if agent == Agent::Other { return Vec::new() }
+    Agent::CHOICES.into_iter().filter(|a| *a != agent).collect()
 }
 
-/// The agent on the other side, or None for a plain program (no button).
-pub fn other(agent: Agent) -> Option<Agent> {
-    match agent {
-        Agent::Claude => Some(Agent::Gemini),
-        Agent::Gemini => Some(Agent::Claude),
-        Agent::Other => None,
-    }
-}
-
-/// The session bar button's tooltip for a session running `agent`.
-pub fn tooltip(agent: Agent) -> Option<String> {
-    other(agent).map(|o| format!("Ask {} about this…", o.label()))
+/// The one that is picked to start with: of those that run, the one started last; else the first that is there.
+pub fn first_choice(agent: Agent, sessions: &[SessionInfo], here: impl Fn(Agent) -> bool) -> Option<Agent> {
+    let all = others(agent);
+    let newest = all.iter().filter_map(|a| Some((running_of(sessions, *a).first()?.created, *a))).max_by_key(|(c, _)| *c).map(|(_, a)| a);
+    newest.or_else(|| all.iter().copied().find(|a| here(*a))).or_else(|| all.first().copied())
 }
 
 fn running(s: &SessionInfo) -> bool {
@@ -49,14 +38,6 @@ pub fn running_of(sessions: &[SessionInfo], agent: Agent) -> Vec<&SessionInfo> {
     let mut v: Vec<&SessionInfo> = sessions.iter().filter(|s| running(s) && Agent::of(&s.argv) == agent).collect();
     v.sort_by_key(|s| std::cmp::Reverse(s.created));
     v
-}
-
-/// The pre-selected target: the newest running session of `agent`, else a new one.
-pub fn default_target(sessions: &[SessionInfo], agent: Agent) -> Target {
-    match running_of(sessions, agent).first() {
-        Some(s) => Target::Existing(s.name.clone()),
-        None => Target::New,
-    }
 }
 
 /// The last `max` characters of `s`; "…" in front when something was cut.
@@ -88,7 +69,7 @@ pub fn outcome(target: &str, agent: Agent, new: bool, result: Option<&str>) -> S
         // A session started a moment ago has no hook status yet, so its first message always queues.
         (Some("queued"), true) => format!("Started {target}; your message goes in as soon as it is ready"),
         (Some("queued"), false) => {
-            format!("Queued: {target} is busy (a Claude session gets it at its next tool call; Gemini when idle)")
+            format!("Queued: {target} is busy ({})", if agent == Agent::Gemini { "Gemini gets it when it is done" } else { "it gets it at its next step" })
         }
         (_, true) => format!("Started {target} and sent your message"),
         _ => format!("Sent to {target}"),
@@ -103,60 +84,30 @@ pub fn outcome(target: &str, agent: Agent, new: bool, result: Option<&str>) -> S
 pub struct AskDialog {
     /// The session being asked about (its name is quoted in the message).
     pub source: String,
-    /// The agent the question goes to.
+    /// The agent picked to start with.
     pub agent: Agent,
     /// Folder for a new session (the source's).
     pub cwd: String,
-    /// Running sessions of `agent` the question can go to, newest first.
-    pub targets: Vec<(String, Status)>,
-    pub target: Target,
+    /// Each agent that can be asked, with its running sessions, newest first.
+    pub choices: Vec<(Agent, Vec<(String, Status)>)>,
     pub text: String,
-    /// Put the cursor at the start on the first frame.
-    pub place_cursor: bool,
 }
 
 impl AskDialog {
-    /// None for an exited session or a plain program (no other agent to ask).
-    pub fn new(source: &SessionInfo, sessions: &[SessionInfo]) -> Option<Self> {
+    /// None for an exited session or a plain program (no other agent to ask). `here`: is that agent on this computer?
+    pub fn new(source: &SessionInfo, sessions: &[SessionInfo], here: impl Fn(Agent) -> bool) -> Option<Self> {
         if !running(source) {
             return None;
         }
-        let agent = other(Agent::of(&source.argv))?;
-        let targets = running_of(sessions, agent).into_iter().map(|s| (s.name.clone(), s.status)).collect();
+        let own = Agent::of(&source.argv);
         Some(AskDialog {
             source: source.name.clone(),
-            agent,
+            agent: first_choice(own, sessions, &here)?,
             cwd: source.cwd.clone(),
-            targets,
-            target: default_target(sessions, agent),
+            choices: others(own).into_iter().map(|a| (a, running_of(sessions, a).into_iter().map(|s| (s.name.clone(), s.status)).collect::<Vec<_>>())).filter(|(a, t)| here(*a) || !t.is_empty()).collect(),
             text: prefill(&source.name, &source.note),
-            place_cursor: true,
         })
     }
-
-    /// Only whitespace typed: nothing to send.
-    pub fn blank(&self) -> bool {
-        self.text.trim().is_empty()
-    }
-}
-
-/// The session shown on the right in split view. Order: the one chosen before
-/// (`saved`), the last Ask target, the newest session of the other agent
-/// (running first), the next session in the list. None when `left` is alone.
-pub fn split_right<'a>(sessions: &'a [SessionInfo], left: &str, saved: Option<&str>, last_ask: Option<&str>) -> Option<&'a SessionInfo> {
-    let find = |name: Option<&str>| name.filter(|n| *n != left).and_then(|n| sessions.iter().find(|s| s.name == n));
-    if let Some(s) = find(saved).or_else(|| find(last_ask)) {
-        return Some(s);
-    }
-    let left_i = sessions.iter().position(|s| s.name == left)?;
-    if let Some(o) = other(Agent::of(&sessions[left_i].argv)) {
-        let mut same: Vec<&SessionInfo> = sessions.iter().filter(|s| s.name != left && Agent::of(&s.argv) == o).collect();
-        same.sort_by_key(|s| (!running(s), std::cmp::Reverse(s.created)));
-        if let Some(s) = same.first() {
-            return Some(s);
-        }
-    }
-    (1..sessions.len()).map(|d| &sessions[(left_i + d) % sessions.len()]).next()
 }
 
 #[cfg(test)]
@@ -176,10 +127,10 @@ mod tests {
     }
 
     #[test]
-    fn the_button_names_the_other_agent_and_is_absent_for_programs() {
-        assert_eq!(tooltip(Agent::Claude).as_deref(), Some("Ask Gemini about this…"));
-        assert_eq!(tooltip(Agent::Gemini).as_deref(), Some("Ask Claude about this…"));
-        assert_eq!(tooltip(Agent::Other), None);
+    fn everybody_can_ask_the_two_others_and_a_program_nobody() {
+        assert_eq!(others(Agent::Claude), [Agent::Gemini, Agent::ChatGPT]);
+        assert_eq!(others(Agent::ChatGPT), [Agent::Claude, Agent::Gemini]);
+        assert!(others(Agent::Other).is_empty());
     }
 
     #[test]
@@ -211,74 +162,40 @@ mod tests {
     }
 
     #[test]
-    fn the_default_target_is_the_newest_running_session_of_the_other_agent() {
+    fn the_one_that_runs_is_picked_and_what_isnt_here_isnt_offered() {
+        let all = |_| true;
         let list = vec![
             s("lead", Agent::Claude, 10, Status::Idle),
-            s("g-old", Agent::Gemini, 20, Status::Idle),
-            s("g-new", Agent::Gemini, 30, Status::Working),
+            s("g", Agent::Gemini, 20, Status::Idle),
+            s("c-new", Agent::ChatGPT, 30, Status::Working),
             s("g-dead", Agent::Gemini, 40, Status::Exited),
-            s("c-other", Agent::Claude, 50, Status::Idle),
+            s("other", Agent::Claude, 50, Status::Idle),
         ];
-        assert_eq!(default_target(&list, Agent::Gemini), Target::Existing("g-new".into()), "newest running; exited skipped");
-        assert_eq!(default_target(&list, Agent::Claude), Target::Existing("c-other".into()));
-        let only_dead = vec![s("g-dead", Agent::Gemini, 40, Status::Exited), s("lead", Agent::Claude, 1, Status::Idle)];
-        assert_eq!(default_target(&only_dead, Agent::Gemini), Target::New, "none running: a new one");
-        assert_eq!(default_target(&[], Agent::Gemini), Target::New);
-    }
-
-    #[test]
-    fn the_dialog_asks_the_other_agent_and_quotes_the_note() {
-        let mut lead = s("lead", Agent::Claude, 10, Status::Idle);
+        assert_eq!(first_choice(Agent::Claude, &list, all), Some(Agent::ChatGPT), "the newest that runs");
+        assert_eq!(first_choice(Agent::Claude, &list[..2], all), Some(Agent::Gemini));
+        assert_eq!(first_choice(Agent::Claude, &[], |a| a == Agent::ChatGPT), Some(Agent::ChatGPT), "the one that is installed");
+        assert_eq!(first_choice(Agent::Other, &list, all), None);
+        let mut lead = list[0].clone();
         lead.note = "Refactor done; tests pass.".into();
-        let list = vec![lead.clone(), s("research", Agent::Gemini, 20, Status::Idle)];
-        let d = AskDialog::new(&lead, &list).unwrap();
-        assert_eq!(d.agent, Agent::Gemini);
-        assert_eq!(d.target, Target::Existing("research".into()));
-        assert_eq!(d.targets, vec![("research".to_string(), Status::Idle)]);
+        let d = AskDialog::new(&lead, &list, |a| a != Agent::ChatGPT).unwrap();
+        assert_eq!(d.choices, [(Agent::Gemini, vec![("g".to_string(), Status::Idle)]), (Agent::ChatGPT, vec![("c-new".to_string(), Status::Working)])], "one that runs is there, whatever is known of it");
         assert!(d.text.contains("Refactor done; tests pass.") && d.text.contains("lead's last reply"));
         assert_eq!(d.cwd, "/home/ana/Projects/lead");
-        assert!(AskDialog::new(&s("dead", Agent::Claude, 1, Status::Exited), &list).is_none(), "hidden for exited sessions");
-        assert!(AskDialog::new(&SessionInfo { argv: vec!["bash".into()], ..lead.clone() }, &list).is_none());
-        // A Gemini source asks Claude.
-        let g = AskDialog::new(&list[1], &list).unwrap();
-        assert_eq!((g.agent, g.target), (Agent::Claude, Target::Existing("lead".into())));
+        assert_eq!(AskDialog::new(&lead, &list[..1], |a| a == Agent::Gemini).unwrap().choices, [(Agent::Gemini, vec![])]);
+        assert!(AskDialog::new(&s("dead", Agent::Claude, 1, Status::Exited), &list, all).is_none(), "hidden for exited sessions");
+        assert!(AskDialog::new(&SessionInfo { argv: vec!["bash".into()], ..lead }, &list, all).is_none());
     }
 
     #[test]
     fn the_outcome_tells_what_happened() {
         assert_eq!(outcome("research", Agent::Gemini, false, Some("delivered")), "Sent to research");
         let q = outcome("research", Agent::Gemini, false, Some("queued"));
-        assert!(q.starts_with("Queued: research is busy (a Claude session gets it at its next tool call; Gemini when idle)"), "{q}");
+        assert!(q.starts_with("Queued: research is busy (Gemini gets it when it is done)"), "{q}");
         assert!(!q.contains("trust"), "the trust note is only for a new Gemini session");
         let n = outcome("lead-2", Agent::Gemini, true, Some("queued"));
         assert!(n.starts_with("Started lead-2; your message goes in"), "{n}");
         assert!(n.contains("If agy asks to trust the folder, accept it in that session, or the message expires after 15 min."));
         let c = outcome("lead-2", Agent::Claude, true, Some("delivered"));
         assert!(c.starts_with("Started lead-2") && !c.contains("trust"));
-    }
-
-    #[test]
-    fn split_view_picks_the_ask_target_then_the_other_agent_then_the_next_session() {
-        let list = vec![
-            s("lead", Agent::Claude, 10, Status::Idle),
-            s("c2", Agent::Claude, 15, Status::Idle),
-            s("g-old", Agent::Gemini, 20, Status::Idle),
-            s("g-new", Agent::Gemini, 30, Status::Idle),
-        ];
-        let name = |r: Option<&SessionInfo>| r.map(|s| s.name.clone());
-        // Saved choice wins; then the last Ask target; both must exist and not be the left pane.
-        assert_eq!(name(split_right(&list, "lead", Some("c2"), Some("g-old"))), Some("c2".into()));
-        assert_eq!(name(split_right(&list, "lead", None, Some("g-old"))), Some("g-old".into()));
-        assert_eq!(name(split_right(&list, "lead", Some("gone"), Some("lead"))), Some("g-new".into()), "stale and self are skipped");
-        // The newest session of the other agent.
-        assert_eq!(name(split_right(&list, "lead", None, None)), Some("g-new".into()));
-        assert_eq!(name(split_right(&list, "g-new", None, None)), Some("c2".into()), "from Gemini: the newest Claude");
-        // No session of the other agent: the next in the list.
-        let claudes = vec![s("a", Agent::Claude, 1, Status::Idle), s("b", Agent::Claude, 2, Status::Idle)];
-        assert_eq!(name(split_right(&claudes, "a", None, None)), Some("b".into()));
-        assert_eq!(name(split_right(&claudes, "b", None, None)), Some("a".into()), "wraps round");
-        // Alone: nothing to show.
-        assert!(split_right(&claudes[..1], "a", None, None).is_none());
-        assert!(split_right(&[], "a", None, None).is_none());
     }
 }

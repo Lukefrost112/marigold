@@ -311,7 +311,8 @@ impl Keeper {
         // One lock for paste + pause + Enter, so no keystroke from an attached
         // terminal can land inside the message.
         let mut w = writer.lock().unwrap();
-        w.write_all(&crate::hub::paste_bytes(message))?;
+        let codex = self.get(to).is_some_and(|(s, _)| crate::agent::Agent::of(&s.lock().unwrap().argv) == crate::agent::Agent::ChatGPT);
+        w.write_all(&crate::hub::paste_bytes(&if codex { crate::codex::message(message) } else { message.to_string() }))?;
         w.flush()?;
         // Give the program a moment to take in the paste before Enter.
         std::thread::sleep(Duration::from_millis(400));
@@ -347,7 +348,8 @@ impl Keeper {
             bail!("{name} is waiting for an answer: answer its question first");
         }
         if enter {
-            w.write_all(&crate::hub::paste_bytes(text))?;
+            let codex = crate::agent::Agent::of(&session.lock().unwrap().argv) == crate::agent::Agent::ChatGPT;
+            w.write_all(&crate::hub::paste_bytes(&if codex { crate::codex::message(text) } else { text.to_string() }))?;
             w.flush()?;
             std::thread::sleep(Duration::from_millis(400));
             w.write_all(b"\r")?;

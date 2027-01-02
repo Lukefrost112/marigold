@@ -1,7 +1,8 @@
 //! A Claude Code conversation, read from its transcript file (one JSON record
 //! per line): prompts, replies, tool calls paired with their results. Antigravity's
 //! `agy` (Gemini) writes one too ([`agy_file`]); its records are told apart by their
-//! `step_index` and turned into the same items ([`Transcript::agy`]).
+//! `step_index` and turned into the same items ([`Transcript::agy`]). So are those of Codex
+//! (ChatGPT, [`crate::codex::file`]), told apart by their `payload` ([`Transcript::codex`]).
 //!
 //! The format is Claude Code's own and can change in any release, so parsing is
 //! defensive: unknown records are skipped, a half-written last line is ignored,
@@ -178,6 +179,11 @@ impl Transcript {
             self.bad_lines += 1;
             return false;
         };
+        if let Some(p) = v.get("payload") {
+            let before = (self.items.len(), self.results());
+            self.codex(&v, p);
+            return before != (self.items.len(), self.results());
+        }
         if v.get("step_index").is_some() && v.get("source").is_some() {
             let before = (self.items.len(), self.results());
             self.agy(&v);
@@ -494,6 +500,107 @@ impl Transcript {
     }
 }
 
+impl Transcript {
+    /// One record of Codex's `rollout-….jsonl`: `{timestamp, type, payload}`. What was said and done is in the `item_completed` events,
+    /// whole and once. The `response_item`s beside them are what the model got: the same again, with texts that nobody wrote.
+    fn codex(&mut self, v: &Value, p: &Value) {
+        if let Some(ms) = v.get("timestamp").and_then(Value::as_str).and_then(parse_iso_ms) {
+            self.first_ms.get_or_insert(ms);
+            self.last_ms = Some(self.last_ms.map_or(ms, |l| l.max(ms)));
+        }
+        let kind = |v: &Value| v.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+        match (kind(v).as_str(), kind(p).as_str()) {
+            ("turn_context", _) => if let Some(m) = p.get("model").and_then(Value::as_str).filter(|m| !m.is_empty()) { self.answers(m, false) },
+            ("token_usage_record", _) => self.spent += p.pointer("/usage/output_tokens").and_then(Value::as_u64).unwrap_or(0),
+            ("event_msg", "task_started") => self.spent = 0,
+            ("event_msg", "turn_aborted") if p.get("reason").and_then(Value::as_str) == Some("interrupted") => self.items.push(Item::Note(Text::new("Request interrupted by user"))),
+            ("event_msg", "error") => if let Some(m) = p.get("message").and_then(Value::as_str) { self.items.push(Item::Note(Text::new(&crate::live::first_line(m, 200)))) },
+            ("event_msg", "item_completed") => if let Some(i) = p.get("item") { self.codex_item(i) },
+            _ => {}
+        }
+    }
+
+    fn codex_item(&mut self, i: &Value) {
+        let s = |k: &str| i.get(k).and_then(Value::as_str).unwrap_or("");
+        let list = |k: &str| i.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let words = || list("content").iter().filter_map(|c| c.get("text")?.as_str()).collect::<Vec<_>>().join("\n");
+        let failed = || matches!(s("status"), "failed" | "declined") || i.get("error").is_some_and(|e| !e.is_null());
+        match s("type") {
+            "UserMessage" => {
+                let was = self.items.len();
+                self.user_text(&words());
+                let pics: Vec<String> = list("content").iter().filter_map(|c| c.get("path")?.as_str()).map(str::to_owned).collect();
+                if was < self.items.len() && !pics.is_empty() { self.pictures(pics) }
+            }
+            "AgentMessage" | "Plan" => {
+                let text = if s("type") == "Plan" { s("text").to_string() } else { words() };
+                if !text.trim().is_empty() { self.items.push(Item::Reply(Text::new(text.trim()))) }
+            }
+            "CommandExecution" => {
+                let command: Vec<&str> = list("command").iter().filter_map(Value::as_str).collect();
+                // ["/usr/bin/bash", "-lc", "ls -la"]: how it is run is always the same.
+                let line = match command[..] { [_, "-lc" | "-c", line] => line.to_string(), _ => command.join(" ") };
+                if !crate::doing::only(&line) {
+                    self.done(s("id"), "Bash", serde_json::json!({ "command": line }), s("aggregated_output"), failed() || i.get("exit_code").and_then(Value::as_i64).is_some_and(|c| c != 0));
+                }
+            }
+            // One call can change many files: one step for each.
+            "FileChange" => {
+                let text = if failed() { s("stderr") } else { "" };
+                for (n, (path, c)) in i.get("changes").and_then(Value::as_object).into_iter().flatten().enumerate() {
+                    let (name, input) = codex_change(path, c);
+                    let id = format!("{}-{n}", s("id"));
+                    self.done(&id, name, input, text, failed());
+                    if let (Some(d), Some(&at)) = (c.get("unified_diff").and_then(Value::as_str), self.open.get(&id)) && let Some(Item::Tool(t)) = self.items.get_mut(at) {
+                        let lines: Vec<&str> = d.lines().filter(|l| !l.starts_with("@@") && !l.starts_with("--- ") && !l.starts_with("+++ ") && !l.starts_with('\\')).collect();
+                        let count = |sign| lines.iter().filter(|l| l.starts_with(sign)).count();
+                        t.lines = Some((count('+'), count('-')));
+                        t.detail = Text::new(&lines.iter().map(|l| format!("{l}\n")).collect::<String>());
+                    }
+                }
+            }
+            "McpToolCall" => {
+                let said = i.pointer("/result/content").or_else(|| i.pointer("/result/Ok/content")).and_then(Value::as_array).into_iter().flatten().filter_map(|c| c.get("text")?.as_str()).collect::<Vec<_>>().join("\n");
+                let input = i.get("arguments").cloned().unwrap_or(Value::Null);
+                self.done(s("id"), &format!("mcp__{}__{}", s("server"), s("tool")), input, &said, failed());
+            }
+            "WebSearch" => self.done(s("id"), "WebSearch", serde_json::json!({ "query": s("query") }), "", false),
+            "ContextCompaction" => self.items.push(Item::Note(Text::new("Earlier conversation summarised"))),
+            _ => {}
+        }
+    }
+
+    /// A step that is written down when it is over.
+    fn done(&mut self, id: &str, name: &str, input: Value, result: &str, error: bool) {
+        if self.open.contains_key(id) { return }
+        self.open.insert(id.into(), self.items.len());
+        let (files, made) = outputs(name, &input);
+        self.items.push(Item::Tool(ToolCall { id: id.into(), name: name.into(), summary: summarize(name, &input), detail: Text::new(&detail(&input)), lines: lines(&input), files, made, result: None }));
+        self.tool_result(&serde_json::json!({ "tool_use_id": id, "content": result, "is_error": error }));
+    }
+}
+
+/// What Codex did to a file, as the tool of Claude Code that does the same.
+fn codex_change(path: &str, c: &Value) -> (&'static str, Value) {
+    let text = c.get("content").and_then(Value::as_str).unwrap_or("");
+    match c.get("type").and_then(Value::as_str) {
+        Some("add") => ("Write", serde_json::json!({ "file_path": path, "content": text })),
+        Some("delete") => ("Edit", serde_json::json!({ "file_path": path, "old_string": text, "new_string": "" })),
+        _ => ("Edit", serde_json::json!({ "file_path": c.get("move_path").and_then(Value::as_str).unwrap_or(path) })),
+    }
+}
+
+/// The file of conversation `id` of a session of `agent` that runs in `cwd`. It may not be there.
+pub fn file_of(agent: crate::agent::Agent, cwd: &str, id: &str) -> Option<PathBuf> {
+    use crate::agent::Agent;
+    match agent {
+        Agent::Claude => Some(session_file(cwd, id)),
+        Agent::Gemini => Some(agy_file(id)),
+        Agent::ChatGPT => crate::codex::file(id),
+        Agent::Other => None,
+    }
+}
+
 /// agy's tool call as Claude Code's tools where they are the same (a command, a file read, written or changed,
 /// a web search), so they look the same in the chat; the others by their own name, with agy's one-line summary.
 fn agy_tool(call: &Value) -> (String, Value) {
@@ -723,6 +830,40 @@ fn agent_file_in(session: &Path, file: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_codex_conversation_becomes_the_same_items() {
+        // Written by hand after what Codex 0.180 writes.
+        let t = Transcript::from_text(include_str!("../tests/fixtures/codex/rollout.jsonl"));
+        let kinds: Vec<String> = t.items.iter().map(|i| match i {
+            Item::Prompt(s) => format!("prompt {}", s.text.text),
+            Item::Message(s) => format!("message {} {:?}", s.text.text, s.pics),
+            Item::Reply(x) => format!("reply {}", x.text),
+            Item::Note(x) => format!("note {}", x.text),
+            Item::Tool(c) => format!("{} {} {:?} {}", c.name, c.summary, c.lines, c.result.as_ref().is_some_and(|r| r.error)),
+            Item::Switched(s) => format!("{} > {}", s.from, s.to),
+            Item::Advice(_) => "advice".into(),
+        }).collect();
+        assert_eq!(kinds, [
+            "prompt Make a list",
+            "reply I will look first.",
+            "Bash ls -la None false",
+            "Bash false None true",
+            "Write list.txt Some((2, 0)) false",
+            "Edit notes.txt Some((2, 1)) false",
+            "mcp__marigold__list_agents  None false",
+            "reply Done.",
+            "gpt-6.1-sol > gpt-6.2-sol",
+            "message And now this [\"/home/ana/a.png\"]",
+            "note Request interrupted by user",
+            "note Earlier conversation summarised",
+        ]);
+        let Some(Item::Tool(edit)) = t.items.iter().find(|i| matches!(i, Item::Tool(c) if c.name == "Edit")) else { panic!() };
+        assert_eq!(edit.detail.text, " one\n-two\n+2\n+3\n");
+        let Some(Item::Tool(ls)) = t.items.get(2) else { panic!() };
+        assert_eq!(ls.result.as_ref().unwrap().text.text, "list.txt");
+        assert_eq!((t.model.as_deref(), t.spent), (Some("gpt-6.2-sol"), 7), "counted since the last turn began");
+    }
 
     #[test]
     fn the_advisor_is_asked_and_answers() {

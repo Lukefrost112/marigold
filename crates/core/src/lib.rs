@@ -16,6 +16,8 @@ pub mod before;
 pub mod bridge;
 pub mod chat;
 pub mod client;
+pub mod codex;
+pub mod codex_usage;
 pub mod gemini_usage;
 pub mod heavy;
 pub mod helpers;

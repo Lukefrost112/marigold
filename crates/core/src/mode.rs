@@ -1,5 +1,5 @@
-//! What an agent may do without asking: its permission mode. Claude Code and agy (Gemini) both say it under their
-//! prompt and both go to the next one with Shift+Tab. Which ones a session has, and in what order, differs: Claude's
+//! What an agent may do without asking: its permission mode. Claude Code, agy (Gemini) and Codex (ChatGPT) say it under their
+//! prompt and go to the next one with Shift+Tab. Which ones a session has, and in what order, differs: Claude's
 //! has no plan mode where `/plan` opens its sidebar (2.1.346 and later, 110 columns or more). So the key is pressed once,
 //! the screen is read, and so on. Over a question Shift+Tab can mean yes: it goes only with the prompt's own last lines
 //! on the screen, which are gone then.
@@ -33,6 +33,9 @@ pub(crate) fn under_the_box(screen: &str) -> Option<String> {
 fn look(screen: &str) -> Option<Shown> {
     if crate::chat::in_the_way("", screen).is_some() {
         return None;
+    }
+    if crate::codex::here(screen) {
+        return crate::codex::mode(screen).map(|(mode, under)| Shown { mode: Some(mode), under, bare: false });
     }
     let raw: Vec<&str> = screen.lines().collect();
     let lines: Vec<&str> = raw.iter().map(|l| l.trim_end()).collect();

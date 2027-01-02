@@ -450,7 +450,7 @@ impl Tail {
         self.queue.see(screen);
     }
 
-    /// The same for agy: all of its queue comes from its screen; none when it isn't at work.
+    /// The same for agy and Codex: all of their queue comes from the screen; none when it isn't at work.
     pub fn see_agy(&mut self, screen: Option<&str>) {
         self.queue.on_screen = screen.map(agy_queue).unwrap_or_default();
     }
@@ -556,6 +556,9 @@ fn numbered(line: &str) -> Option<(u32, &str)> {
 /// in a reply is not a question). Only meaningful while the session waits: the
 /// empty prompt line has a "❯" too.
 pub fn question(screen: &str) -> Option<Question> {
+    if crate::codex::here(screen) {
+        return crate::codex::question(screen);
+    }
     let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
     let keys = agy_keys(&lines).map_or("", |i| lines[i]);
     if let Some(q) = agy_write(screen, keys) {
@@ -779,7 +782,7 @@ fn part_of(l: &str) -> bool {
 impl Menu {
     /// Only a part of it fits on the screen: of its list, or without its keys.
     pub fn is_part(&self) -> bool {
-        self.text.lines().any(part_of) || !self.hint.contains("esc ") && !self.hint.contains("↑/↓")
+        self.text.lines().any(|l| part_of(l) || matches!(l.trim(), "↓" | "↑")) || !self.hint.contains("esc ") && !self.hint.contains("↑/↓")
     }
 }
 
@@ -892,6 +895,9 @@ let part = shown.iter().any(|l| part_of(l));
 /// agy's queue: "▸ the message" for each, right above its prompt, the last with how to send them now, or that it does.
 /// A long one is cut ("...").
 pub fn agy_queue(screen: &str) -> Vec<String> {
+    if crate::codex::here(screen) {
+        return crate::codex::queue(screen);
+    }
     const NOW: &str = "(alt+m to send immediately)";
     let lines: Vec<&str> = screen.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
     let Some(bottom) = lines.iter().rposition(|l| l.starts_with("────")) else { return Vec::new() };
@@ -911,6 +917,9 @@ pub fn agy_queue(screen: &str) -> Vec<String> {
 pub const AGY_UNKNOWN: &str = "> Unknown command: ";
 
 pub fn menu(screen: &str) -> Option<Menu> {
+    if crate::codex::here(screen) {
+        return crate::codex::menu(screen);
+    }
     if let Some(m) = agy_panel(screen) {
         return Some(m);
     }
@@ -960,6 +969,12 @@ pub fn menu(screen: &str) -> Option<Menu> {
 
 /// Why nothing may be typed as a message now, in words.
 pub fn in_the_way(name: &str, screen: &str) -> Option<String> {
+    if crate::codex::here(screen) {
+        return match crate::codex::menu(screen) {
+            Some(m) => Some(menu_in_the_way(name, &m)),
+            None => crate::codex::question(screen).map(|_| format!("{name} is waiting for an answer: answer its question first")),
+        };
+    }
     if shell_line(screen).is_some() {
         return Some(format!("{name} has a shell command standing in its prompt, and a message would be added to it. Send or delete it in the terminal first."));
     }
@@ -989,6 +1004,9 @@ fn shell_line(screen: &str) -> Option<String> {
 
 /// What stands in Claude's prompt, not sent. Its lines are the screen's, and a longer paste is only "[Pasted text #2 +3 lines]" there.
 fn typed(screen: &str) -> Option<String> {
+    if crate::codex::here(screen) {
+        return crate::codex::typed(screen);
+    }
     let lines: Vec<&str> = screen.lines().map(str::trim_end).collect();
     let top = prompt_box(&lines)?;
     let own: Vec<&str> = lines[top + 1..].iter().take_while(|l| !l.trim_start().starts_with("────")).map(|l| l.trim_start_matches('❯').trim()).collect();
@@ -999,8 +1017,17 @@ fn typed(screen: &str) -> Option<String> {
 /// with 2.1.358: "…about boats.Say only: hi"), and so does a "!" command: it is taken out again. A message is given back, as the
 /// screen has it ([`given_back`] knows its real words).
 pub fn stop(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, Option<&str>) -> Result<()>) -> Result<Option<String>> {
-    let own = typed(&screen()?).is_some();
-    keys("\x1b", None)?;
+    let first = screen()?;
+    let own = typed(&first).is_some();
+    // Codex at rest takes an Esc as "change my last message": it goes only while it says that it works.
+    if crate::codex::here(&first) {
+        if crate::codex::works(&first).is_none() {
+            return Ok(None);
+        }
+        keys("\x1b", Some("esc to interrupt)"))?;
+    } else {
+        keys("\x1b", None)?;
+    }
     if own {
         return Ok(None); // somebody was typing it: theirs
     }
@@ -1112,12 +1139,35 @@ pub fn close_menu(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnM
     if menu(&screen()?).is_some() { bail!("the menu doesn't close: close it in the terminal") } else { Ok(()) }
 }
 
+/// A command that Codex doesn't know stays in its message field, with the cursor at its beginning: to its end, and out. Which one it was.
+pub fn unknown_to_codex(mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, &str) -> Result<()>) -> Result<Option<String>> {
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let now = screen()?;
+        if menu(&now).is_some() {
+            return Ok(None);
+        }
+        let Some(left) = crate::codex::typed(&now).filter(|t| t.starts_with('/') && !t.contains('\n')) else { continue };
+        let Some(said) = now.lines().rev().find(|l| l.starts_with("• Unrecognized command ")) else { continue };
+        let name = left.split_whitespace().next().unwrap_or("/").to_string();
+        if !said.contains(&name) {
+            continue;
+        }
+        // Ctrl+E, Ctrl+U.
+        keys("\x05\x15", &left)?;
+        return Ok(Some(name));
+    }
+    Ok(None)
+}
+
 /// What a running session shows. The keeper keeps the last screen of a program
 /// that has exited, menu and all: that one is empty here.
 /// A person's message. A keeper of before an update can take something said in the talk for a question, and then it takes no message. It has
 /// looked for unsent text before it says so; whether something is asked is read from the screen here ([`question`]).
 pub fn say(name: &str, text: &str) -> Result<()> {
     use crate::proto::Request;
+    let codex = live_screen(name).is_ok_and(|s| crate::codex::here(&s));
+    let text = &if codex { crate::codex::message(text) } else { text.to_string() };
     let Err(e) = crate::client::request(&Request::Input { name: name.into(), text: text.into(), enter: true, expect: None }) else { return Ok(()) };
     let screen = if format!("{e:#}").contains("answer its question first") { live_screen(name)? } else { return Err(e) };
     let Some(under) = crate::mode::under_the_box(&screen).filter(|_| question(&screen).is_none() && in_the_way(name, &screen).is_none()) else { return Err(e) };
@@ -1165,7 +1215,7 @@ fn answer_in(read: impl Fn(&str) -> Option<Question>, seen: &Question, index: us
         }
         // The first question after its mode was changed only moves its pointer there (2.1.358, every time). Not where words are to be
         // written: there the pointer is all that a number does.
-        let says = !own_words(&choice.label) && (!choice.detail.is_empty() || (choice.label.starts_with("Yes") || choice.label.starts_with("No")) && !choice.label.contains("tell Claude"));
+        let says = !own_words(&choice.label) && (!choice.detail.is_empty() || (choice.label.starts_with("Yes") || choice.label.starts_with("No")) && !choice.label.contains("tell C"));
         // With the pointer there from the start nothing would be seen of that, and a second question of the same words could get an Enter
         // that was meant for the first: so the Enter goes first, and alone.
         if says && seen.pointer == index && !choice.label.starts_with('[') {

@@ -228,12 +228,7 @@ fn chat_file(s: &SessionInfo, records: &HashMap<String, HookRecord>) -> Option<P
     // What its hooks say it has now; a Gemini one resumed says so only after the first message, and its chat is there
     // before.
     let id = live::record_for(records, s).and_then(|r| r.session_id.clone()).or_else(|| Agent::conversation(&s.argv).map(str::to_string))?;
-    match Agent::of(&s.argv) {
-        Agent::Claude => Some(transcript::session_file(&s.cwd, &id)),
-        Agent::Gemini => Some(transcript::agy_file(&id)),
-        _ => None,
-    }
-    .filter(|p| p.is_file())
+    transcript::file_of(Agent::of(&s.argv), &s.cwd, &id).filter(|p| p.is_file())
 }
 
 /// Reads the chats nobody has opened yet, one after the other, and those of which only the end was read.
@@ -293,9 +288,11 @@ fn follow_chat(app: AppHandle) {
             let Some(s) = db.selected.as_ref().and_then(|n| db.sessions.iter().find(|s| s.name == *n)) else { continue };
             (db.generation, db.have, s.clone(), chat_file(s, &db.records))
         };
-        // agy says what it has open, and what waits in its queue, only on its screen.
-        let gemini = Agent::of(&session.argv) == Agent::Gemini && session.status != Status::Exited;
-        let panel = gemini.then(|| screen_text(&session.name).ok()).flatten();
+        // agy and Codex say what they have open, and what waits in their queue, only on their screen.
+        let agent = Agent::of(&session.argv);
+        let gemini = agent == Agent::Gemini && session.status != Status::Exited;
+        let tells = gemini || agent == Agent::ChatGPT && session.status != Status::Exited;
+        let panel = tells.then(|| screen_text(&session.name).ok()).flatten();
         let path = path.filter(|p| {
             let Some(screen) = panel.as_deref() else { return true };
             let at_rest = session.status == Status::Idle && live::now_ms().saturating_sub(session.created * 1000) > 10_000;
@@ -331,7 +328,7 @@ fn follow_chat(app: AppHandle) {
                 if let Some(s) = screen {
                     t.see(&s);
                 }
-                if gemini {
+                if tells {
                     t.see_agy(panel.as_deref().filter(|_| session.status == Status::Working));
                 }
                 if let Some(u) = t.poll() {
@@ -349,9 +346,9 @@ fn follow_chat(app: AppHandle) {
         }
         // While this window goes through Claude's lists itself, what is on the screen is no menu for the person.
         let Ok(_free) = keyboard_of(&session.name).try_lock() else { continue };
-        // The question on its screen, while it waits for one. Gemini's screen says it by itself: what its service makes of
+        // The question on its screen, while it waits for one. Theirs says it by itself: what the service makes of
         // it can be from an older version.
-        let question = if gemini {
+        let question = if tells {
             screen_text(&session.name).ok().filter(|s| chat::menu(s).is_none() && chat::in_the_way("", s).is_some()).and_then(|s| chat::question(&s))
         } else {
             (session.status == Status::Waiting).then(|| screen_text(&session.name).ok()).flatten().and_then(|s| chat::question(&s))
@@ -363,8 +360,8 @@ fn follow_chat(app: AppHandle) {
         // A menu that a command opened. Nothing else tells of it, so its screen is read, every other time.
         let new = menu.as_ref().is_none_or(|(g, _)| *g != generation);
         if new || tick % 2 == 0 {
-            // With one of agy's open its session counts as waiting.
-            let may = gemini || Agent::of(&session.argv) == Agent::Claude && matches!(session.status, Status::Idle | Status::Working);
+            // With one of theirs open the session counts as waiting.
+            let may = tells || Agent::of(&session.argv) == Agent::Claude && matches!(session.status, Status::Idle | Status::Working);
             let shows = may.then(|| screen_text(&session.name).ok()).flatten();
             // What it may do without asking. While something is open it isn't said, and hasn't changed.
             let says = shows.as_deref().and_then(mode::read);
@@ -380,7 +377,7 @@ fn follow_chat(app: AppHandle) {
                 m.filter(|_| odd.is_some_and(|(_, n)| n > 5))
             });
             // A list that doesn't fit: more room, when nobody looks at the session in a terminal of their own.
-            if gemini && session.attached == 0 && grown != Some(generation) && open.as_ref().is_some_and(chat::Menu::is_part) {
+            if tells && session.attached == 0 && grown != Some(generation) && open.as_ref().is_some_and(chat::Menu::is_part) {
                 grown = Some(generation);
                 let _ = client::attach(&session.name, 120, 60);
             }
@@ -449,19 +446,30 @@ fn send(name: String, text: String) -> Result<(), String> {
     let command = text.starts_with('/').then(|| name.clone());
     input(name.clone(), text, true, None)?;
     if command.is_some() {
-        unknown_to_agy(&name)?;
+        unknown_command(&name)?;
     }
     *LAST.lock().unwrap() = command.map(|n| (n, std::time::Instant::now()));
     Ok(())
 }
 
-fn is_gemini(name: &str) -> bool {
-    client::request(&Request::List).is_ok_and(|r| r.sessions.iter().any(|s| s.name == name && Agent::of(&s.argv) == Agent::Gemini))
+fn agent_of(name: &str) -> Agent {
+    client::request(&Request::List).ok().and_then(|r| r.sessions.iter().find(|s| s.name == name).map(|s| Agent::of(&s.argv))).unwrap_or(Agent::Other)
 }
 
-/// A "/" command agy doesn't know stays in its prompt, and the next message would be added to it: out again, and said.
-fn unknown_to_agy(name: &str) -> Result<(), String> {
-    let gemini = is_gemini(name);
+fn is_gemini(name: &str) -> bool {
+    agent_of(name) == Agent::Gemini
+}
+
+/// A "/" command that agy or Codex doesn't know stays in its prompt, and the next message would be added to it: out again, and said.
+fn unknown_command(name: &str) -> Result<(), String> {
+    let agent = agent_of(name);
+    if agent == Agent::ChatGPT {
+        return match chat::unknown_to_codex(|| chat::live_screen(name), |k, a| typed(name, k, a)).map_err(|e| format!("{e:#}"))? {
+            Some(c) => Err(format!("ChatGPT doesn't know {c}")),
+            None => Ok(()),
+        };
+    }
+    let gemini = agent == Agent::Gemini;
     // It says so after some 400 ms.
     for _ in 0..if gemini { 20 } else { 0 } {
         std::thread::sleep(Duration::from_millis(60));
@@ -914,7 +922,7 @@ fn suggest_name(folder: String) -> String {
 /// Start a session: new, or resuming conversation `resume`, or (`latest`) the newest one in `folder`.
 #[tauri::command(async)]
 fn start_session(name: String, folder: String, agent: String, resume: Option<String>, latest: bool) -> Result<String, String> {
-    let agent = if agent == "gemini" { Agent::Gemini } else { Agent::Claude };
+    let agent = Agent::named(&agent).ok_or_else(|| format!("Marigold doesn't know {agent}"))?;
     desk::start(&name, &folder, agent, resume, latest).map_err(|e| format!("{e:#}"))
 }
 
@@ -981,8 +989,8 @@ fn ask_plan(source: String) -> Result<Option<desk::AskPlan>, String> {
 }
 
 #[tauri::command(async)]
-fn ask_send(source: String, target: Option<String>, text: String) -> Result<(String, String), String> {
-    desk::ask_send(&source, target.as_deref(), &text, |new| stays_private(&source, new).map_err(anyhow::Error::msg)).map_err(|e| format!("{e:#}"))
+fn ask_send(source: String, agent: String, target: Option<String>, text: String) -> Result<(String, String), String> {
+    desk::ask_send(&source, &agent, target.as_deref(), &text, |new| stays_private(&source, new).map_err(anyhow::Error::msg)).map_err(|e| format!("{e:#}"))
 }
 
 /// Before a session has the name `to`: when `name` is private, that one is never seen either. What is shared stands in Linux, so it is changed there.
@@ -1459,7 +1467,7 @@ fn main() {
             if !test_run() {
                 std::thread::Builder::new().name("past".into()).spawn(|| drop(desk::conversations()))?;
             }
-            // Gemini's numbers, also when no session of Marigold's has said them lately.
+            // Gemini's and ChatGPT's numbers, also when no session of Marigold's has said them lately.
             if !test_run() {
                 std::thread::Builder::new().name("ask limits".into()).spawn(|| loop {
                     desk::refresh_limits();

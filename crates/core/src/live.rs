@@ -325,11 +325,13 @@ pub fn status_dir() -> PathBuf {
 /// context (UserPromptSubmit, SessionStart), and a failing hook must not get in
 /// Claude's way. Outside a keeper session it returns at once without reading stdin.
 ///
-/// `agy` is true for `marigold hook --agy`, the entry in Antigravity CLI's
+/// `marigold hook --agy` is the entry in Antigravity CLI's
 /// `~/.gemini/config/hooks.json`: its input is translated by [`from_antigravity`]
 /// and `{}` is always printed, because agy expects a JSON answer on stdout.
+/// `marigold hook --codex` is the one in Codex's `hooks.json` ([`from_codex`]).
 #[cfg(unix)]
-pub fn run_hook(agy: bool) {
+pub fn run_hook(whose: crate::agent::Agent) {
+    let (agy, codex) = (whose == crate::agent::Agent::Gemini, whose == crate::agent::Agent::ChatGPT);
     if agy {
         // Printed first, whatever happens below: an empty answer = "no opinion".
         println!("{{}}");
@@ -347,6 +349,8 @@ pub fn run_hook(agy: bool) {
             Some(v) => v,
             None => return,
         }
+    } else if codex {
+        from_codex(v)
     } else {
         v
     };
@@ -361,9 +365,11 @@ pub fn run_hook(agy: bool) {
     let Some(mut rec) = record_from_hook(&v, prev.as_ref(), now_ms()) else { return };
     rec.pids = ancestors();
     jobs::look(&mut rec.jobs, &rec.pids, now_ms());
-    let ask_icon = !agy && !rec.icon_asked && real_prompt(&v) && !has_icon(&name, &rec.pids);
+    // Codex runs its commands in a box of its own: these two would end at its wall, or ask you first.
+    let own_words = !agy && !codex;
+    let ask_icon = own_words && !rec.icon_asked && real_prompt(&v) && !has_icon(&name, &rec.pids);
     rec.icon_asked |= ask_icon;
-    let more = (!agy && real_prompt(&v)).then(|| [ask_icon.then(icon_request), Some(crate::doing::request(rec.doing.as_deref()))].into_iter().flatten().collect::<Vec<_>>().join("\n\n"));
+    let more = (own_words && real_prompt(&v)).then(|| [ask_icon.then(icon_request), Some(crate::doing::request(rec.doing.as_deref()))].into_iter().flatten().collect::<Vec<_>>().join("\n\n"));
     // Another conversation in the same program (/clear, /branch): what is said about the one before holds for it. Before it is written
     // down as known: a hook that is ended here, or can't say it, leaves it to the next one. A private one would be open otherwise.
     if let Some(id) = rec.session_id.as_deref() {
@@ -374,16 +380,34 @@ pub fn run_hook(agy: bool) {
     let _ = write_atomic(&dir, &name, &rec);
     drop(_lock);
     if !agy {
+        if codex && let Some(no) = guard_codex(&v, &rec.pids) {
+            return println!("{no}");
+        }
         let more = match crate::guard::hook(&v, &rec.pids) {
             Some(Value::String(line)) => Some([Some(line), more].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")),
             Some(no) => return println!("{no}"),
             None => more,
         };
-        if let Some(yes) = crate::doing::allow(&v) {
+        // Codex has no such event to answer: what waits is for the next one.
+        if codex && rec.kind.as_deref() == Some("interrupt") {
+            return;
+        }
+        if let Some(yes) = crate::doing::allow(&v).filter(|_| own_words) {
             return println!("{yes}");
         }
         deliver_mail(&v, &name, more, &rec.pids);
     }
+}
+
+/// A change of several files is looked at one by one, and no shell is opened that could be typed into later: Codex runs no hook for that.
+#[cfg(unix)]
+fn guard_codex(v: &Value, pids: &[u32]) -> Option<Value> {
+    let others = v["files"].as_array().into_iter().flatten().skip(1).find_map(|f| {
+        let mut one = v.clone();
+        one["tool_input"] = serde_json::json!({ "file_path": f });
+        crate::guard::hook(&one, pids)
+    });
+    others.or_else(|| crate::guard::open_shell(v, pids))
 }
 
 /// `marigold doing "…"`, inside a session: note it where its hook writes.
@@ -711,6 +735,44 @@ pub fn from_antigravity(v: &Value) -> Option<Value> {
     Some(out)
 }
 
+/// A Codex hook payload in the shape Claude Code sends. They are close already: its own are the names of a few tools, and an event for Esc.
+pub fn from_codex(mut v: Value) -> Value {
+    if let Some(t) = s(&v, "turn_id").map(Value::from) {
+        v["prompt_id"] = t;
+    }
+    match s(&v, "hook_event_name") {
+        Some("Interrupt") => {
+            v["hook_event_name"] = "PostToolUseFailure".into();
+            v["is_interrupt"] = true.into();
+            return v;
+        }
+        Some("PreToolUse" | "PostToolUse" | "PermissionRequest") => {}
+        _ => return v,
+    }
+    match s(&v, "tool_name") {
+        Some("request_user_input") => v["tool_name"] = "AskUserQuestion".into(),
+        Some("apply_patch") => {
+            let patch = v.pointer("/tool_input/command").and_then(Value::as_str).unwrap_or("");
+            let at = PathBuf::from(s(&v, "cwd").unwrap_or("/"));
+            let mut new = false;
+            let mut files: Vec<String> = Vec::new();
+            for l in patch.lines() {
+                let Some((what, path)) = l.strip_prefix("*** ").and_then(|l| l.split_once(": ")) else { continue };
+                if !matches!(what, "Add File" | "Update File" | "Delete File" | "Move to") { continue }
+                new |= files.is_empty() && what == "Add File";
+                files.push(at.join(path.trim()).to_string_lossy().into_owned());
+            }
+            v["tool_name"] = if new { "Write" } else { "Edit" }.into();
+            // None that can be read from it: the whole folder, so that the guard has something to look at.
+            let first = files.first().cloned().unwrap_or_else(|| at.to_string_lossy().into_owned());
+            v["tool_input"] = serde_json::json!({ "file_path": first });
+            v["files"] = files.into();
+        }
+        _ => {}
+    }
+    v
+}
+
 /// The short description of a tool call stored in [`HookRecord::detail`].
 pub fn describe_tool(tool: &str, input: &Value) -> String {
     let get = |k: &str| s(input, k).unwrap_or("");
@@ -1002,6 +1064,14 @@ pub fn talk(argv: &[String], rec: Option<&HookRecord>) -> Talk {
     // Another program's `-c` or `-r` is something else.
     if crate::agent::Agent::of(argv) == crate::agent::Agent::Other { return t }
     let id = |s: &str| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    if crate::agent::Agent::of(argv) == crate::agent::Agent::ChatGPT {
+        // `codex resume <id>`, `codex fork <id>`; without one it is chosen on its screen.
+        if let Some(at) = argv.iter().skip(1).position(|a| a == "resume" || a == "fork") {
+            t.fork = argv[at + 1] == "fork";
+            match argv.get(at + 2).filter(|a| !a.starts_with('-')) { Some(g) => { t.from.push(g.clone()); t.open = !id(g) } None => t.open = true }
+        }
+        return t;
+    }
     for (i, a) in argv.iter().enumerate().skip(1) {
         let given = match a.split_once('=') {
             Some((k, v)) if WITH.contains(&k) => Some(v),
@@ -1158,7 +1228,9 @@ pub fn apply_from_disk(sessions: &mut [SessionInfo]) -> HashMap<String, HookReco
 /// A keeper runs on through many updates and knows what a question looked like when it began. So one that it sees is looked at again.
 /// Before [`apply_from_disk`], and never in the keeper itself.
 pub fn look_again(sessions: &mut [SessionInfo]) {
-    for s in sessions.iter_mut().filter(|s| s.status == Status::Waiting) {
+    // One from before Marigold knew Codex can't tell what its screen says at all.
+    let unsure = |s: &SessionInfo| s.status == Status::Waiting || s.status != Status::Exited && crate::agent::Agent::of(&s.argv) == crate::agent::Agent::ChatGPT;
+    for s in sessions.iter_mut().filter(|s| unsure(s)) {
         let Ok(r) = crate::client::request_existing(&crate::proto::Request::Peek { name: s.name.clone() }) else { continue };
         let Some(text) = r.text.filter(|t| !t.trim().is_empty()) else { continue };
         (s.status, s.activity) = crate::status::classify(&text);
@@ -1244,6 +1316,35 @@ mod tests {
         // Other tools keep their name and arguments.
         let other = from_antigravity(&json!({"hookEventName": "PreToolUse", "toolCall": {"name": "view_file", "args": {"x": 1}}})).unwrap();
         assert_eq!((other["tool_name"].as_str(), other["tool_input"]["x"].as_i64()), (Some("view_file"), Some(1)));
+    }
+
+    #[test]
+    fn codex_payloads_become_claude_shaped_events() {
+        let c = |v: Value| from_codex(v);
+        // As Codex 0.180 sends them.
+        let patch = c(json!({"hook_event_name": "PreToolUse", "cwd": "/w", "turn_id": "t1", "tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Update File: a.txt\n@@\n-x\n+*** not: a file\n*** Move to: /etc/b.txt\n*** Add File: sub/c.txt\n+y\n*** End Patch"}}));
+        assert_eq!((patch["tool_name"].as_str(), patch["prompt_id"].as_str()), (Some("Edit"), Some("t1")));
+        assert_eq!(patch["files"], json!(["/w/a.txt", "/etc/b.txt", "/w/sub/c.txt"]), "every file, for the guard");
+        assert_eq!(rec(patch).detail, "a.txt");
+        let new = c(json!({"hook_event_name": "PermissionRequest", "cwd": "/w", "tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Add File: new.txt\n+y\n*** End Patch"}}));
+        assert_eq!(new["tool_name"], "Write");
+        assert_eq!(derive(Some(&hook(rec(new))), &info(Status::Idle, "", 1), 1_000_500).activity, "Write new.txt?");
+        let ask = c(json!({"hook_event_name": "PreToolUse", "tool_name": "request_user_input", "tool_input": {"questions": [{"id": "q", "question": "Which colour?"}]}}));
+        assert_eq!(rec(ask).detail, "Which colour?");
+        let working = rec(json!({"hook_event_name": "UserPromptSubmit", "prompt": "go"}));
+        let esc = record_from_hook(&c(json!({"hook_event_name": "Interrupt", "session_id": "s"})), Some(&working), 1_000_100).unwrap();
+        assert_eq!(esc.turn_start, None);
+        let d = derive(Some(&hook(esc)), &info(Status::Idle, "", 1), 1_000_500);
+        assert_eq!((d.status, d.activity.as_str()), (Status::Idle, "Interrupted"));
+    }
+
+    #[test]
+    fn a_codex_session_says_which_conversation_it_is() {
+        let id = "01a2d612-fd59-7171-b25a-e1950fe6630f";
+        let t = |a: &[&str]| talk(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>(), None);
+        assert_eq!(t(&["codex", "resume", id, "--no-daemon"]), Talk { from: vec![id.into()], ..Default::default() });
+        assert!(t(&["codex", "fork", id]).fork && t(&["codex", "resume", "--last"]).open);
+        assert_eq!(t(&["codex", "--no-daemon", "-c", "x=1"]), Talk::default(), "-c is a setting there");
     }
 
     fn info(status: Status, activity: &str, quiet: u64) -> SessionInfo {

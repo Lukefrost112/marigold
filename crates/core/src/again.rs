@@ -59,8 +59,12 @@ pub fn note(running: &[SessionInfo], records: &HashMap<String, HookRecord>, befo
         .map(|s| {
             let said = crate::live::record_for(records, s).and_then(|r| r.session_id.clone());
             let known = || before.iter().find(|b| b.name == s.name && b.cwd == s.cwd).and_then(|b| b.conversation.clone());
-            let started_with = || s.argv.windows(2).find(|w| ["--resume", "-r", "--conversation"].contains(&w[0].as_str())).map(|w| w[1].clone());
-            let agent = (Agent::of(&s.argv) == Agent::Gemini).then(|| "gemini".to_string());
+            let started_with = || Agent::conversation(&s.argv).map(str::to_string).or_else(|| s.argv.windows(2).find(|w| ["--resume", "-r", "--conversation"].contains(&w[0].as_str())).map(|w| w[1].clone()));
+            // Claude's has none: that is how it was before there were others.
+            let agent = match Agent::of(&s.argv) {
+                a @ (Agent::Gemini | Agent::ChatGPT) => Some(a.label().to_lowercase()),
+                Agent::Claude | Agent::Other => None,
+            };
             Left { name: s.name.clone(), cwd: s.cwd.clone(), conversation: said.or_else(known).or_else(started_with), agent, argv: s.argv.clone() }
         })
         .collect()
@@ -69,9 +73,9 @@ pub fn note(running: &[SessionInfo], records: &HashMap<String, HookRecord>, befo
 /// How a session is opened again. `there`: its conversation can be gone on with; `alone`: no other one of `left` has its folder.
 #[cfg(unix)]
 fn argv(l: &Left, there: impl Fn(&Left, &str) -> bool, alone: bool) -> Vec<String> {
-    let gemini = l.agent.as_deref() == Some("gemini");
+    let named = l.agent.as_deref().and_then(Agent::named).filter(|a| *a != Agent::Claude);
     let was = match &l.argv[..] {
-        [] if gemini => Agent::Gemini.argv(None),
+        [] if let Some(a) = named => a.argv(None),
         [] => vec!["claude".into(), "--name".into(), l.name.clone()],
         a => a.to_vec(),
     };
@@ -80,7 +84,7 @@ fn argv(l: &Left, there: impl Fn(&Left, &str) -> bool, alone: bool) -> Vec<Strin
         // Not known: the newest one in its folder, if that can only be its own. Else from the start.
         None if alone && there(l, "") => restart_argv(&was, None),
         None if Agent::of(&was) == Agent::Claude => vec![was[0].clone(), "--name".into(), l.name.clone()],
-        None if Agent::of(&was) == Agent::Gemini => Agent::Gemini.argv(None),
+        None if matches!(Agent::of(&was), Agent::Gemini | Agent::ChatGPT) => Agent::of(&was).argv(None),
         None => was,
     }
 }
@@ -91,6 +95,7 @@ pub fn plan(left: &[Left]) -> Vec<(Left, Result<Vec<String>, String>)> {
     let mut open = open_conversations();
     let there = |l: &Left, id: &str| match (l.agent.as_deref(), id) {
         (Some("gemini"), id) => !id.is_empty(),
+        (Some("chatgpt"), id) => crate::codex::file(id).is_some(),
         (_, "") => std::fs::read_dir(crate::transcript::session_file(&l.cwd, "x").with_file_name("")).is_ok_and(|d| d.flatten().any(|e| e.path().extension().is_some_and(|x| x == "jsonl"))),
         (_, id) => crate::transcript::session_file(&l.cwd, id).is_file(),
     };

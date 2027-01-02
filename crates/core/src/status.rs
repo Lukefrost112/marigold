@@ -13,6 +13,9 @@ use crate::proto::Status;
 
 /// Returns the status and a one-line activity description.
 pub fn classify(screen: &str) -> (Status, String) {
+    if crate::codex::here(screen) {
+        return codex(screen);
+    }
     let lines: Vec<&str> = screen.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
 
     // Permission prompts. Check these first: Claude can show a prompt while an
@@ -93,6 +96,18 @@ pub fn classify(screen: &str) -> (Status, String) {
         None => String::new(),
     };
     (Status::Idle, activity)
+}
+
+/// Codex (ChatGPT): its question first, because "esc to interrupt" stands under that one too.
+fn codex(screen: &str) -> (Status, String) {
+    if let Some(q) = crate::codex::question(screen) {
+        let asks = q.text.lines().map(str::trim).find(|l| l.ends_with('?')).or_else(|| q.text.lines().next()).unwrap_or("Needs your answer");
+        return (Status::Waiting, shorten(asks, 80));
+    }
+    if let Some(doing) = crate::codex::works(screen) {
+        return (Status::Working, shorten(&doing, 80));
+    }
+    (Status::Idle, if crate::codex::stopped(screen) { "Interrupted".into() } else { String::new() })
 }
 
 /// What agy (Gemini) is at: a turning sign of dots at the left edge, a few words and how long, over its prompt and over what

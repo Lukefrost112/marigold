@@ -1,4 +1,4 @@
-//! The Marigold hub: agents (Claude, Gemini) send each other messages.
+//! The Marigold hub: agents (Claude, Gemini, ChatGPT) send each other messages.
 //!
 //! A message is typed into the target session as a new prompt, as if you had
 //! typed it, but marked so the agent knows it came from another agent, not from

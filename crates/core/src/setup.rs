@@ -30,6 +30,12 @@ pub struct Here {
     pub hooks: bool,
     /// agy (Gemini) reports to Marigold.
     pub agy_hooks: bool,
+    /// Codex (ChatGPT): where it is, whether somebody signed in to it, whether it reports to Marigold, and whether its person has
+    /// allowed that in Codex itself. Until then it doesn't run the hooks.
+    pub codex: Option<PathBuf>,
+    pub codex_signed_in: bool,
+    pub codex_hooks: bool,
+    pub codex_trusted: bool,
     /// Something to write down what you say (Whisper).
     pub voice: bool,
 }
@@ -46,6 +52,10 @@ pub fn here() -> Here {
         signed_in: signed_in(&home),
         hooks: read(&settings_path()).is_ok_and(|s| reports(&s)),
         agy_hooks: read(&agy_hooks_path()).is_ok_and(|s| agy_reports(&s)),
+        codex: find("codex"),
+        codex_signed_in: crate::codex::signed_in(),
+        codex_hooks: read(&codex_hooks_path()).is_ok_and(|s| CODEX_NEEDS.iter().all(|e| has(&s, e))),
+        codex_trusted: codex_trusted(),
         voice: crate::paths::find_program("whisper-server").is_some(),
         home,
     }
@@ -70,6 +80,32 @@ pub fn agy_hooks_path() -> PathBuf {
         return p.into();
     }
     crate::paths::home().join(".gemini/config/hooks.json")
+}
+
+/// Codex's hooks: `hooks.json` in its folder.
+pub fn codex_hooks_path() -> PathBuf {
+    std::env::var_os("MARIGOLD_CODEX_HOOKS").map(PathBuf::from).unwrap_or_else(|| crate::codex::home().join("hooks.json"))
+}
+
+const CODEX_EVENTS: [&str; 12] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SubagentStart", "SubagentStop", "PreCompact", "PostCompact", "SessionEnd"];
+const CODEX_NEEDS: [&str; 3] = ["UserPromptSubmit", "PermissionRequest", "Stop"];
+
+/// Codex runs a hook only after its person has looked at it there, and writes that down by its place in the file:
+/// `[hooks.state."/…/hooks.json:user_prompt_submit:0:0"]`. Marigold only reads that. It never says yes for them.
+fn codex_trusted() -> bool {
+    let path = codex_hooks_path();
+    let config = std::fs::read_to_string(crate::codex::home().join("config.toml")).unwrap_or_default();
+    read(&path).is_ok_and(|hooks| trusted_in(&config, &path.to_string_lossy(), &hooks))
+}
+
+fn trusted_in(config: &str, path: &str, hooks: &Map<String, Value>) -> bool {
+    CODEX_NEEDS.iter().all(|event| {
+        let groups = hooks.get("hooks").and_then(|h| h.get(event)).and_then(Value::as_array);
+        let at = groups.and_then(|g| g.iter().enumerate().find_map(|(i, g)| Some((i, g.get("hooks")?.as_array()?.iter().position(ours)?))));
+        // UserPromptSubmit → user_prompt_submit
+        let name: String = event.char_indices().map(|(i, c)| if c.is_uppercase() && i > 0 { format!("_{}", c.to_lowercase()) } else { c.to_lowercase().to_string() }).collect();
+        at.is_some_and(|(g, h)| config.split_once(&format!("[hooks.state.\"{path}:{name}:{g}:{h}\"]")).is_some_and(|(_, rest)| rest.split("\n[").next().unwrap_or("").contains("trusted_hash")))
+    })
 }
 
 /// Marigold's one entry in agy's hooks: what is said, never a permission (so no PreToolUse, see `live::from_antigravity`).
@@ -146,6 +182,11 @@ pub fn reports(settings: &Map<String, Value>) -> bool {
 
 /// Add what is missing, and call ours by the name of today. `Err`: the file holds something else where the hooks belong.
 pub fn add(settings: &mut Map<String, Value>, command: &str) -> Result<usize> {
+    add_for(settings, command, &EVENTS)
+}
+
+/// Always behind what is there: Codex knows a hook it may run by its place, so one put before somebody's own would take its leave away.
+fn add_for(settings: &mut Map<String, Value>, command: &str, events: &[&str]) -> Result<usize> {
     let mut added = 0;
     let groups = settings.get_mut("hooks").and_then(Value::as_object_mut).into_iter().flat_map(|h| h.values_mut()).filter_map(Value::as_array_mut).flatten();
     for hook in groups.filter_map(|g| g.get_mut("hooks")?.as_array_mut()).flatten() {
@@ -154,7 +195,7 @@ pub fn add(settings: &mut Map<String, Value>, command: &str) -> Result<usize> {
             added += 1;
         }
     }
-    for event in EVENTS {
+    for &event in events {
         if has(settings, event) {
             continue;
         }
@@ -285,7 +326,7 @@ pub fn run(args: &[String]) -> Result<String> {
     }
     let remove = args.iter().any(|a| a == "--remove");
     let find = |name| crate::paths::find_program_as_you(name).is_some();
-    let (claude, agy) = (settings_path(), agy_hooks_path());
+    let (claude, agy, codex) = (settings_path(), agy_hooks_path(), codex_hooks_path());
     // Only for an agent that is here, or whose settings are: a Gemini-only computer gets no Claude settings.
     let mut said = String::new();
     if remove || find("claude") || claude.exists() {
@@ -294,8 +335,11 @@ pub fn run(args: &[String]) -> Result<String> {
     if remove || find("agy") || agy.exists() {
         said += &run_agy(&agy, remove)?;
     }
+    if remove || find("codex") || codex.exists() {
+        said += &run_codex(&codex, remove)?;
+    }
     if said.is_empty() {
-        said = "Neither Claude Code nor Antigravity (agy) is here yet, so nothing was changed. Install one, then run marigold setup again.\n".into();
+        said = "None of Claude Code, Antigravity (agy) and Codex is here yet, so nothing was changed. Install one, then run marigold setup again.\n".into();
     }
     Ok(said)
 }
@@ -324,6 +368,26 @@ fn run_agy(path: &Path, out: bool) -> Result<String> {
     let copy = path.exists();
     write(path, &before, hooks, had)?;
     Ok(format!("Antigravity (agy) reports to Marigold now ({}).{}\n", path.display(), if copy { " The file from before Marigold: hooks.json.before-marigold" } else { "" }))
+}
+
+fn run_codex(path: &Path, out: bool) -> Result<String> {
+    let before = read(path)?;
+    let mut hooks = before.clone();
+    let had = touched(&before);
+    if out {
+        if remove(&mut hooks) == 0 {
+            return Ok(String::new());
+        }
+        write(path, &before, hooks, had)?;
+        return Ok(format!("Taken out of {} (Codex).\n", path.display()));
+    }
+    const TRUST: &str = "Codex asks once whether it may run Marigold's hooks: choose \"Trust all and continue\", or look at them first. Until then Marigold sees only its screen.\n";
+    if add_for(&mut hooks, &command("hook --codex")?, &CODEX_EVENTS)? == 0 {
+        return Ok(format!("Codex (ChatGPT) reports to Marigold already.\n{}", if codex_trusted() { "" } else { TRUST }));
+    }
+    let copy = path.exists();
+    write(path, &before, hooks, had)?;
+    Ok(format!("Codex (ChatGPT) reports to Marigold now ({}).{}\n{TRUST}", path.display(), if copy { " The file from before Marigold: hooks.json.before-marigold" } else { "" }))
 }
 
 fn run_claude(args: &[String], out: bool) -> Result<String> {
@@ -410,6 +474,22 @@ mod tests {
         assert_eq!(named["hooks"]["Stop"], json!([{ "hooks": [{ "command": "marigold hook" }, { "command": "ding" }] }]));
         assert_eq!(remove(&mut s), 1);
         assert_eq!(s["hooks"]["Stop"][0]["hooks"], json!([{ "command": "ding" }]));
+    }
+
+    #[test]
+    fn in_codex_ours_come_last_and_count_once_they_are_allowed() {
+        let own = json!({ "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "ding" }] }] } });
+        let mut h = map(own.clone());
+        assert_eq!(add_for(&mut h, "/x/marigold hook --codex", &CODEX_EVENTS).unwrap(), CODEX_EVENTS.len());
+        assert_eq!(h["hooks"]["Stop"][0], own["hooks"]["Stop"][0], "the first stays the first");
+        assert_eq!(add_for(&mut h, "/x/marigold hook --codex", &CODEX_EVENTS).unwrap(), 0);
+        let state = |e: &str, g: u8| format!("[hooks.state.\"/c/hooks.json:{e}:{g}:0\"]\ntrusted_hash = \"sha256:0\"\n\n");
+        let asked = state("user_prompt_submit", 0) + &state("permission_request", 0);
+        assert!(trusted_in(&(asked.clone() + &state("stop", 1)), "/c/hooks.json", &h));
+        assert!(!trusted_in(&(asked.clone() + &state("stop", 0)), "/c/hooks.json", &h), "that is somebody else's");
+        assert!(!trusted_in(&(asked + "[hooks.state.\"/c/hooks.json:stop:1:0\"]\n[other]\ntrusted_hash = 1"), "/c/hooks.json", &h));
+        assert_eq!(remove(&mut h), CODEX_EVENTS.len());
+        assert_eq!(Value::Object(h), own);
     }
 
     #[test]

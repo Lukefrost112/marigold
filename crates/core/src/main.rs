@@ -1,6 +1,7 @@
 //! `marigold`: command-line front end for marigold-keeper.
 
 use anyhow::{Context, Result, bail};
+use marigold_core::agent::Agent;
 use marigold_core::client;
 use marigold_core::proto::{self, Request, Status};
 use std::io::{Read, Write};
@@ -30,10 +31,10 @@ USAGE:
   marigold icon [name|none]     inside a session: the picture it goes by in Marigold (no name: list them)
   marigold doing <words>        inside a session: the tiny line under its name, what it is doing
   marigold hook                 (for Claude Code hooks) record live status; silent
-  marigold setup [--remove]  let Claude Code and agy (Gemini) tell Marigold when they need you (their hooks), or take that out
+  marigold setup [--remove]  let Claude Code, agy (Gemini) and Codex (ChatGPT) tell Marigold when they need you (their hooks), or take that out
   marigold setup --limits    also show how much of the week is used (through Claude Code's status line)
   marigold version           which version this is
-  marigold limits            ask agy (Gemini) how much of the week is used, if that was a while ago
+  marigold limits            ask agy (Gemini) and Codex (ChatGPT) how much of the week is used, if that was a while ago
   marigold made              what the sessions made and changed, as JSON (for the search)
   marigold where             what Marigold finds on this machine (JSON)
   marigold restore              open again what ran before the computer or the keeper was restarted
@@ -48,7 +49,8 @@ fn main() {
     // Hook mode first and alone: silent, fast, always exit 0 (see live.rs).
     if args.first().map(String::as_str) == Some("hook") {
         // `marigold hook --agy`: called by Antigravity CLI (see live::from_antigravity).
-        marigold_core::live::run_hook(args.get(1).map(String::as_str) == Some("--agy"));
+        // `--codex`: by Codex (live::from_codex).
+        marigold_core::live::run_hook(match args.get(1).map(String::as_str) { Some("--agy") => Agent::Gemini, Some("--codex") => Agent::ChatGPT, _ => Agent::Claude });
         std::process::exit(0);
     }
     // `marigold statusline --agy`: agy's status line (see gemini_usage.rs).
@@ -106,7 +108,10 @@ fn run(args: &[String]) -> Result<i32> {
             Ok(0)
         }
         "limits" => {
-            println!("{}", if marigold_core::gemini_usage::refresh() { "new" } else { "as before" });
+            // Both at once: each asks over the network.
+            let gemini = std::thread::spawn(marigold_core::gemini_usage::refresh);
+            let chatgpt = marigold_core::codex_usage::refresh();
+            println!("{}", if gemini.join().unwrap_or(false) || chatgpt { "new" } else { "as before" });
             Ok(0)
         }
         "setup" => {
