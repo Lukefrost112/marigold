@@ -6,10 +6,19 @@ use std::path::PathBuf;
 /// On Windows: the same folder inside WSL, read through `\\wsl.localhost`.
 #[cfg(unix)]
 pub fn runtime_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(format!("/tmp/marigold-{}", unsafe { libc::getuid() })));
-    crate::before::runtime(&base)
+    crate::before::runtime(&runtime_base())
+}
+
+/// Codex starts the programs of its tools without `XDG_RUNTIME_DIR`. Where that is missing and a keeper listens at the usual place, it is that one.
+#[cfg(unix)]
+fn runtime_base() -> PathBuf {
+    let uid = unsafe { libc::getuid() };
+    runtime_from(std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from), format!("/run/user/{uid}").into(), format!("/tmp/marigold-{uid}").into())
+}
+
+#[cfg(unix)]
+fn runtime_from(said: Option<PathBuf>, usual: PathBuf, without: PathBuf) -> PathBuf {
+    said.unwrap_or_else(|| if crate::before::runtime(&usual).join("keeper.sock").exists() { usual } else { without })
 }
 #[cfg(not(unix))]
 pub fn runtime_dir() -> PathBuf {
@@ -172,8 +181,7 @@ pub fn bases() -> [PathBuf; 2] {
 /// Where a keeper listens that isn't told otherwise, whatever runs from before.
 #[cfg(unix)]
 pub fn own_socket() -> PathBuf {
-    let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(format!("/tmp/marigold-{}", unsafe { libc::getuid() })));
-    base.join("marigold/keeper.sock")
+    runtime_base().join("marigold/keeper.sock")
 }
 
 /// Find a program the way a login shell would, also looking in `~/.local/bin` and
@@ -266,6 +274,19 @@ pub fn sibling_binary(name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn without_the_runtime_folder_it_finds_the_keeper_that_listens() {
+        let d = std::env::temp_dir().join(format!("marigold-runtime-{}", std::process::id()));
+        let (usual, without) = (d.join("run"), d.join("tmp"));
+        let of = |said: Option<&str>| runtime_from(said.map(Into::into), usual.clone(), without.clone());
+        assert_eq!((of(Some("/mine")), of(None)), ("/mine".into(), without.clone()));
+        std::fs::create_dir_all(usual.join("marigold")).unwrap();
+        std::fs::write(usual.join("marigold/keeper.sock"), "").unwrap();
+        assert_eq!((of(Some("/mine")), of(None)), ("/mine".into(), usual.clone()));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn linux_paths_map_to_wsl_localhost_on_windows() {
