@@ -6,7 +6,7 @@ import { bridge } from "./bridge";
 import { t } from "./words";
 import { since } from "./logic";
 import { Opens } from "./motion";
-import type { Heavy, Limits, Plan } from "./types";
+import type { Heavy, Limits } from "./types";
 import { Dots, Icon, IconButton } from "./ui";
 
 /** The bottom of the sidebar: how much of the week each agent here has used, and Settings. */
@@ -97,11 +97,6 @@ export function LimitsLines() {
       })}
     </div>
   );
-}
-
-function PlanBar({ name, plan }: { name: string; plan: Plan }) {
-  const main = plan.week ?? plan.five_hour;
-  return main && <Bar name={(plan.week ? t.weekOf : t.fiveHoursOf)(name)} percent={main.percent} resets={main.resets} level={plan.level} also={plan.week && plan.five_hour ? t.fiveHour(plan.five_hour.percent) : undefined} />;
 }
 
 /** How much is used, with a tick where today's line is (day × 10%) for who has one: over it is said in words, not only in colour. */

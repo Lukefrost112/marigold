@@ -1239,6 +1239,7 @@ try {
     await page.getByRole("button", { name: "Dismiss" }).click();
     await focusIs("composer", "error dismissed");
     await page.getByRole("button", { name: "Stop footbridge" }).click();
+    await focusIs("composer", "stopped: the next words go into the box");
     await page.getByRole("link", { name: "beam notes" }).click();
     assert.deepEqual((await calls()).slice(-2), ["interrupt footbridge", "open https://example.com"]);
 

@@ -228,7 +228,7 @@ function Mine() {
           })}
           {r.sessions.map((s) => {
             const own = r.shares.some((x) => "session" in x.of && x.of.session.name === s.name && x.of.session.cwd === s.cwd);
-            return <Row key={s.name} name={s.name} under={!own && s.can.length && !r.full_until ? t.fromProject : undefined} level={s.private ? "private" : levelOf(r.full_until ? (r.shares.find((x) => "session" in x.of && x.of.session.name === s.name)?.can ?? []) : s.can)} mayHide onPick={(l) => give({ session: { name: s.name, cwd: s.cwd } }, s.name, s.free, l)} />;
+            return <Row key={s.name} name={s.name} under={r.full_until && !s.private ? t.fromFull : !own && s.can.length ? t.fromProject : undefined} level={s.private ? "private" : levelOf(s.can)} mayHide onPick={(l) => give({ session: { name: s.name, cwd: s.cwd } }, s.name, s.free, l)} />;
           })}
 
           <Theirs r={r} who={who} helper={state?.helper} busy={busy} run={run} />

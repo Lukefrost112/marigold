@@ -401,6 +401,31 @@ fn a_chat_message_is_refused_over_an_unsent_draft() {
     assert!(!screen("draft").contains("got:"));
 }
 
+/// What stands in the prompt of the Claude Code that is installed: its grey words are none, yours are, and after deleting them none again.
+#[test]
+#[ignore = "needs Claude Code and a trusted folder"]
+fn real_claude_prompt_text() {
+    keeper();
+    let claude = marigold_core::paths::find_program("claude").expect("claude").to_string_lossy().to_string();
+    let argv = [&claude, "--model", "haiku", "--setting-sources", "project", "--name", "cmdtest"].map(String::from).to_vec();
+    client::request(&Request::Create { name: "field".into(), cwd: std::env::var("CLAUDE_FOLDER").unwrap(), argv, resume: None, cols: 120, rows: 40 }).unwrap();
+    wait_for(|| screen("field").contains("❯") && screen("field").contains("auto mode"));
+    std::thread::sleep(Duration::from_millis(1500));
+    println!("{}", screen("field"));
+    let mut c = client::attach("field", 120, 40).unwrap();
+    c.send_input(b"old words").unwrap();
+    wait_for(|| screen("field").contains("old words"));
+    std::thread::sleep(Duration::from_millis(1700));
+    assert!(input("field", "hello", true, None).unwrap_err().to_string().contains("unsent text"));
+    c.send_input(&[0x7f; 9]).unwrap();
+    wait_for(|| !screen("field").contains("old words"));
+    std::thread::sleep(Duration::from_millis(1700));
+    // Its own command: it costs nothing, and it goes in although letters were typed last.
+    input("field", "/model", true, None).unwrap();
+    wait_for(|| marigold_core::chat::menu(&screen("field")).is_some());
+    client::request(&Request::Kill { name: "field".into() }).unwrap();
+}
+
 /// The menus and commands of the Claude Code that is installed, through a real keeper: opened, read, left, and the ticked
 /// choice taken for this session only, so no setting changes. Needs a folder that Claude trusts:
 /// `CLAUDE_FOLDER=~/Projects/x cargo test -p marigold-core --test keeper -- --ignored real_claude_commands --nocapture`

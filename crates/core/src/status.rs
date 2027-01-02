@@ -56,7 +56,9 @@ pub fn classify(screen: &str) -> (Status, String) {
         }
     }
 
-    for l in spinner(screen).iter().chain(lines.iter().rev()) {
+    // Over an open message box only its own line counts, and what stands below the box: the same words in an answer are only words.
+    let below = if box_open(screen) { lines.iter().rposition(|l| l.trim_start().starts_with("────")).map_or(0, |i| i + 1) } else { 0 };
+    for l in spinner(screen).iter().chain(lines[below..].iter().rev()) {
         let low = l.to_lowercase();
         if spinner(screen).as_ref() == Some(l) || low.contains("esc to interrupt") || low.contains("esc to cancel") && low.contains('…') {
             // "✻ Thinking… (12s · ↑ 1.2k tokens · esc to interrupt)" -> "Thinking… (12s)"
@@ -191,6 +193,15 @@ mod tests {
         // Gone up once the next answer is there.
         let later = "  ⎿  Interrupted · What should Claude do instead?\n\n❯ go on\n\n⏺ Done.\n\n────────\n❯ \n────────";
         assert_eq!(classify(later), (Status::Idle, "last: Done.".into()));
+    }
+
+    #[test]
+    fn words_about_a_key_are_no_work() {
+        let line = "─".repeat(40);
+        let over = |said: &str, below: &str| classify(&format!("● {said}\n\n{line}\n❯ \n{line}\n{below}")).0;
+        assert_eq!(over("Press esc to interrupt it.", "  ? for shortcuts"), Status::Idle);
+        assert_eq!(over("Loading… (esc to cancel)", ""), Status::Idle);
+        assert_eq!(over("Hi", "  esc to interrupt"), Status::Working);
     }
 
     #[test]

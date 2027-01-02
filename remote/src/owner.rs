@@ -653,7 +653,12 @@ async fn talk(guest: &Guest, who: EndpointId, c: &iroh::endpoint::Connection, mu
                     }).await;
                 });
             }
-            Some(t) = finished.recv() => wire::write(&mut tx, &t).await?,
+            Some(t) = finished.recv() => {
+                // A big answer over a slow line: what they say meanwhile lies unread, and a write that gets through is a sign of them too.
+                let at = Instant::now();
+                wire::write(&mut tx, &t).await?;
+                if at.elapsed() > Duration::from_secs(5) { lines.heard = Instant::now(); }
+            }
             _ = tick.tick() => {
                 if lines.heard.elapsed() > Duration::from_secs(45) { bail!("no sign of them") }
                 // Sent away or switched off: before anything else.

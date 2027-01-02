@@ -65,6 +65,14 @@ struct Session {
 }
 
 impl Session {
+    /// Does unsent text stand in its message field? The screen says it (text can come back there by Esc or the arrow up, and be deleted
+    /// again); the keys do for other programs, and while the screen is a moment behind them.
+    fn holds(&self) -> bool {
+        let fresh = crate::live::now_ms().saturating_sub(self.last_key_ms) < 1500;
+        let seen = crate::chat::unsent(self.parser.screen());
+        if fresh { self.unsent || seen == Some(true) } else { seen.unwrap_or(self.unsent) }
+    }
+
     fn info(&self) -> SessionInfo {
         let (status, activity) = match self.exit_code {
             Some(code) => (Status::Exited, format!("exited with code {code}")),
@@ -305,7 +313,7 @@ impl Keeper {
     fn person_typing(&self, name: &str) -> bool {
         self.get(name).is_some_and(|(s, _)| {
             let s = s.lock().unwrap();
-            crate::hub::person_typing(s.unsent, s.last_key_ms, crate::live::now_ms()) || {
+            crate::hub::person_typing(s.holds(), s.last_key_ms, crate::live::now_ms()) || {
                 let screen = s.parser.screen().contents();
                 crate::chat::menu(&screen).is_some() || crate::helpers::in_front(&screen).is_some()
             }
@@ -355,7 +363,7 @@ impl Keeper {
             if s.exit_code.is_some() {
                 bail!("{name} has exited");
             }
-            if enter && s.unsent {
+            if enter && s.holds() {
                 bail!("there is unsent text in {name}'s prompt: send or clear it in the terminal first");
             }
             // `expect` with a message: meant for what is there, a subagent in front ([`crate::helpers`]).

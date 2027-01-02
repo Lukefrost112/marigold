@@ -459,6 +459,8 @@ pub struct Clip {
     pub channels: u16,
     pub rate: u32,
     pub device: String,
+    /// The microphone went away while it listened.
+    pub gone: bool,
 }
 
 impl Clip {
@@ -520,7 +522,8 @@ fn record(stopped: std::sync::mpsc::Receiver<()>, clip: Arc<Mutex<Clip>>, meter:
         let name = device.name().unwrap_or_else(|_| "the microphone".into());
         let config = device.default_input_config().with_context(|| format!("{name} can't be opened"))?;
         let (channels, rate) = (config.channels(), config.sample_rate().0);
-        *clip.lock().unwrap() = Clip { samples: Vec::with_capacity(rate as usize * channels as usize * 10), channels, rate, device: name.clone() };
+        *clip.lock().unwrap() = Clip { samples: Vec::with_capacity(rate as usize * channels as usize * 10), channels, rate, device: name.clone(), gone: false };
+        let ended = clip.clone();
         let (mut since, mut chunk) = (Instant::now(), Vec::<f32>::new());
         let mut take = move |data: &[f32]| {
             clip.lock().unwrap().samples.extend_from_slice(data);
@@ -531,7 +534,8 @@ fn record(stopped: std::sync::mpsc::Receiver<()>, clip: Arc<Mutex<Clip>>, meter:
                 since = Instant::now();
             }
         };
-        let err = |e| eprintln!("microphone: {e}");
+        // Said once, and then nothing more comes from it.
+        let err = move |_| ended.lock().unwrap().gone = true;
         let stream = match config.sample_format() {
             cpal::SampleFormat::F32 => device.build_input_stream(&config.into(), move |d: &[f32], _: &_| take(d), err, None),
             cpal::SampleFormat::I16 => device.build_input_stream(&config.into(), move |d: &[i16], _: &_| take(&d.iter().map(|s| *s as f32 / 32768.0).collect::<Vec<_>>()), err, None),

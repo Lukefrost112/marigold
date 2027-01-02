@@ -1122,7 +1122,8 @@ fn voice_start(window: tauri::WebviewWindow, voice: State<'_, Voice>, words: Str
     let mut slot = voice.talk.lock().unwrap();
     // One microphone, two windows that can listen: this one, or the bar on Ctrl+Alt+Space.
     match &*slot {
-        Some(t) if t.who == window.label() => return Ok(()),
+        // The page was loaded again while it listened: that talk is nobody's any more, and ends with this.
+        Some(t) if t.who == window.label() => *slot = None,
         Some(_) => return Err("The other window is listening already.".into()),
         None => {}
     }
@@ -1163,15 +1164,23 @@ fn write_down(window: &tauri::WebviewWindow, whisper: &Whisper, recording: &Reco
         if last {
             recording.stop();
         }
-        let (sound, device) = {
+        let (sound, device, gone) = {
             let mut clip = recording.clip.lock().unwrap();
-            (clip.take(last), clip.device.clone())
+            let gone = clip.gone;
+            (clip.take(last || gone), clip.device.clone(), gone)
         };
         script.add(sound);
         let started = Instant::now();
         let text = script.write(|sound, before| whisper.transcribe(sound, &voice::hint(words, before), language)).map_err(|e| format!("{e:#}"));
         if last {
             return text.and_then(|t| if t.is_empty() { Err(voice::nothing(script.sound, &device)) } else { Ok(t) });
+        }
+        if gone {
+            // What was heard until then first, then why there is no more.
+            if let Ok(text) = text { let _ = window.emit_to(to, "voice-words", &text); }
+            let e = format!("{device} went away. What was heard until then is in the box.");
+            let _ = window.emit_to(to, "voice-trouble", &e);
+            return Err(e);
         }
         // One that failed is tried again with the next; the last one says so. A slow computer gets longer pauses.
         wait = voice::FRESH.max(started.elapsed() / 2);
@@ -1301,6 +1310,8 @@ fn open_window(app: &tauri::App, show: bool) -> tauri::Result<()> {
         .on_page_load(|w, e| {
             if e.event() == PageLoadEvent::Started {
                 w.state::<Terms>().close_all();
+                // Nor does a page that isn't there any more listen.
+                drop(w.state::<Voice>().talk.lock().unwrap().take_if(|t| t.who == w.label()));
                 // Nor the line to somebody else: one who went back to their own sessions isn't there any more.
                 remote::remote_leave(w.state());
             }

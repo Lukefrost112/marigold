@@ -439,7 +439,9 @@ fn stops(tool: &str, input: &Value, root: &Path, home: &Path, more: Option<&More
                 let g = if g.starts_with(['/', '~', '$']) { g.to_string() } else { format!("{from}/{g}") };
                 if let Some(why) = path(&g, root, home, more) { return Some(why) }
             }
-            let p = ["file_path", "notebook_path", "path"].iter().find_map(|k| input[*k].as_str())?;
+            let p = ["file_path", "notebook_path", "path"].iter().find_map(|k| input[*k].as_str());
+            // Without one it searches where the session stands. In the home folder nothing is the session's own.
+            let Some(p) = p.or_else(|| no_project(root, home).then(|| root.to_str()).flatten()) else { return None };
             // How the owner wants things done. Only this tool: a command can't be told from one that writes there.
             if more.is_some() && tool == "Read" && plain(Path::new(p)) == home.join(".claude/CLAUDE.md") { return None }
             let to = path(p, root, home, more).filter(|_| !(more.is_some() && tool == "Read" && starts_up(&plain(Path::new(p)), home)));
@@ -1169,6 +1171,12 @@ mod tests {
             assert!(stops("Bash", &json!({ "command": "rm taxes.txt" }), Path::new("/home/ana"), Path::new("/home/ana"), more).is_some());
         }
         assert_eq!(stops("Edit", &json!({ "file_path": "/home/ana/Projects/bridge/a" }), Path::new("/home/ana"), Path::new("/home/ana"), Some(&m)), None);
+        // A search without a folder is one of all of it. In a project it is free.
+        for (at, free) in [("/home/ana", false), ("/home/ana/Projects/bridge", true)] {
+            for (tool, what) in [("Grep", json!({ "pattern": "x" })), ("Glob", json!({ "pattern": "**/*.txt" }))] {
+                assert_eq!(stops(tool, &what, Path::new(at), Path::new("/home/ana"), None).is_none(), free, "{tool} in {at}");
+            }
+        }
     }
 
     #[test]
