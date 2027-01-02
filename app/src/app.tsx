@@ -15,7 +15,7 @@ import { onward, settle } from "./focus";
 import { Leaving, Opens, Presence, settling, useCalm, useKeyHints, useLast, useLasting, useMovesOver } from "./motion";
 import { t } from "./words";
 import { CopyButton, Open } from "./markdown";
-import { arrived, draft, stillOnWay, movePics, sendCommand, setDraft, useOnWay } from "./drafts";
+import { arrived, draft, stillOnWay, renamed, sendCommand, useOnWay } from "./drafts";
 import { FILE_ICON, Side, type View } from "./side";
 import { Edge, useListWidth } from "./edge";
 import { Sidebar } from "./sidebar";
@@ -29,7 +29,7 @@ import { acts as actsOf, MoreMenu, useSessionActions } from "./actions";
 import { Details } from "./agent";
 import { RunThere } from "./share";
 import { TerminalPanel, type TermTab } from "./terminal";
-import { done, isVoiceBox, putBefore, setVoiceNames, talk, useStoppedWords, useVoiceLevel, voice } from "./voice";
+import { done, isVoiceBox, putBefore, setVoiceNames, talk, useStoppedWords, useVoiceLevel, voice, voiceRenamed } from "./voice";
 import { Overview, Strip } from "./work";
 import type { Act } from "./actions";
 import type { Change, ChatEvent, Found, Item, Mode, OpenMenu, Output, Project, Question, Row, Sessions, Stamp, Which } from "./types";
@@ -205,8 +205,8 @@ export function App() {
     window.setTimeout(() => renamedTo.current === name && (renamedTo.current = null), 10_000);
   };
   const acts = useSessionActions((from, to) => {
-    if (draft(from)) (setDraft(to, draft(from)), setDraft(from, ""));
-    movePics(from, to);
+    renamed(from, to);
+    voiceRenamed(from, to);
     openNew(to);
   }, setError, openNew);
   // A drawer whose session left the list closes for good (it must not come back by itself if the name returns).

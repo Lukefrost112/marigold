@@ -718,26 +718,27 @@ fn set_mode(app: AppHandle, name: String, to: Option<String>) -> Result<mode::Tu
 }
 
 /// What a stopped session hadn't begun to answer: into its message box.
-fn give_back(app: &AppHandle, name: &str, on_screen: Option<String>) {
+/// `to`: the window that stopped it.
+fn give_back(app: &AppHandle, to: &str, name: &str, on_screen: Option<String>) {
     let Some(shown) = on_screen else { return };
     let file = {
         let db = app.state::<Db>();
         let db = db.lock().unwrap();
         db.sessions.iter().find(|s| s.name == name).and_then(|s| chat_file(s, &db.records))
     };
-    let _ = app.emit("back", serde_json::json!({ "session": name, "back": chat::given_back(shown, file.as_deref()) }));
+    let _ = app.emit_to(to, "back", serde_json::json!({ "session": name, "back": chat::given_back(shown, file.as_deref()) }));
 }
 
 /// Esc: what stops Claude in the terminal.
 #[tauri::command(async)]
-fn interrupt(app: AppHandle, name: String) -> Result<(), String> {
+fn interrupt(app: AppHandle, window: tauri::WebviewWindow, name: String) -> Result<(), String> {
     let _one = keyboard(&name);
     to_session(&name)?; // with a subagent in front Esc would stop that one
     let back = chat::stop(|| chat::live_screen(&name), |k, a| input(name.clone(), k.into(), false, a.map(Into::into)).map_err(anyhow::Error::msg)).map_err(|e| format!("{e:#}"))?;
     if back.is_some() {
         live::note_stop(&name);
     }
-    give_back(&app, &name, back);
+    give_back(&app, window.label(), &name, back);
     Ok(())
 }
 
@@ -890,7 +891,7 @@ fn group_say(app: AppHandle, names: Vec<String>, text: String, stop: bool) -> Ve
         all.into_iter().zip(&names).map(|(t, n)| t.join().unwrap_or(group::Got { name: n.clone(), how: group::How::Lost, why: None, back: None })).collect()
     });
     for g in &to {
-        give_back(&app, &g.name, g.back.clone());
+        give_back(&app, "main", &g.name, g.back.clone());
     }
     let _ = group::keep(&group::Said { at, text, stop, to: to.clone() });
     to

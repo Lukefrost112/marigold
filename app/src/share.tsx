@@ -45,7 +45,7 @@ export function HereLine({ onLook }: { onLook: () => void }) {
   if (!g?.on) return null;
   const { guest, state } = g, knocks = !!state?.waiting, wants = knocks || !!g.wishes, full = g.full_until && guest ? g.full_until : null, trust = guest ? g.trust : null;
   return (
-    <div className="here" data-here={state?.here || undefined} data-wants={wants || undefined} data-full={(!wants && !!(full || trust)) || undefined} role="status">
+    <div className="here" data-here={state?.here || undefined} data-wants={wants || undefined} data-full={!!(full || trust) || undefined} role="status">
       <button type="button" className="here-who" onClick={onLook}><Icon i={UserMultiple02Icon} size={18} /><span className="cut flex-1">{knocks ? t.wantsIn : wants ? t.wishes(guest?.name ?? t.guest) : full ? t.fullLeft(guest!.name, full - Date.now() / 1000) : trust ? t.trustLeft(guest!.name, trust.until && trust.until - Date.now() / 1000) : guest && state?.here ? (state.at ? t.isIn(guest.name, state.at) : t.isHere(guest.name)) : t.isOn}</span></button>
       {knocks ? <Button onClick={onLook}>{t.look}</Button> : <Button onClick={() => void bridge.remote({ do: "off" }).then(() => (setFailed(false), peek()), () => setFailed(true))}>{failed ? t.tryAgain : t.cutOff}</Button>}
     </div>

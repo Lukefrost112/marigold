@@ -69,12 +69,19 @@ export function removePic(name: string, path: string) {
   else pics.delete(name);
   keepPics();
 }
-/** A rename takes the pictures along, as it does the text. */
-export function movePics(from: string, to: string) {
-  if (!pics.has(from)) return;
-  pics.set(to, picsOf(from));
-  pics.delete(from);
-  keepPics();
+/** What it is called now: what was begun under the old name ends under the new one. */
+const names = new Map<string, string>();
+export const nameNow = (name: string): string => (names.has(name) ? nameNow(names.get(name)!) : name);
+/** A rename takes all of it along: what is written and its pictures, what is on its way, and what Stop may still give back. */
+export function renamed(from: string, to: string) {
+  if (from === to) return;
+  names.delete(to);
+  names.set(from, to);
+  if (draft(from)) (setDraft(to, [draft(from), draft(to)].filter(Boolean).join("\n")), setDraft(from, ""));
+  if (pics.has(from)) (pics.set(to, picsOf(from)), pics.delete(from), keepPics());
+  for (const m of [sent, ways, lengths] as Map<string, unknown>[]) if (m.has(from)) (m.set(to, m.get(from)), m.delete(from));
+  if (sending.delete(from)) sending.add(to);
+  changed();
 }
 
 /** The message as sent: the text, then the paths (quoted when they need it), each on its own line. */
@@ -184,7 +191,8 @@ export async function sendCommand(name: string, command: string, working: boolea
 
 /** Send it; on failure it comes back. False when there was nothing to send, or it is on its way.
  *  `now`: Claude is at work and reads it at once, with whatever waits in its queue. */
-export async function sendDraft(name: string, now = false, agent: Agent = "other", working = false): Promise<boolean> {
+export async function sendDraft(sentTo: string, now = false, agent: Agent = "other", working = false): Promise<boolean> {
+  const name = sentTo;
   const text = draft(name);
   const going = picsOf(name);
   if ((!text.trim() && !going.length) || sending.has(name)) return false;
@@ -196,13 +204,14 @@ export async function sendDraft(name: string, now = false, agent: Agent = "other
   const silent = leavesNothing(agent, asCommand(whole)?.name ?? "");
   const way: OnWay = { id: ++last, text: whole, at: Date.now(), after: lengths.get(name) ?? 0, queued: working && !now };
   if (!command && !silent) (setWays(name, [...(ways.get(name) ?? []), way]), sent.set(name, [...(sent.get(name) ?? []).filter((w) => way.at - w.at < 600_000).slice(-9), { id: way.id, text, whole, pics: going, at: way.at }]));
-  const back = command ? went(name, command.input, command.shell, working) : () => setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== way.id));
+  const back = command ? went(name, command.input, command.shell, working) : () => setWays(nameNow(name), (ways.get(nameNow(name)) ?? []).filter((w) => w.id !== way.id));
   // It leaves the box as it comes into the chat, in one picture. If it doesn't get there it is back, before what was typed since.
   setDraft(name, "");
   void play("sent");
   for (const p of going) removePic(name, p.path);
   const again = () => {
     back();
+    const name = nameNow(sentTo);
     sent.set(name, (sent.get(name) ?? []).filter((w) => w.id !== way.id));
     setDraft(name, [text, draft(name)].filter(Boolean).join("\n"));
     addPics(name, going);
@@ -212,7 +221,7 @@ export async function sendDraft(name: string, now = false, agent: Agent = "other
     await (now && !command && !silent ? bridge.sendNow : bridge.send)(name, whole).catch((e) => (again(), Promise.reject(e)));
     return true;
   } finally {
-    sending.delete(name);
+    sending.delete(nameNow(name));
     changed();
   }
 }

@@ -1705,6 +1705,9 @@ try {
     await bar.getByRole("textbox").waitFor();
     await bar.getByRole("combobox", { name: "Session" }).selectOption("notes");
     await bar.screenshot({ path: `shots/bar-${colorScheme}.png` });
+    // Stopped in the bar: the words come back to the bar.
+    await bar.evaluate(() => window.say.back("notes", "from the bar"));
+    await bar.waitForFunction(() => document.querySelector("textarea").value === "from the bar");
 
     // Talking: holding the key adds the words to what is typed, and sends nothing.
     const barCalls = (what) => bar.evaluate((w) => window.calls.filter((c) => c.startsWith(w)), what);

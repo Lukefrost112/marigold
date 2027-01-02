@@ -175,6 +175,11 @@ pub struct Keeper {
     noting: Mutex<bool>,
 }
 
+/// Not now: a person is typing there, or a menu is open.
+const TYPING: &str = "the user is typing there";
+/// How long mail waits for a session that is gone: a Restart ends it and starts it again.
+const GONE_MS: u64 = 60_000;
+
 impl Keeper {
     fn new() -> Arc<Self> {
         Arc::new(Keeper {
@@ -269,10 +274,12 @@ impl Keeper {
         let from_agent = self.get(from).map(|(s, _)| crate::agent::Agent::of(&s.lock().unwrap().argv).label()).unwrap_or("outside");
         let message = hub::envelope(from, from_agent, &clean);
         let typing = self.person_typing(to);
-        if self.takes(&target) && !typing {
-            self.hub_type(to, &message)?;
+        let typed = if self.takes(&target) && !typing { self.hub_type(to, &message) } else { Err(anyhow::anyhow!(TYPING)) };
+        if typed.is_ok() {
             hub::log(from, to, "delivered", &clean);
             Ok("delivered")
+        } else if let Err(e) = typed && e.to_string() != TYPING {
+            Err(e)
         } else {
             let mut queue = self.hub_queue.lock().unwrap();
             let first = self.first_name(to);
@@ -341,6 +348,10 @@ impl Keeper {
         // One lock for paste + pause + Enter, so no keystroke from an attached
         // terminal can land inside the message.
         let mut w = writer.lock().unwrap();
+        // Somebody's message may have held the lock until now, and what it opened (a menu) would take this one's Enter.
+        if self.person_typing(to) {
+            bail!(TYPING);
+        }
         let codex = self.get(to).is_some_and(|(s, _)| crate::agent::Agent::of(&s.lock().unwrap().argv) == crate::agent::Agent::ChatGPT);
         w.write_all(&crate::hub::paste_bytes(&if codex { crate::codex::message(message) } else { message.to_string() }))?;
         w.flush()?;
@@ -383,6 +394,8 @@ impl Keeper {
             w.flush()?;
             std::thread::sleep(Duration::from_millis(400));
             w.write_all(b"\r")?;
+            // What it does with that shows in a moment: until then mail waits, as after a key in the terminal.
+            session.lock().unwrap().last_key_ms = crate::live::now_ms();
         } else {
             w.write_all(text.as_bytes())?;
         }
@@ -392,38 +405,52 @@ impl Keeper {
 
     /// Every 2 s: deliver queued messages whose target went idle; drop old ones.
     fn hub_pump(self: Arc<Self>) {
+        // When a target was first missed: a Restart is over in a moment, and its mail must still be there then.
+        let mut missed: HashMap<String, u64> = HashMap::new();
         loop {
             std::thread::sleep(Duration::from_secs(2));
             let now = crate::live::now_ms();
-            let pending: Vec<crate::hub::Pending> = std::mem::take(&mut *self.hub_queue.lock().unwrap());
-            let mut keep = Vec::new();
             let mut typed_into = std::collections::HashSet::new();
-            for p in pending {
+            let mut at = 0;
+            // One by one, and only that one out of the queue meanwhile: a hook that takes its mail now, or a Restart that gives it
+            // another name, must find the rest there.
+            loop {
+                let p = {
+                    let mut q = self.hub_queue.lock().unwrap();
+                    if at >= q.len() { break }
+                    q.remove(at)
+                };
                 let short = p.message.split_once('\n').map(|x| x.1).unwrap_or("").to_string();
                 let to = self.current_name(&p.to);
-                match self.live_info(&to) {
-                    None => crate::hub::log(&p.from, &to, "dropped (session gone)", &short),
-                    Some(i) if i.exit_code.is_some() => crate::hub::log(&p.from, &to, "dropped (exited)", &short),
+                let info = self.live_info(&to);
+                if info.is_some() { missed.remove(&p.to); }
+                let over = match info {
+                    None if now.saturating_sub(*missed.entry(p.to.clone()).or_insert(now)) < GONE_MS => None,
+                    None => Some("dropped (session gone)".to_string()),
+                    Some(i) if i.exit_code.is_some() => Some("dropped (exited)".into()),
                     // Someone is typing there: wait, however long (never type over a person).
-                    Some(_) if self.person_typing(&to) => keep.push(p),
+                    Some(_) if self.person_typing(&to) => None,
                     // One message per target per round: after typing, it is busy again.
-                    Some(i) if self.takes(&i) && typed_into.insert(to.clone()) => {
-                        match self.hub_type(&to, &p.message) {
-                            Ok(()) => crate::hub::log(&p.from, &to, "delivered (from queue)", &short),
-                            Err(e) => crate::hub::log(&p.from, &to, &format!("dropped ({e})"), &short),
-                        }
+                    Some(i) if self.takes(&i) && typed_into.insert(to.clone()) => match self.hub_type(&to, &p.message) {
+                        Ok(()) => Some("delivered (from queue)".into()),
+                        Err(e) if e.to_string() == TYPING => None,
+                        Err(e) => Some(format!("dropped ({e})")),
+                    },
+                    Some(_) if now.saturating_sub(p.queued_at) > crate::hub::QUEUE_TTL_MS => Some("dropped (still busy after a day)".into()),
+                    Some(_) => None,
+                };
+                match over {
+                    Some(what) => crate::hub::log(&p.from, &to, &what, &short),
+                    None => {
+                        let mut q = self.hub_queue.lock().unwrap();
+                        at = at.min(q.len());
+                        q.insert(at, p);
+                        at += 1;
                     }
-                    Some(_) if now.saturating_sub(p.queued_at) > crate::hub::QUEUE_TTL_MS => {
-                        crate::hub::log(&p.from, &to, "dropped (still busy after a day)", &short)
-                    }
-                    Some(_) => keep.push(p),
                 }
             }
-            if !keep.is_empty() {
-                let mut q = self.hub_queue.lock().unwrap();
-                keep.append(&mut q);
-                *q = keep;
-            }
+            let waits: std::collections::HashSet<String> = self.hub_queue.lock().unwrap().iter().map(|p| p.to.clone()).collect();
+            missed.retain(|to, _| waits.contains(to));
         }
     }
 
