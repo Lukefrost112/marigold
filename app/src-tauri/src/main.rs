@@ -1375,7 +1375,7 @@ fn smoke_desk(args: &[String]) -> Option<()> {
         }
     });
     report += &time("ask (read only, sends nothing)", &mut || match desk::ask_plan("marigold") {
-        Ok(Some(p)) => format!("marigold -> {}: targets {:?}, picked {:?}, new {}, quote {} chars", p.agent, p.targets.iter().map(|t| &t.name).collect::<Vec<_>>(), p.target, p.new_name, p.text.chars().count()),
+        Ok(Some(p)) => format!("marigold -> {}: targets {:?}, picked {:?}, new {}, quote {} chars", p.agent, p.choices.iter().flat_map(|c| &c.targets).map(|t| &t.name).collect::<Vec<_>>(), p.choices.len(), p.new_name, p.text.chars().count()),
         Ok(None) => "nobody to ask (no session called marigold, or it isn't running)".into(),
         Err(e) => format!("{e:#}"),
     });

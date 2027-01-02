@@ -92,7 +92,7 @@ const CODEX_NEEDS: [&str; 3] = ["UserPromptSubmit", "PermissionRequest", "Stop"]
 
 /// Codex runs a hook only after its person has looked at it there, and writes that down by its place in the file:
 /// `[hooks.state."/…/hooks.json:user_prompt_submit:0:0"]`. Marigold only reads that. It never says yes for them.
-fn codex_trusted() -> bool {
+pub fn codex_trusted() -> bool {
     let path = codex_hooks_path();
     let config = std::fs::read_to_string(crate::codex::home().join("config.toml")).unwrap_or_default();
     read(&path).is_ok_and(|hooks| trusted_in(&config, &path.to_string_lossy(), &hooks))

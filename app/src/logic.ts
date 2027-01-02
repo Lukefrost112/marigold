@@ -267,6 +267,9 @@ export function modelName(id: string): string {
   // agy's: "gemini-4-neon-high" is Gemini 4 Neon (the effort is not part of the name).
   const [, version, kind] = /^gemini-(\d+(?:\.\d+)?)-([a-z]+)/.exec(id) ?? [];
   if (version && kind) return `Gemini ${version} ${kind[0]!.toUpperCase()}${kind.slice(1)}`;
+  // Codex's: "gpt-6.1-sol".
+  const [, gpt, line = ""] = /^gpt-(\d+(?:\.\d+)?)((?:-[a-z]+)*)$/.exec(id) ?? [];
+  if (gpt) return `GPT-${gpt}${line.split("-").map((w) => w && ` ${w[0]!.toUpperCase()}${w.slice(1)}`).join("")}`;
   const [, name, major, minor] = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[.*\])?$/.exec(id) ?? [];
   return name ? `${name[0]!.toUpperCase()}${name.slice(1)} ${[major, minor].filter(Boolean).join(".")}` : id;
 }

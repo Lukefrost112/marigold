@@ -1,10 +1,10 @@
 import { Add01Icon, ArrowUpRight01Icon, CircleIcon, Tick02Icon, WorkHistoryIcon } from "@hugeicons/core-free-icons";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { bridge } from "./bridge";
 import { CopyButton } from "./markdown";
 import { shortPath } from "./logic";
 import { t } from "./words";
-import type { Before, Setup } from "./types";
+import { AIS, type Before, type Setup } from "./types";
 import { Button, Dots, Icon, cn } from "./ui";
 
 /** What this machine has. As it was the last time, until it is asked; again by itself while something is missing. */
@@ -25,10 +25,9 @@ export function useSetup(): Setup | null {
   return s;
 }
 
-export const hasGemini = () => known?.gemini ?? false;
-export const hasClaude = () => known?.claude ?? false;
+export const aisHere = (s: Setup | null = known) => AIS.filter((a) => s?.[a]);
 
-/** Let the agents here (Claude Code, agy) say when they need you, or stop that. */
+/** Let the agents here (Claude Code, agy, Codex) say when they need you, or stop that. */
 export async function setHooks(on: boolean) {
   await bridge.setHooks(on);
   await ask();
@@ -66,11 +65,11 @@ export function SetUp({ setup, onJoin }: { setup: Setup; onJoin: () => void }) {
                       <p className="mt-1">{part.where(setup.distro)}</p>
                       <Command>{part.command}</Command>
                       <small className="block">{part.then}</small>
-                      {part.also && <>
-                        <p className="mt-4">{part.also.say}</p>
-                        <Command>{part.also.command}</Command>
-                        <small className="block">{part.also.then}</small>
-                      </>}
+                      {part.also?.map((a) => <Fragment key={a.command}>
+                        <p className="mt-4">{a.say}</p>
+                        <Command>{a.command}</Command>
+                        <small className="block">{a.then}</small>
+                      </Fragment>)}
                     </>
                   )}
                 </div>

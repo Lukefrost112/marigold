@@ -112,15 +112,15 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
     ref.current?.focus();
   };
   // Gemini has no "!" from here: it reads that as a message.
-  const asked = agent ? asCommand(text) : null, command = agent === "gemini" && asked && (asked.shell || !all.some((c) => c.name === asked.name)) ? null : asked;
-  const says = !command || list.length ? null : command.shell ? (working ? t.runsInShellNext : t.runsInShell)(shortPath(row.cwd)) : all.find((c) => c.name === command.name)?.what || t.runsAsCommand;
+  const asked = agent ? asCommand(text) : null, command = agent !== "claude" && asked && (asked.shell ? agent === "gemini" : !all.some((c) => c.name === asked.name)) ? null : asked;
+  const says = !command || list.length ? null : command.shell ? (working ? t.runsInShellNext : t.runsInShell)(shortPath(row.cwd), t.agents[agent ?? "other"]) : all.find((c) => c.name === command.name)?.what || t.runsAsCommand;
   const send = async (now = false) => {
     if (!can) return now && !text.trim() && !pics.length && !sending ? onNow?.() : undefined;
     ref.current?.focus(); // now, not when it is done: by then you may be in your terminal
     onError(null);
-    // Gemini's own list goes on in this session, and says which conversation it has only at the next message. Marigold's
+    // Gemini's and ChatGPT's own list goes on in this session, and says which conversation it has only at the next message. Marigold's
     // Resume opens each as a session of its own.
-    if (agent === "gemini" && onResume && /^\/(resume|switch)$/.test(text.trim())) return (setDraft(row.name, ""), onResume());
+    if (agent && agent !== "claude" && onResume && /^\/(resume|switch)$/.test(text.trim())) return (setDraft(row.name, ""), onResume());
     try {
       if (await sendDraft(row.name, now && atOnce, agent ?? "other", working)) onSent?.();
     } catch (e) {

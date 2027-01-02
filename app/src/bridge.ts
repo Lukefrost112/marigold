@@ -1,7 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Back } from "./drafts";
 import { listen } from "@tauri-apps/api/event";
-import type { Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which, Update, Talk, Got } from "./types";
+import type { Ai, Setup, AgentChat, AskPlan, Change, ChatEvent, Folders, Found, Limits, Listing, Mode, Past, Printed, Question, MenuEvent, OpenMenu, QuestionEvent, Sessions, Shown, Skills, Stamp, Turned, Which, Update, Talk, Got } from "./types";
 import { isGuest, overTheLine, type Ctl, type Glance, type Remote, type Wire } from "./remote";
 
 export interface Note { name: string; kind: "needs" | "stopped" | "finished"; text: string }
@@ -83,7 +83,7 @@ export interface Bridge {
   makeFolder(path: string): Promise<string>;
   suggestName(folder: string): Promise<string>;
   /** Start a session; its name back. `latest`: continue the newest conversation in the folder. */
-  startSession(name: string, folder: string, agent: "claude" | "gemini", resume: string | null, latest: boolean): Promise<string>;
+  startSession(name: string, folder: string, agent: Ai, resume: string | null, latest: boolean): Promise<string>;
   limits(): Promise<Limits>;
   onLimits(f: (l: Limits) => void): () => void;
   setup(): Promise<Setup>;
@@ -107,10 +107,10 @@ export interface Bridge {
   jobOutput(session: string, id: string): Promise<Printed | null>;
   /** One subagent's conversation; `fresh` when its panel opens. Null: it's gone from the session. */
   agentChat(session: string, agent: string, fresh: boolean): Promise<AgentChat | null>;
-  /** Ask the other agent: null when there's nobody to ask (exited, or not Claude or Gemini). */
+  /** Ask the other agent: null when there's nobody to ask (exited, or a plain program). */
   askPlan(source: string): Promise<AskPlan | null>;
   /** [where it went, what happened in words]. `target` null: a new session. */
-  askSend(source: string, target: string | null, text: string): Promise<[string, string]>;
+  askSend(source: string, agent: string, target: string | null, text: string): Promise<[string, string]>;
   /** The session menu: the new name back from rename. */
   renameSession(name: string, to: string): Promise<string>;
   stopSession(name: string): Promise<void>;
@@ -202,7 +202,7 @@ const tauri: Bridge = {
   workStop: (session, which) => invoke("work_stop", { session, which }),
   jobOutput: (session, id) => invoke("job_output", { session, id }),
   askPlan: (source) => invoke("ask_plan", { source }),
-  askSend: (source, target, text) => invoke("ask_send", { source, target, text }),
+  askSend: (source, agent, target, text) => invoke("ask_send", { source, agent, target, text }),
   renameSession: (name, to) => invoke("rename_session", { name, to }),
   stopSession: (name) => invoke("stop_session", { name }),
   restartSession: (name, plan = false) => invoke("restart_session", { name, plan }),

@@ -1,5 +1,6 @@
 //! Who may do what: the owner's choices, kept in `shares.json`, and the one function that answers "may the guest?".
 use anyhow::Result;
+use marigold_core::agent::Agent;
 use marigold_core::live::{self, HookRecord};
 use marigold_core::prefs::SessionPrefs;
 use marigold_core::proto::{SessionInfo, Status};
@@ -72,6 +73,9 @@ pub struct Rights {
     pub whose: Option<String>,
     /// They see how much of the owner's week is used.
     pub limits: bool,
+    /// They may write in ChatGPT sessions, which run on the owner's own OpenAI account. Until the owner says so they only read there,
+    /// whatever is said about the session, full control and trust too.
+    pub chatgpt: bool,
     /// Who the private ones are (program, when it was made): one that gets another name stays private.
     pub ids: BTreeMap<String, Id>,
     /// The conversations of the private ones, and the name each had: one that is ended and opened again under another name stays private.
@@ -130,6 +134,17 @@ impl Rights {
 
     /// Everything the guest may do in this session now. Empty: for them it isn't there.
     pub fn of(&self, s: &SessionInfo, prefs: &SessionPrefs, now: u64) -> BTreeSet<Can> {
+        let mut can = self.given(s, prefs, now);
+        if self.account_shut(s) { can.retain(|c| ![Write, Answer, Approve].contains(c)); }
+        can
+    }
+
+    /// Would what they write there run on an account of the owner's that isn't open to them?
+    pub fn account_shut(&self, s: &SessionInfo) -> bool {
+        !self.chatgpt && Agent::of(&s.argv) == Agent::ChatGPT
+    }
+
+    fn given(&self, s: &SessionInfo, prefs: &SessionPrefs, now: u64) -> BTreeSet<Can> {
         if !self.is_on(now) || s.status == Status::Exited || self.private.contains(&s.name) || self.unsure.contains(&s.name) {
             return BTreeSet::new();
         }
@@ -201,6 +216,7 @@ impl Rights {
         match what {
             _ if can.is_empty() => Err(NOT_SHARED),
             _ if can.contains(&what) => Ok(s),
+            Write | Answer | Approve if self.account_shut(s) => Err("the owner hasn't opened ChatGPT sessions for you: you can read there"),
             Write => Err("you can read this session, not write in it"),
             Answer | Approve => Err("only the owner answers this one"),
             _ => Err("the owner hasn't shared that"),
@@ -388,6 +404,19 @@ mod tests {
         r.trust = Some(Trust { key: "k".into(), until: None });
         assert!(r.trusts(99));
         assert!(!Rights { on: false, ..r.clone() }.trusts(9) && !Rights { whose: Some("j".into()), ..r.clone() }.trusts(9) && !Rights { whose: None, ..r }.trusts(9));
+    }
+
+    #[test]
+    fn chatgpt_sessions_are_only_read_until_the_owner_opens_them() {
+        let (all, p) = ([SessionInfo { argv: Agent::ChatGPT.argv(None), ..s("a", "/a") }, s("b", "/b")], prefs());
+        let mut r = Rights { on: true, full_until: Some(100), ..Default::default() };
+        assert_eq!(r.of(&all[0], &p, 1), [See, Run, Files, Pages].into(), "full control doesn't open the owner's account");
+        assert!(r.may(&all, &p, "a", Write, 1).unwrap_err().contains("ChatGPT") && r.may(&all, &p, "b", Write, 1).is_ok());
+        r.chatgpt = true;
+        assert_eq!(r.of(&all[0], &p, 1), ALL.into());
+        r.full_until = None;
+        assert!(r.of(&all[0], &p, 1).is_empty(), "the switch shares nothing by itself");
+        assert!(!serde_json::from_str::<Rights>("{\"on\":true}").unwrap().chatgpt, "off for everybody who had Marigold before");
     }
 
     #[test]

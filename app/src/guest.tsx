@@ -165,7 +165,7 @@ export function GuestApp() {
                       </div>
                     )}
                     <Opens>{saved && <p role="status" className="strip justify-between gap-3"><span className="min-w-0 [overflow-wrap:anywhere]">{t.savedTo(saved)}</span><Button className="flex-none" onClick={() => setSaved(null)}>{t.ok}</Button></p>}</Opens>
-                    {may("write") ? <Composer key={`box ${row.name}`} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} onNow={sendQueued} hurry={row.agent !== "other"} /> : <div className="strip justify-between gap-3"><span>{t.readsOnly}</span>{!wish && <Button className="flex-none" disabled={!connected} onClick={() => setWish({ what: "write", asked: false })}>{t.askWrite}</Button>}</div>}
+                    {may("write") ? <Composer key={`box ${row.name}`} row={{ ...row, agent: "other" }} blocked={waiting} locked={false} onError={setError} onNow={sendQueued} hurry={row.agent !== "other"} /> : <div className="strip justify-between gap-3"><span>{row.account ? t.shutChatgpt : t.readsOnly}</span>{!wish && !row.account && <Button className="flex-none" disabled={!connected} onClick={() => setWish({ what: "write", asked: false })}>{t.askWrite}</Button>}</div>}
                   </div>
                 </div>
                 {side && <div ref={calm} className="aside h-full w-1/2"><Side now={side} cwd={row.cwd} made={made} files={files} changes={[]} onPick={setSide} onClose={() => (setSide(null), back && setWhich(back), setBack(null))} onKey={() => false} onError={setError} /></div>}

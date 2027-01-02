@@ -1,5 +1,8 @@
 /** What the Rust side sends (src-tauri/src/main.rs, host/src/files.rs, marigold_core::chat, marigold_core::transcript). */
-export type Agent = "claude" | "gemini" | "other";
+/** An agent that Marigold can start, in the order they are offered. */
+export const AIS = ["claude", "gemini", "chatgpt"] as const;
+export type Ai = (typeof AIS)[number];
+export type Agent = Ai | "other";
 export type Status = "idle" | "working" | "waiting" | "exited";
 
 export interface Row {
@@ -127,7 +130,7 @@ export interface Talk { at: number; from: string; to: string; text: string; cut:
 export interface Got { name: string; how: "told" | "stopped" | "silent" | "asks" | "rests" | "lost"; why?: string }
 
 /** What an agent may do without asking (crates/core/src/mode.rs). */
-export type Mode = "manual" | "edits" | "plan" | "auto" | "bypass" | "dontask";
+export type Mode = "manual" | "edits" | "plan" | "auto" | "bypass" | "dontask" | "default";
 /** The mode it is in now; `found` false: the session doesn't have the one that was asked for. */
 export interface Turned { mode: Mode; found: boolean }
 
@@ -135,19 +138,20 @@ export interface Turned { mode: Mode; found: boolean }
 export interface Claude { percent: number; resets: string | null; day: number | null; line: number | null; over: boolean; mine: number | null; others: number | null; level: "calm" | "warn" | "high" }
 export interface LimitWindow { percent: number; resets: string | null }
 /** What is missing first, on this machine. */
-export interface Setup { state: "ready" | "no-wsl" | "no-linux" | "no-helper" | "no-agent" | "no-sign-in"; distro: string; hooks: boolean; claude: boolean; gemini: boolean; voice: boolean }
+export interface Setup { state: "ready" | "no-wsl" | "no-linux" | "no-helper" | "no-agent" | "no-sign-in"; distro: string; hooks: boolean; claude: boolean; gemini: boolean; chatgpt?: boolean; /** Somebody has signed in to Codex. */ chatgpt_signed_in?: boolean; /** Codex has the hooks, and waits for a yes before it runs them. */ chatgpt_asks?: boolean; voice: boolean }
 
 export interface Update { own: string; ready: string | null }
-export interface Limits { claude: Claude | null; gemini: { five_hour: LimitWindow | null; week: LimitWindow | null; level: "calm" | "warn" | "high" } | null }
+export interface Plan { five_hour: LimitWindow | null; week: LimitWindow | null; level: "calm" | "warn" | "high" }
+export interface Limits { claude: Claude | null; gemini: Plan | null; chatgpt?: Plan | null }
 /** The folders in one folder; `more` aren't shown. */
 export interface Listing { path: string; folders: string[]; more: number }
 export interface Folders { recent: string[] }
-export interface Past { id: string; title: string; project: string; cwd: string; ago: string; prompts: number | null; open_as: string | null; agent: "claude" | "gemini" }
+export interface Past { id: string; title: string; project: string; cwd: string; ago: string; prompts: number | null; open_as: string | null; agent: Ai }
 
 /** The Skills page (host/src/skills.rs). */
 export interface Skill { name: string; description: string; on: boolean; switch: boolean }
-export interface SkillGroup { kind: "yours" | "plugin" | "synced" | "gemini"; title: string; plugin: string | null; on: boolean; skills: Skill[] }
+export interface SkillGroup { kind: "yours" | "plugin" | "synced" | "gemini" | "chatgpt"; title: string; plugin: string | null; on: boolean; skills: Skill[] }
 export interface Skills { groups: SkillGroup[]; problem: string | null }
 
 /** Ask the other agent: what the dialog starts with. `target` null: a new session (`new_name`) in `cwd`. */
-export interface AskPlan { source: string; agent: string; cwd: string; targets: { name: string; status: string }[]; target: string | null; text: string; new_name: string; max_chars: number }
+export interface AskPlan { source: string; /** The one picked to start with. */ agent: string; choices: { agent: string; targets: { name: string; status: string }[] }[]; cwd: string; text: string; new_name: string; max_chars: number }

@@ -33,6 +33,8 @@ pub enum Ctl {
     /// Are sessions shared that come later in this project?
     Later { project: String, on: bool },
     Limits { on: bool },
+    /// May they write in ChatGPT sessions, on the owner's account?
+    Chatgpt { on: bool },
     /// May this folder's files go to the guest's computer, for a job there?
     Lend { dir: String, on: bool },
     /// No to what they asked to be allowed. A yes is `Give`.
@@ -85,6 +87,7 @@ pub fn run(json: &str) -> Result<Value> {
         Ctl::Later { project, on: false } => { let its = in_project(&project); for s in &mut r.shares { if s.of == (Of::Project { name: project.clone() }) { s.knew = Some(its.clone()); } } }
         Ctl::Lend { dir, on } => { if on { r.lend.insert(crate::run::top(std::path::Path::new(&dir))?.display().to_string()); } else { r.lend.remove(&dir); } }
         Ctl::Limits { on } => r.limits = on,
+        Ctl::Chatgpt { on } => r.chatgpt = on,
         Ctl::Kept { at } => crate::keep::done(at)?,
         Ctl::Full { hours } => r.full_until = (hours > 0).then(|| now() + u64::from(hours.min(24)) * 3600),
         Ctl::Trust { on: false, .. } => r.trust = None,
@@ -100,14 +103,14 @@ pub fn run(json: &str) -> Result<Value> {
             let name: String = name.trim().chars().filter(|c| c.is_alphanumeric() || " -_.".contains(*c)).take(40).collect();
             if name.is_empty() { bail!("give them a name") }
             r.trust = None;
-            if r.whose.as_ref().is_some_and(|k| *k != key) { (r.shares, r.new_in, r.lend, r.full_until, r.limits) = Default::default(); }
+            if r.whose.as_ref().is_some_and(|k| *k != key) { (r.shares, r.new_in, r.lend, r.full_until, r.limits, r.chatgpt) = Default::default(); }
             r.whose = Some(key.clone());
             // Before they are let in: what the one before them had is gone by then.
             r.save(&path)?;
             private(&home().join("guest.json"), &serde_json::to_vec(&Guest { name, key })?)?;
         }
         Ctl::Refuse => private(&home().join("no"), b"")?,
-        Ctl::Forget => { let _ = std::fs::remove_file(home().join("wishes.json")); let _ = std::fs::remove_file(home().join("guest.json")); (r.shares, r.new_in, r.lend, r.full_until, r.trust, r.limits, r.whose) = Default::default(); }
+        Ctl::Forget => { let _ = std::fs::remove_file(home().join("wishes.json")); let _ = std::fs::remove_file(home().join("guest.json")); (r.shares, r.new_in, r.lend, r.full_until, r.trust, r.limits, r.chatgpt, r.whose) = Default::default(); }
     }
     if !there.is_empty() { r.follow(&there, &records); }
     if r != was { r.save(&path)?; }
@@ -222,7 +225,7 @@ fn tell(r: &Rights) -> Result<Value> {
     // Folders under git that sessions work in: what a job could be about.
     let tops: BTreeSet<String> = all.iter().filter(|s| s.status != Status::Exited).map(|s| s.cwd.as_str()).collect::<BTreeSet<_>>().into_iter().filter_map(|d| crate::run::top(std::path::Path::new(d)).ok()).map(|d| d.display().to_string()).chain(r.lend.iter().cloned()).collect();
     Ok(json!({
-        "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "trust": r.trust.as_ref().filter(|_| r.trusts(now())).map(|t| json!({ "until": t.until })), "shares": r.shares, "private": r.private, "new_in": r.new_in, "limits": r.limits, "kept": crate::keep::all(), "wishes": wishes().into_iter().filter(|w| !w.no).collect::<Vec<_>>(),
+        "on": r.is_on(now()), "until": r.until, "away": r.away, "full_until": r.full_until.filter(|t| now() < *t), "trust": r.trust.as_ref().filter(|_| r.trusts(now())).map(|t| json!({ "until": t.until })), "shares": r.shares, "private": r.private, "new_in": r.new_in, "limits": r.limits, "chatgpt": r.chatgpt, "kept": crate::keep::all(), "wishes": wishes().into_iter().filter(|w| !w.no).collect::<Vec<_>>(),
         "lend": r.lend, "tops": tops, "sessions": sessions, "projects": prefs.projects.iter().map(|p| &p.name).collect::<Vec<_>>(), "folders": prefs.projects.iter().filter(|p| p.folder.is_some()).map(|p| &p.name).collect::<Vec<_>>(), "guest": Guest::read(), "state": if r.is_on(now()) { state() } else { State::default() }, "invite": wire::invite(&me),
     }))
 }

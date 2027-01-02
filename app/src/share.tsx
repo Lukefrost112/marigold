@@ -110,6 +110,7 @@ export function RemotePage() {
 }
 
 function Mine() {
+  const setup = useSetup();
   const [r, setR] = useState<Remote | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -242,6 +243,10 @@ function Mine() {
             <span className="flex flex-col"><span>{t.shareLimits}</span><small>{t.shareLimitsText}</small></span>
             <Switch.Root className="switch" aria-label={t.shareLimits} checked={!!r.limits} disabled={busy} onCheckedChange={(on) => void run({ do: "limits", on })}><Switch.Thumb className="switch-thumb" /></Switch.Root>
           </label>
+          {(setup?.chatgpt || r.chatgpt) && <label className="setting">
+            <span className="flex flex-col"><span>{t.shareChatgpt}</span><small>{t.shareChatgptText}</small></span>
+            <Switch.Root className="switch" aria-label={t.shareChatgpt} checked={!!r.chatgpt} disabled={busy} onCheckedChange={(on) => void run({ do: "chatgpt", on })}><Switch.Thumb className="switch-thumb" /></Switch.Root>
+          </label>}
           {r.guest && (
             <div className="setting">
               <span className="flex flex-col"><span>{t.full}</span><small>{r.full_until ? t.fullOn(clock(r.full_until)) : t.fullText}</small></span>

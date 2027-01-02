@@ -395,8 +395,8 @@ export function App() {
   /** Opens the agent's own menu for it, as if you had typed the command. What you are writing stays. */
   const changeModel = () => {
     setError(null);
-    // Gemini doesn't write a command down in its conversation, so it would stand in the chat as on its way for half a minute.
-    const sent = row!.agent === "gemini" ? bridge.send(row!.name, "/model") : sendCommand(row!.name, "/model", row!.status === "working");
+    // Only Claude writes a command down in its conversation; from the others it would stand in the chat as on its way for half a minute.
+    const sent = row!.agent === "claude" ? sendCommand(row!.name, "/model", row!.status === "working") : bridge.send(row!.name, "/model");
     void sent.catch((e) => setError(String(e)));
   };
 
@@ -461,10 +461,10 @@ export function App() {
     return () => off.abort();
   }, [shortcut, startWith, row, acts, arrange, arranging]);
 
-  // Gemini's is known from its first answer on; until then its name is the button.
-  const model = chat?.model ? modelName(chat.model) : row?.agent === "gemini" ? t.agents.gemini : "";
+  // Gemini's and ChatGPT's is known from the first answer on; until then its name is the button.
+  const model = chat?.model ? modelName(chat.model) : row && row.agent !== "claude" && row.agent !== "other" ? t.agents[row.agent] : "";
   // Its menu opens over the agent's prompt, so there has to be one.
-  const canType = !!row && (row.agent === "claude" || row.agent === "gemini") && !locked && row.status === "idle" && !menu;
+  const canType = !!row && row.agent !== "other" && !locked && row.status === "idle" && !menu;
   const lower = useMemo(() => loweredFrom(items ?? [], chat?.model), [items, chat?.model]);
   useEffect(() => bridge.onGo(choose), [choose]);
   // A file that a subagent names opens where all files do. The drawer would cover it, so that makes room, and comes back when you close the file.
@@ -472,8 +472,8 @@ export function App() {
   const openWork = (which: Which) => setAgentView({ session: row!.name, which });
   const folders = useMemo(() => new Set(rows.map((r) => r.cwd)), [rows]);
   // One of Gemini's menus counts as waiting for its service; here it is the menu that you opened.
-  // Gemini's question is read from its screen, whatever its service makes of it (that can be from an older version).
-  const waiting = !menu && (row?.status === "waiting" || (row?.agent === "gemini" && !!question));
+  // Gemini's and ChatGPT's question is read from the screen, whatever the service makes of it (that can be from an older version).
+  const waiting = !menu && (row?.status === "waiting" || (!!row && row.agent !== "claude" && !!question));
   // Its question comes a moment after the chat.
   const unreadable = useLasting(waiting && !question && !!chat, 800, row?.name);
   // At its prompt it has read everything.

@@ -1852,6 +1852,85 @@ try {
     assert.equal(await f.getByRole("button", { name: "Talk" }).count(), 0);
     await f.close();
     }],
+    ["chatgpt", async () => {
+    // The third one: in the limits, its chat, its mode, its commands, a new session, a second opinion, and what a guest may do.
+    const c = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+    c.on("pageerror", (x) => problems.push(String(x)));
+    const last = (p) => p.evaluate(() => window.calls.at(-1));
+    await c.goto(`${at}?chatgpt&asks-hooks`);
+    await c.getByText("ChatGPT this week").waitFor();
+    assert.equal(await c.getByRole("meter").count(), 3, "a bar for each");
+    await c.locator('nav button[aria-label^="pricing"]').click();
+    await c.getByText("I corrected row 14").waitFor();
+    await c.getByRole("button", { name: /GPT-6\.1 Sol/ }).waitFor();
+    await c.evaluate(() => window.say.mode("pricing", "default"));
+    await c.screenshot({ path: `shots/chatgpt-${colorScheme}.png` });
+    const box = c.getByRole("textbox", { name: /^Message/ });
+    await box.fill("/rev");
+    await c.getByRole("option", { name: /review/ }).waitFor();
+    await box.fill("/price");
+    await c.getByRole("option", { name: /price-check/ }).click();
+    assert.equal(await box.inputValue(), "$price-check ", "a skill of its is called with a $");
+    await box.fill("/status");
+    await c.keyboard.press("Enter");
+    await c.waitForFunction(() => window.calls.some((x) => /^send pricing.*\/status/.test(x)));
+    await c.waitForTimeout(150);
+    assert.equal(await c.getByText("On its way").count(), 0, "it writes nothing down about its own commands");
+    await box.fill("");
+    // Who is asked: the one that runs, or another by one press.
+    await c.locator('nav button[aria-label^="notes"]').click({ button: "right" });
+    await c.getByRole("menuitem", { name: "Ask another agent about this…" }).click();
+    await c.getByRole("radio", { name: "Gemini", exact: true, checked: true }).waitFor();
+    await c.getByRole("radio", { name: "ChatGPT", exact: true }).click();
+    assert.ok(await c.getByRole("radio", { name: /pricing/ }).isChecked(), "its running session");
+    await c.screenshot({ path: `shots/chatgpt-ask-${colorScheme}.png` });
+    await c.getByRole("radio", { name: /^A new ChatGPT/ }).check();
+    await c.getByRole("textbox", { name: "Question" }).fill("Right?");
+    await c.keyboard.press("Control+Enter");
+    await c.getByRole("status").getByText("Started notes-2").waitFor();
+    assert.equal(await c.evaluate(() => window.calls.filter((x) => x.startsWith("ask ")).at(-1)), "ask notes -> new ChatGPT: Right?");
+    await c.keyboard.press("Escape");
+    await c.locator(".ask-dialog").waitFor({ state: "detached" });
+    await c.getByRole("button", { name: /^New session/ }).click();
+    await c.getByRole("radio", { name: "ChatGPT" }).click();
+    await c.getByRole("option", { name: /^notes/ }).click();
+    await c.screenshot({ path: `shots/chatgpt-new-${colorScheme}.png` });
+    await c.getByRole("button", { name: "Start", exact: true }).click();
+    await c.waitForFunction(() => / chatgpt /.test(window.calls.at(-1)));
+    await c.keyboard.press("Control+,");
+    await c.getByText(/choose “Trust all and continue”/).waitFor();
+    await c.screenshot({ path: `shots/chatgpt-hooks-${colorScheme}.png` });
+    await c.goto(`${at}?chatgpt&newhere`);
+    await c.getByRole("button", { name: /^New session/ }).click();
+    await c.getByRole("radio", { name: "ChatGPT", checked: true }).waitFor();
+    await c.getByText("opens with its own sign-in").waitFor();
+    // The owner's switch is off until it is pressed, with what it means beside it; without Codex it isn't there.
+    await c.goto(`${at}?shares&chatgpt`);
+    await c.locator("nav button.row").first().waitFor();
+    await c.keyboard.press("Control+,");
+    await c.getByRole("button", { name: "Remote", exact: true }).click();
+    const may = c.getByRole("switch", { name: "They can write in ChatGPT sessions" });
+    await may.waitFor();
+    assert.equal(await may.getAttribute("aria-checked"), "false");
+    await c.getByText(/you may not make your account available/).waitFor();
+    await may.scrollIntoViewIfNeeded();
+    await c.screenshot({ path: `shots/chatgpt-share-${colorScheme}.png` });
+    await may.click();
+    await c.getByRole("switch", { name: "They can write in ChatGPT sessions", checked: true }).waitFor();
+    await c.goto(`${at}?shares`);
+    await c.locator("nav button.row").first().waitFor();
+    await c.keyboard.press("Control+,");
+    await c.getByRole("button", { name: "Remote", exact: true }).click();
+    await c.getByRole("switch", { name: "They see your limits" }).waitFor();
+    assert.equal(await may.count(), 0);
+    // For the guest: read, with why, and nothing to ask for.
+    await c.goto(`${at}?remote&chatgpt`);
+    await c.locator("nav button.row", { hasText: "pricing" }).click();
+    await c.getByText("The owner hasn't opened ChatGPT sessions for writing").waitFor();
+    assert.equal(await c.getByRole("button", { name: "Ask to write" }).count(), 0);
+    await c.screenshot({ path: `shots/chatgpt-guest-${colorScheme}.png` });
+    await c.close();
+    }],
     ["gemini alone", async () => {
     // Without Claude: one bar, Gemini's; nothing offers Claude; a new session is Gemini's without a choice.
     const g = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });

@@ -175,7 +175,7 @@ fn goes_to(to: &str, private: &BTreeSet<String>) -> Result<(), &'static str> {
     let s = all.iter().find(|s| s.name == to && s.status != Status::Exited && !private.contains(to)).ok_or(NO)?;
     let records = crate::live::read_all(&crate::live::status_dir());
     // Without hooks that can say no, nothing would stop it there.
-    let rec = crate::live::record_for(&records, s).filter(|_| matches!(Agent::of(&s.argv), Agent::Claude | Agent::ChatGPT)).ok_or(NO)?;
+    let rec = crate::live::record_for(&records, s).filter(|_| match Agent::of(&s.argv) { Agent::Claude => true, Agent::ChatGPT => crate::remote::chatgpt(), _ => false }).ok_or(NO)?;
     let talk = crate::live::talk(&s.argv, Some(rec));
     if talk.open && talk.now.is_none() && !private.is_empty() { return Err(NO) }
     Ok(())
@@ -337,6 +337,9 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
                 }
                 return None;
             }
+            if signs_in(&v["tool_input"]) {
+                return Some(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Marigold: a guest began this turn, and the file with the owner's sign-in to ChatGPT is never opened in one." } }));
+            }
             if crate::remote::same() { return None }
             if ["Agent", "Task", "Workflow", "SendMessage"].contains(&v["tool_name"].as_str()?) && let Some(p) = program(pids) && helpers_theirs(p).is_err() {
                 return Some(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Marigold: a guest began this turn, and it could not be written down that this helper is theirs. Do the work without a helper." } }));
@@ -353,6 +356,16 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
                 "permissionDecisionReason": if [BY_COMMAND, AT_ONCE, LATER].contains(&what) { what.to_string() } else { format!("Marigold: a guest began this turn, and {what} {whose}. Don't look for another way. Say what you wanted to do and why, and go on with what doesn't need it.") } } }))
         }
         _ => None,
+    }
+}
+
+/// Codex's `auth.json`: who has it is signed in as the owner. Shut in every guest's turn, also of one who is the same as the owner.
+fn signs_in(input: &Value) -> bool {
+    match input {
+        Value::String(s) => s.contains("auth.json") && [".codex", "CODEX_HOME"].iter().any(|d| s.contains(d)) || s.contains(".codex/*") || s.contains(".codex/a"),
+        Value::Array(a) => a.iter().any(signs_in),
+        Value::Object(o) => o.values().any(signs_in) || ["path", "pattern", "glob"].iter().filter_map(|k| o.get(*k)?.as_str()).collect::<Vec<_>>().join(" ").split_once(".codex").is_some_and(|(_, r)| r.contains("auth")),
+        _ => false,
     }
 }
 
@@ -945,6 +958,16 @@ mod tests {
     fn trusts(tool: &str, i: Value) -> (Option<&'static str>, Vec<String>) {
         let m = More { folders: vec!["/home/ana/Projects/bridge".into(), "/home/ana/Projects/Two Words".into()], ..Default::default() };
         (stops(tool, &i, Path::new("/home/ana/Projects/bridge"), Path::new("/home/ana"), Some(&m)), m.sends.into_inner())
+    }
+
+    #[test]
+    fn the_sign_in_to_chatgpt_is_never_opened() {
+        for yes in [json!({"file_path": "/home/ana/.codex/auth.json"}), json!({"command": "cd ~/.codex && cat auth.json"}), json!({"command": "base64 $CODEX_HOME/auth.json"}), json!({"path": "/home/ana/.codex", "pattern": "x", "glob": "auth*"})] {
+            assert!(signs_in(&yes), "{yes}");
+        }
+        for no in [json!({"file_path": "/home/ana/app/auth.json"}), json!({"command": "ls ~/.codex/sessions"}), json!({"file_path": "/home/ana/.codex/config.toml"})] {
+            assert!(!signs_in(&no), "{no}");
+        }
     }
 
     #[test]

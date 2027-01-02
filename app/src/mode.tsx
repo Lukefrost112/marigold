@@ -4,11 +4,11 @@ import { t } from "./words";
 import type { Mode, Row } from "./types";
 import { cn, Icon } from "./ui";
 
-const ALL: Mode[] = ["manual", "edits", "plan", "auto"];
+const ALL: Mode[] = ["manual", "edits", "plan", "auto"], CHATGPT: Mode[] = ["default", "plan"];
 
 /** What the agent may do without asking, beside where you write. `mode` null: its screen doesn't say. The two that ask for
  *  nothing at all are named when it is in them, and not offered. */
-export function ModePick({ row, mode, busy, disabled, onPick, onClosed, only = ALL }: { only?: Mode[]; row: Row; mode: Mode | null; busy: boolean; disabled: boolean; onPick: (to: Mode) => void; onClosed: () => void }) {
+export function ModePick({ row, mode, busy, disabled, onPick, onClosed, only = row.agent === "chatgpt" ? CHATGPT : ALL }: { only?: Mode[]; row: Row; mode: Mode | null; busy: boolean; disabled: boolean; onPick: (to: Mode) => void; onClosed: () => void }) {
   const list = mode && !only.includes(mode) ? [...only, mode] : only;
   const name = mode ? t.modes[mode].name : t.mode;
   return (

@@ -109,7 +109,7 @@ function General() {
   const [failed, setFailed] = useState<string | null>(null);
   // What this machine has something to show for.
   const [has, setHas] = useState({ limits: true });
-  useEffect(() => void bridge.limits().then((l) => setHas({ limits: !!(l.claude || l.gemini) })).catch(() => {}), []);
+  useEffect(() => void bridge.limits().then((l) => setHas({ limits: !!(l.claude || l.gemini || l.chatgpt) })).catch(() => {}), []);
   return (
     <div className="flex flex-col gap-2">
       <h3 className="label px-1">{t.looks}</h3>
@@ -120,8 +120,8 @@ function General() {
       {p.notify && <Toggle label={t.notifyDone} hint={t.notifyDoneHint} on={p.notifyDone} onChange={(notifyDone) => setPrefs({ notifyDone })} />}
       {p.notify && <Toggle label={t.notifyText} hint={t.notifyTextHint} on={p.notifyText} onChange={(notifyText) => setPrefs({ notifyText })} />}
       <h3 className="label mt-4 px-1">{t.sidebar}</h3>
-      <Toggle label={t.limitsName} hint={has.limits ? t.limitsHint : setup && !setup.claude && setup.gemini ? t.limitsHowGemini : t.limitsHow} on={p.limits} onChange={(limits) => setPrefs({ limits })} />
-      {setup && <><h3 className="label mt-4 px-1">{t.claudeCode}</h3><Toggle label={t.hooksName} hint={failed ?? t.hooksHint} on={setup.hooks} onChange={(on) => (setFailed(null), void setHooks(on).catch((e) => setFailed(String(e))))} /></>}
+      <Toggle label={t.limitsName} hint={has.limits ? t.limitsHint : setup && !setup.claude && setup.gemini ? t.limitsHowGemini : setup && !setup.claude && setup.chatgpt ? t.limitsHowChatgpt : t.limitsHow} on={p.limits} onChange={(limits) => setPrefs({ limits })} />
+      {setup && <><h3 className="label mt-4 px-1">{t.claudeCode}</h3><Toggle label={t.hooksName} hint={failed ?? (setup.chatgpt_asks ? t.hooksAllow : t.hooksHint)} on={setup.hooks} onChange={(on) => (setFailed(null), void setHooks(on).catch((e) => setFailed(String(e))))} /></>}
       <UpdateSetting />
       <h3 className="label mt-4 px-1">{t.keysHeading}</h3>
       <dl className="keys">
@@ -239,7 +239,7 @@ function SkillsPage() {
           <section key={g.title} id={`g-${g.title}`} aria-label={g.title} className="skill-group">
             <header>
               <h3 dir="auto">{g.title}</h3>
-              <small>{g.kind === "synced" ? t.syncedNote : g.kind === "gemini" ? t.geminiNote : g.kind === "plugin" ? t.pluginNote : t.yoursNote}</small>
+              <small>{g.kind === "synced" ? t.syncedNote : g.kind === "gemini" ? t.geminiNote : g.kind === "chatgpt" ? t.chatgptNote : g.kind === "plugin" ? t.pluginNote : t.yoursNote}</small>
               {g.plugin && <Switch.Root className="switch" aria-label={t.pluginSwitch(g.title)} checked={g.on} disabled={!!data.problem || writing.has(g.plugin)} onCheckedChange={(on) => void setPlugin(g, on)}><Switch.Thumb className="switch-thumb" /></Switch.Root>}
             </header>
             {error && error.at === g.plugin && <p role="alert" className="text-danger">{error.text}</p>}

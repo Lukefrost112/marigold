@@ -93,6 +93,11 @@ pub fn same() -> bool {
     }
 }
 
+/// May a guest write in ChatGPT sessions, which run on the owner's own account? Only when the owner said so.
+pub fn chatgpt() -> bool {
+    std::fs::read(crate::paths::config_dir().join("remote/shares.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).is_some_and(|r| r["chatgpt"] == true)
+}
+
 fn is_same(said: &str, guest: &serde_json::Value) -> bool {
     guest["key"].as_str().is_some_and(|k| !k.is_empty() && said.trim() == k)
 }

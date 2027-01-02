@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
 import { t } from "./words";
-import type { Item } from "./types";
+import type { Agent, Ai, Item } from "./types";
 
 /** What Claude Code takes for a command: "! ls" runs in the shell, "/context" is its own. A path ("/home/me") is neither. */
 export function asCommand(text: string): { shell: boolean; name: string; input: string } | null {
@@ -14,23 +14,24 @@ export function asCommand(text: string): { shell: boolean; name: string; input: 
 
 export interface Cmd { name: string; takes: string; what: string; skill: boolean; /** An emoji: this is what is put in. */ sign?: string }
 const own = (list: typeof t.commands): Cmd[] => list.map(([name, takes, what]) => ({ name, takes, what, skill: false }));
-const OWN = own(t.commands), AGY = own(t.geminiCommands);
-/** Gemini's own, which leave nothing in its conversation; its skills do, as the message they are. */
-export const isGeminis = (command: string) => AGY.some((c) => c.name === command);
+const OWN = own(t.commands), AGY = own(t.geminiCommands), CODEX = own(t.chatgptCommands);
+/** Gemini's and Codex's own leave nothing in the conversation; a skill does, as the message it is. */
+export const leavesNothing = (agent: Agent, command: string) => (agent === "gemini" ? AGY : agent === "chatgpt" ? [...CODEX, { name: "!" }] : []).some((c) => c.name === command);
 
-let all = { claude: OWN, gemini: AGY };
+let all: Record<Ai, Cmd[]> = { claude: OWN, gemini: AGY, chatgpt: CODEX };
 let asked = 0;
 const told = new Set<() => void>();
 /** The agent's commands worth having in a chat, then its skills that are on. The list is not complete: any other can be typed. */
-export function useCommands(open: boolean, agent: "claude" | "gemini"): Cmd[] {
+export function useCommands(open: boolean, agent: Ai): Cmd[] {
   const list = useSyncExternalStore((f) => (told.add(f), () => void told.delete(f)), () => all);
   if (open && Date.now() - asked > 30_000) {
     asked = Date.now();
     void bridge.skills().then(({ groups }) => {
       const mine = (own: Cmd[], skills: Cmd[]) => [...own, ...skills.filter((s) => !own.some((c) => c.name === s.name))];
-      const agy = groups.filter((g) => g.kind === "gemini").flatMap((g) => g.skills.map((s) => ({ name: `/${s.name}`, takes: "", what: s.description, skill: true })));
-      const skills = groups.filter((g) => g.kind !== "gemini").flatMap((g) => (g.on ? g.skills.filter((s) => s.on).map((s) => ({ name: `/${g.kind === "yours" || s.name.includes(":") ? "" : g.kind === "synced" ? "anthropic-skills:" : `${g.title}:`}${s.name}`, takes: "", what: s.description, skill: true })) : []));
-      all = { claude: mine(OWN, skills), gemini: mine(AGY, agy) };
+      // Codex calls a skill with a "$".
+      const theirs = (kind: "gemini" | "chatgpt", sign: string) => groups.filter((g) => g.kind === kind).flatMap((g) => g.skills.map((s) => ({ name: `${sign}${s.name}`, takes: "", what: s.description, skill: true })));
+      const skills = groups.filter((g) => g.kind !== "gemini" && g.kind !== "chatgpt").flatMap((g) => (g.on ? g.skills.filter((s) => s.on).map((s) => ({ name: `/${g.kind === "yours" || s.name.includes(":") ? "" : g.kind === "synced" ? "anthropic-skills:" : `${g.title}:`}${s.name}`, takes: "", what: s.description, skill: true })) : []));
+      all = { claude: mine(OWN, skills), gemini: mine(AGY, theirs("gemini", "/")), chatgpt: mine(CODEX, theirs("chatgpt", "$")) };
       told.forEach((f) => f());
     }, () => {});
   }

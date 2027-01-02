@@ -2,7 +2,7 @@ import { ArrowDown01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatQuestionIco
 import { ContextMenu, Dialog, DropdownMenu } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { bridge } from "./bridge";
-import { hasClaude, hasGemini } from "./first";
+import { aisHere } from "./first";
 import { t } from "./words";
 import type { Row } from "./types";
 import { Button, Icon } from "./ui";
@@ -16,11 +16,11 @@ export type Act = "rename" | "ask" | "restart" | "stop" | "remove" | "icon" | "n
 
 export function acts(row: Row): { act: Act; name: string; i: typeof PencilEdit02Icon; danger?: boolean; keys?: string }[] {
   const ended = row.status === "exited";
-  // A second opinion: the other agent, for a running Claude or Gemini session.
-  const other = ended ? null : row.agent === "claude" && hasGemini() ? t.agents.gemini : row.agent === "gemini" && hasClaude() ? t.agents.claude : null;
+  // A second opinion, for a running agent: from the only other one here, or from one that you choose there.
+  const others = ended || row.agent === "other" ? [] : aisHere().filter((a) => a !== row.agent);
   return [
     { act: "rename", name: t.rename, i: PencilEdit02Icon, keys: "F2" },
-    ...(other ? [{ act: "ask" as const, name: t.askThis(other), i: BubbleChatQuestionIcon }] : []),
+    ...(others.length ? [{ act: "ask" as const, name: t.askThis(others.length === 1 ? t.agents[others[0]!] : null), i: BubbleChatQuestionIcon }] : []),
     ...(ended ? [] : [{ act: "cli" as const, name: t.openCli, i: LinkSquare02Icon }]),
     { act: "restart", name: ended ? t.restart : t.restartRunning, i: RotateClockwiseIcon },
     ended ? { act: "remove", name: t.removeFromList, i: Delete02Icon, danger: true } : { act: "stop", name: t.stopRunning, i: StopCircleIcon, danger: true },

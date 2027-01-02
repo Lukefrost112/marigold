@@ -27,7 +27,7 @@ pub struct Skill {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Group {
-    /// "yours" | "plugin" | "synced" | "gemini"
+    /// "yours" | "plugin" | "synced" | "gemini" | "chatgpt"
     pub kind: &'static str,
     /// "Your skills", a plugin's name, or "From claude.ai".
     pub title: String,
@@ -160,11 +160,23 @@ pub fn list() -> Skills {
         groups.push(Group { kind: "synced", title: "From claude.ai".into(), plugin: None, on: true, skills: synced });
     }
     groups.extend(gemini(&marigold_core::paths::home()));
+    groups.extend(chatgpt(&marigold_core::paths::home(), &marigold_core::codex::home()));
     groups.retain(|g| !g.skills.is_empty() || g.plugin.is_some());
     Skills { groups, problem }
 }
 
 /// What agy (Gemini) loads, from the folders its /skills names. It has no setting to turn one off, so there are no switches.
+fn chatgpt(home: &Path, codex: &Path) -> Option<Group> {
+    if !codex.is_dir() { return None }
+    let mut skills: Vec<Skill> = Vec::new();
+    for dir in [home.join(".agents/skills"), codex.join("skills"), codex.join("skills/.system")] {
+        for (name, description) in skills_in(&dir) {
+            if !skills.iter().any(|s| s.name == name) { skills.push(Skill { name, description, on: true, switch: false }); }
+        }
+    }
+    (!skills.is_empty()).then(|| Group { kind: "chatgpt", title: "ChatGPT".into(), plugin: None, on: true, skills })
+}
+
 fn gemini(home: &Path) -> Option<Group> {
     let agy = home.join(".gemini/antigravity-cli");
     if !agy.is_dir() {

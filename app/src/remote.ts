@@ -5,7 +5,7 @@ import type { ChatEvent, Limits, Mode, QuestionEvent, Row, Sessions, Shown } fro
 /** What a guest may do in a session (remote/src/rights.rs). The owner's side says no by itself; this only keeps a button from lying. */
 export type Can = "see" | "write" | "answer" | "approve" | "run" | "files" | "pages";
 export interface Page { port: number; plan: boolean }
-export type GuestRow = Row & { can: Can[]; pages?: Page[] };
+export type GuestRow = Row & { can: Can[]; pages?: Page[]; /** Whose account writing there would use, when the owner hasn't opened it. */ account?: "chatgpt" | null };
 export type Line = { line: "calling" } | { line: "wait"; words: string } | { line: "on" } | { line: "off"; refused: boolean };
 type Tell =
   | { list: { list: Sessions } } | { chat: { n: number; chat: ChatEvent } } | { question: { n: number; question: QuestionEvent["question"] } }
@@ -61,7 +61,7 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
   let id = 0, n = 0, sessions: Sessions | null = null, open: string | null = null;
   const waiting = new Map<number, { ok: (v: never) => void; no: (e: string) => void }>();
   const lists = new Set<(s: Sessions) => void>(), chats = new Set<(c: ChatEvent) => void>(), questions = new Set<(q: QuestionEvent) => void>(), modes = new Set<(m: { session: string; mode: Mode | null }) => void>(), limits = new Set<(l: Limits) => void>();
-  const used = () => (sessions as (Sessions & { limits?: Limits | null }) | null)?.limits ?? { claude: null, gemini: null };
+  const used = () => (sessions as (Sessions & { limits?: Limits | null }) | null)?.limits ?? { claude: null, gemini: null, chatgpt: null };
   const shown = new Map<string, string>();
   const put = <T>(ask: (id: number) => object) =>
     new Promise<T>((ok, no) => {
@@ -174,7 +174,7 @@ export type Of = { session: { name: string; cwd: string } } | { project: { name:
 export interface Remote {
   on: boolean; until: number | null; away: "wait" | "go"; full_until: number | null; /** The guest decides like the owner; no `until`: until it is ended. */ trust?: { until: number | null } | null;
   /** `knew`: of a project, the sessions that were there. Missing: later ones are shared too. */
-  shares: { of: Of; can: Can[]; knew?: string[] }[]; private: string[]; new_in?: string[]; /** Folders whose files may go to the guest's computer. */ lend?: string[]; /** Folders under git that sessions work in. */ tops?: string[]; folders?: string[]; limits?: boolean; wishes?: { name: string; what: Can }[]; kept?: { at: number; name: string; what: string }[];
+  shares: { of: Of; can: Can[]; knew?: string[] }[]; private: string[]; new_in?: string[]; /** Folders whose files may go to the guest's computer. */ lend?: string[]; /** Folders under git that sessions work in. */ tops?: string[]; folders?: string[]; limits?: boolean; /** They may write in ChatGPT sessions, on the owner's account. */ chatgpt?: boolean; wishes?: { name: string; what: Can }[]; kept?: { at: number; name: string; what: string }[];
   sessions: { name: string; cwd: string; project: string | null; free: boolean; can: Can[]; private: boolean }[];
   projects: string[]; guest: { name: string; key: string } | null; state: Here; invite: string;
 }
@@ -182,4 +182,4 @@ export interface Here { online: boolean; here: boolean; since: number | null; at
 export interface Glance { on: boolean; full_until?: number | null; trust?: { until: number | null } | null; wishes?: number; lend?: string[]; runs: boolean; guest: { name: string } | null; state: Here | null }
 export type Ctl =
   | { do: "state" | "off" | "refuse" | "forget" } | { do: "on"; hours?: number } | { do: "give"; of: Of; can: Can[] } | { do: "take"; of: Of }
-  | { do: "wish_no"; name: string; what: Can } | { do: "new" | "later"; project: string; on: boolean } | { do: "limits"; on: boolean } | { do: "lend"; dir: string; on: boolean } | { do: "kept"; at: number } | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "trust"; on: boolean; hours?: number } | { do: "allow"; key: string; name: string };
+  | { do: "wish_no"; name: string; what: Can } | { do: "new" | "later"; project: string; on: boolean } | { do: "limits" | "chatgpt"; on: boolean } | { do: "lend"; dir: string; on: boolean } | { do: "kept"; at: number } | { do: "private"; name: string; on: boolean } | { do: "away"; away: "wait" | "go" } | { do: "full"; hours: number } | { do: "trust"; on: boolean; hours?: number } | { do: "allow"; key: string; name: string };

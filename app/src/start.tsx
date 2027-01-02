@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { bridge } from "./bridge";
 import { t } from "./words";
 import { baseName } from "./logic";
-import type { Past, Row } from "./types";
-import { useSetup } from "./first";
+import { AIS, type Ai, type Past, type Row } from "./types";
+import { aisHere, useSetup } from "./first";
 import { FolderBrowser } from "./folders";
 import { useBack } from "./motion";
 import { Button, Icon, IconButton, searchFirst } from "./ui";
@@ -46,9 +46,10 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
   const [name, setName] = useState("");
   const [named, setNamed] = useState(false); // typed by you: no longer follows the folder
   const setup = useSetup();
-  const [agent, setAgent] = useState<"claude" | "gemini">(() => (localStorage.getItem("agent") === "gemini" ? "gemini" : "claude")); // the one you chose last
-  // Only one of them here (or signed in): that one, without a choice to make.
-  useEffect(() => void (setup && setup.claude !== setup.gemini && setAgent(setup.claude ? "claude" : "gemini")), [setup]);
+  const [agent, setAgent] = useState<Ai>(() => AIS.find((a) => a === localStorage.getItem("agent")) ?? "claude"); // the one you chose last
+  const ais = useMemo(() => aisHere(setup), [setup]);
+  // The one you chose last can be gone. Only one of them here: that one, without a choice to make.
+  useEffect(() => void (ais.length && setAgent((a) => (ais.includes(a) ? a : ais[0]!))), [ais]);
   const [latest, setLatest] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,15 +126,16 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
           <span className="text-dim">{t.name}</span>
           <input className="min-w-0 flex-1 bg-transparent outline-none" dir="auto" spellCheck={false} value={name} onChange={(e) => (setName(e.target.value), setNamed(true), setError(null))} />
         </label>
-        {setup?.gemini && setup.claude && <div role="radiogroup" aria-label={t.agent} className="either">
-          {(["claude", "gemini"] as const).map((a) => <Button key={a} role="radio" aria-checked={agent === a} onClick={() => (localStorage.setItem("agent", a), setAgent(a))}>{t.agents[a]}</Button>)}
+        {ais.length > 1 && <div role="radiogroup" aria-label={t.agent} className="either">
+          {ais.map((a) => <Button key={a} role="radio" aria-checked={agent === a} onClick={() => (localStorage.setItem("agent", a), setAgent(a))}>{t.agents[a]}</Button>)}
         </div>}
       </div>
       <div className="flex min-h-10 items-center gap-4">
         {error ? <>
           <p role="alert" className="min-w-0 flex-1 text-danger [overflow-wrap:anywhere]">{error}</p>
           {/^Folder not found/.test(error) && <Button className="soft" disabled={busy} onClick={() => void start(true)}>{t.createFolder}</Button>}
-        </> : here.length > 0 ? <p role="status" className="min-w-0 flex-1 text-dim">{t.runsHere(here)}</p>
+        </> : agent === "chatgpt" && setup?.chatgpt_signed_in === false ? <p role="status" className="min-w-0 flex-1 text-dim">{t.signsInFirst}</p>
+          : here.length > 0 ? <p role="status" className="min-w-0 flex-1 text-dim">{t.runsHere(here)}</p>
           : <label className="flex min-w-0 flex-1 items-center gap-3">
             <input type="checkbox" className="check" checked={latest} onChange={(e) => setLatest(e.target.checked)} />
             <span>{t.continueLatest}</span>

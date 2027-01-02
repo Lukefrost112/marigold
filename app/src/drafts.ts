@@ -1,7 +1,7 @@
 import { play } from "./sounds";
 import { useSyncExternalStore } from "react";
 import { bridge } from "./bridge";
-import { asCommand, isGeminis, went } from "./commands";
+import { asCommand, leavesNothing, went } from "./commands";
 import type { Agent, Item } from "./types";
 import { t } from "./words";
 
@@ -174,8 +174,8 @@ export async function sendDraft(name: string, now = false, agent: Agent = "other
   changed();
   const whole = withPaths(text.trim(), going.map((p) => p.path));
   const command = agent === "claude" ? asCommand(whole) : null;
-  // Gemini writes nothing down about its own commands: what they do is their menu, and there is nothing to wait for.
-  const silent = agent === "gemini" && isGeminis(asCommand(whole)?.name ?? "");
+  // Gemini and ChatGPT write nothing down about their own commands: what they do is their menu, and there is nothing to wait for.
+  const silent = leavesNothing(agent, asCommand(whole)?.name ?? "");
   const way: OnWay = { id: ++last, text: whole, at: Date.now(), after: lengths.get(name) ?? 0, queued: working && !now };
   if (!command && !silent) (setWays(name, [...(ways.get(name) ?? []), way]), sent.set(name, { id: way.id, text, whole, pics: going, at: way.at }));
   const back = command ? went(name, command.input, command.shell, working) : () => setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== way.id));

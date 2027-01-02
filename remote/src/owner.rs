@@ -170,7 +170,7 @@ impl Now {
                 // The command it asks about is for those who may say yes to it.
                 "activity": if files || can.contains(&Can::Approve) { s.activity.clone() } else { String::new() },
                 "note": s.note, "doing": s.doing, "tool": s.tool.as_deref().filter(|t| *t == "Agent"), "since_ms": s.since_ms, "agents": w.helpers.iter().filter(|h| h.ended.is_none()).count(), "work": w,
-                "color": self.prefs.color(&s.name), "icon": self.prefs.icons.get(&s.name), "pinned": self.prefs.pinned.contains(&s.name), "project": project, "pages": pages::of(s, &can), "can": can,
+                "color": self.prefs.color(&s.name), "icon": self.prefs.icons.get(&s.name), "pinned": self.prefs.pinned.contains(&s.name), "project": project, "account": self.rights.account_shut(s).then_some("chatgpt"), "pages": pages::of(s, &can), "can": can,
             }))
         }).collect();
         for p in self.prefs.projects.iter().map(|p| &p.name) { if !projects.contains(&p.as_str()) && self.rights.new_folder(&self.all, &self.prefs, p, now()).is_some() { projects.push(p) } }
@@ -241,6 +241,8 @@ fn act(g: &Guest, name: &str, what: Act) -> Result<Value> {
                 if !text.contains(remote::PICTURES) { text += &format!("\n\n{}", remote::PICTURES); }
                 text += &format!("\n{}", f.display());
             }
+            // Nothing would hold their turn to its limits there. Its hooks say nothing before its first message.
+            if Agent::of(&s.argv) == Agent::ChatGPT && live::record_for(&n.records, s).is_none() && !marigold_core::setup::codex_trusted() { bail!("its owner has to allow Marigold's hooks in ChatGPT first") }
             to_session(name)?;
             if let Some(why) = chat::in_the_way(name, &chat::live_screen(name)?) { bail!("{why}") }
             guest_turn(&n, name)?;
