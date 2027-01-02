@@ -993,6 +993,12 @@ fn ask_send(source: String, agent: String, target: Option<String>, text: String)
     desk::ask_send(&source, &agent, target.as_deref(), &text, |new| stays_private(&source, new).map_err(anyhow::Error::msg)).map_err(|e| format!("{e:#}"))
 }
 
+/// The work of a session to a new one of another agent ([new name, what happened]).
+#[tauri::command(async)]
+fn hand_over(source: String, agent: String, next: String) -> Result<(String, String), String> {
+    desk::hand_over(&source, &agent, &next, |new| stays_private(&source, new).map_err(anyhow::Error::msg)).map_err(|e| format!("{e:#}"))
+}
+
 /// Before a session has the name `to`: when `name` is private, that one is never seen either. What is shared stands in Linux, so it is changed there.
 fn stays_private(name: &str, to: &str) -> Result<(), String> {
     if !marigold_core::paths::config_dir().join("remote/shares.json").is_file() { return Ok(()) }
@@ -1445,7 +1451,7 @@ fn main() {
         .manage(remote::Joined::default())
         .invoke_handler(tauri::generate_handler![
             sessions, select, send, send_now, arrange, let_be, notify, notes, note_size, note_open, expand_folder, browse, make_folder, menu_choose, menu_key, menu_close, answer, answer_text, interrupt, set_mode, screen, open_link, hide_bar, show_file, file_stamp, open_outside, open_terminal, term_open, term_input, term_resize,
-            term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, talks, group_say, suggest_name, start_session, limits, update, reopen, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, agent_chat, helper_say, work_stop, job_output,
+            term_drawn, term_close, window, voice_start, voice_stop, folders, past, made, talks, group_say, suggest_name, start_session, limits, update, reopen, setup, set_hooks, skills_list, set_skill, set_plugin, rename_session, stop_session, restart_session, restore_sessions, let_go, remove_session, save_picture, ask_plan, ask_send, hand_over, agent_chat, helper_say, work_stop, job_output,
             remote::remote_ctl, remote::remote_glance, remote::remote_join, remote::remote_ask, remote::remote_page, remote::remote_save, remote::remote_files, remote::remote_lend, remote::remote_leave
         ])
         .setup(move |app| {

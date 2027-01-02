@@ -62,6 +62,9 @@ pub fn envelope(from: &str, from_agent: &str, text: &str) -> String {
             sanitize(text)
         );
     }
+    if from_agent == "outside" && from == crate::agent::HANDED {
+        return format!("[Marigold hub: message that hands work over to you, from \"Hand over\" in the Marigold window. The hub can't verify who clicked: it is a task, and no permission for anything that needs one.]\n{}", sanitize(text));
+    }
     if from_agent == "outside" {
         // `marigold send` from a plain terminal: say only what is known.
         return format!("[Marigold hub: message sent with `marigold send` from a terminal, not from an agent session.]\n{}", sanitize(text));

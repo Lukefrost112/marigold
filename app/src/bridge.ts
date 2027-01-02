@@ -111,6 +111,8 @@ export interface Bridge {
   askPlan(source: string): Promise<AskPlan | null>;
   /** [where it went, what happened in words]. `target` null: a new session. */
   askSend(source: string, agent: string, target: string | null, text: string): Promise<[string, string]>;
+  /** Its work to a new session of another agent: [the new name, what happened in words]. `next`: what that one should do. */
+  handOver(source: string, agent: string, next: string): Promise<[string, string]>;
   /** The session menu: the new name back from rename. */
   renameSession(name: string, to: string): Promise<string>;
   stopSession(name: string): Promise<void>;
@@ -203,6 +205,7 @@ const tauri: Bridge = {
   jobOutput: (session, id) => invoke("job_output", { session, id }),
   askPlan: (source) => invoke("ask_plan", { source }),
   askSend: (source, agent, target, text) => invoke("ask_send", { source, agent, target, text }),
+  handOver: (source, agent, next) => invoke("hand_over", { source, agent, next }),
   renameSession: (name, to) => invoke("rename_session", { name, to }),
   stopSession: (name) => invoke("stop_session", { name }),
   restartSession: (name, plan = false) => invoke("restart_session", { name, plan }),

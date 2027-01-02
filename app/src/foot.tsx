@@ -53,15 +53,48 @@ function useLimits(): Limits | null {
   return l;
 }
 
-/** One bar for each agent that says its numbers. */
+/** One line of the limits: an agent's main window (the week, else its five hours), and its five hours beside it. */
+interface Use { agent: string; name: string; percent: number; resets: string | null; level: string; five: number | null; line: number | null; over: boolean }
+function uses(l: Limits): Use[] {
+  const all: Use[] = [];
+  const c = l.claude;
+  if (c) all.push({ agent: "claude", name: t.weekOf(t.agents.claude), percent: c.percent, resets: c.resets, level: c.level, five: null, line: c.line, over: c.over });
+  for (const a of ["gemini", "chatgpt"] as const) {
+    const p = l[a], main = p?.week ?? p?.five_hour;
+    if (p && main) all.push({ agent: a, name: (p.week ? t.weekOf : t.fiveHoursOf)(t.agents[a]), percent: main.percent, resets: main.resets, level: p.level, five: p.week && p.five_hour ? p.five_hour.percent : null, line: null, over: false });
+  }
+  return all;
+}
+
+/** One bar for each agent that says its numbers. Two or more stand in one small table: three bars of three lines each took the room of two sessions. */
 export function LimitsLines() {
   const l = useLimits();
-  if (!l || (!l.claude && !l.gemini && !l.chatgpt)) return null;
-  const c = l.claude;
+  const all = l ? uses(l) : [];
+  if (!all.length) return null;
+  if (all.length === 1) {
+    const u = all[0]!;
+    return <div className="limits"><Bar name={u.name} percent={u.percent} resets={u.resets} level={u.level} line={u.line} over={u.over} also={u.five === null ? undefined : t.fiveHour(u.five)} /></div>;
+  }
+  const five = all.some((u) => u.five !== null);
   return (
-    <div className="limits">
-      {c && <Bar name={t.weekOf(t.agents.claude)} percent={c.percent} resets={c.resets} level={c.level} line={c.line} over={c.over} />}
-      {(["gemini", "chatgpt"] as const).map((a) => l[a] && <PlanBar key={a} name={t.agents[a]} plan={l[a]} />)}
+    <div className="limits limits-all" data-five={five || undefined}>
+      <span aria-hidden>{t.used}</span><span aria-hidden>{t.week}</span>{five && <span aria-hidden>{t.fiveHours}</span>}<span aria-hidden>{t.resetsHead}</span>
+      {all.map((u) => {
+        const pct = Math.min(100, Math.max(0, u.percent));
+        return (
+          <div key={u.agent} className="limit" data-level={u.level} data-over={u.over || undefined}>
+            <b aria-hidden>{t.agents[u.agent as keyof typeof t.agents]}</b>
+            <span aria-hidden className="tabular-nums">{u.percent}%</span>
+            {five && <span aria-hidden className="tabular-nums">{u.five === null ? "" : `${u.five}%`}</span>}
+            <span aria-hidden className="tabular-nums">{u.resets ?? ""}</span>
+            <div className="bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={u.name} aria-valuetext={[t.weekSaid(u.percent, u.line, u.over), u.five === null ? "" : t.fiveHour(u.five), u.resets ? t.resets(u.resets) : ""].filter(Boolean).join(", ")}>
+              <i style={{ width: `${pct}%` }} />
+              {u.line !== null && <b style={{ insetInlineStart: `${Math.min(100, u.line)}%` }} />}
+            </div>
+            {u.line !== null && <small>{u.over ? t.overLine(u.line) : t.underLine(u.line)}</small>}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { ArrowDown01Icon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatQuestionIcon, LinkSquare02Icon, Delete02Icon, Folder01Icon, FolderAddIcon, MoreHorizontalIcon, PaintBoardIcon, PencilEdit02Icon, PinIcon, PinOffIcon, RotateClockwiseIcon, SmileIcon, StopCircleIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowMoveUpRightIcon, ArrowRight01Icon, ArrowUp01Icon, BubbleChatQuestionIcon, LinkSquare02Icon, Delete02Icon, Folder01Icon, FolderAddIcon, MoreHorizontalIcon, PaintBoardIcon, PencilEdit02Icon, PinIcon, PinOffIcon, RotateClockwiseIcon, SmileIcon, StopCircleIcon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { ContextMenu, Dialog, DropdownMenu } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { bridge } from "./bridge";
@@ -7,20 +7,24 @@ import { t } from "./words";
 import type { Row } from "./types";
 import { Button, Icon } from "./ui";
 import { AskDialog } from "./ask";
+import { HandDialog } from "./hand";
 import { Leaving, useBack } from "./motion";
 import { step } from "./arrange";
 import { Dot, IconDialog, ProjectDialog, TAGS, useArrange } from "./projects";
 
 /** What you can do to a session, from its row (right click, or the Menu key) and from the chat's header (More). */
-export type Act = "rename" | "ask" | "restart" | "stop" | "remove" | "icon" | "newproject" | "plan" | "cli";
+export type Act = "rename" | "ask" | "hand" | "restart" | "stop" | "remove" | "icon" | "newproject" | "plan" | "cli";
 
 export function acts(row: Row): { act: Act; name: string; i: typeof PencilEdit02Icon; danger?: boolean; keys?: string }[] {
   const ended = row.status === "exited";
   // A second opinion, for a running agent: from the only other one here, or from one that you choose there.
-  const others = ended || row.agent === "other" ? [] : aisHere().filter((a) => a !== row.agent);
+  const all = row.agent === "other" ? [] : aisHere().filter((a) => a !== row.agent);
+  const others = ended ? [] : all;
   return [
     { act: "rename", name: t.rename, i: PencilEdit02Icon, keys: "F2" },
     ...(others.length ? [{ act: "ask" as const, name: t.askThis(others.length === 1 ? t.agents[others[0]!] : null), i: BubbleChatQuestionIcon }] : []),
+    // Also when it has ended: then its work may be what is left to do.
+    ...(all.length ? [{ act: "hand" as const, name: t.handThis(all.length === 1 ? t.agents[all[0]!] : null), i: ArrowMoveUpRightIcon }] : []),
     ...(ended ? [] : [{ act: "cli" as const, name: t.openCli, i: LinkSquare02Icon }]),
     { act: "restart", name: ended ? t.restart : t.restartRunning, i: RotateClockwiseIcon },
     ended ? { act: "remove", name: t.removeFromList, i: Delete02Icon, danger: true } : { act: "stop", name: t.stopRunning, i: StopCircleIcon, danger: true },
@@ -33,13 +37,14 @@ export function useSessionActions(onRenamed: (from: string, to: string) => void,
   const run = (act: Act, row: Row) => {
     // Restarting a running session ends what it is doing, so it asks first, as stopping does.
     if (act === "cli") return void bridge.openTerminal(row.name).catch((e) => onError(String(e)));
-    if (act === "rename" || act === "ask" || act === "icon" || act === "newproject" || act === "stop" || act === "plan" || (act === "restart" && row.status !== "exited")) return setAsking({ act, row });
+    if (act === "rename" || act === "ask" || act === "hand" || act === "icon" || act === "newproject" || act === "stop" || act === "plan" || (act === "restart" && row.status !== "exited")) return setAsking({ act, row });
     void (act === "restart" ? bridge.restartSession(row.name) : bridge.removeSession(row.name)).catch((e) => onError(String(e)));
   };
   const close = () => setAsking(null);
   const dialog = (
     <Leaving of={asking}>{({ act, row }, open) => (
       act === "ask" ? <AskDialog open={open} row={row} onOpen={onOpen} onClose={close} />
+      : act === "hand" ? <HandDialog open={open} row={row} onOpen={onOpen} onClose={close} />
       : act === "icon" ? <IconDialog open={open} row={row} onClose={close} onError={onError} />
       : act === "newproject" ? <ProjectDialog open={open} session={row} onClose={close} />
       : <Asked open={open} onClose={close}>

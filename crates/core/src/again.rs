@@ -34,10 +34,13 @@ struct File {
     sessions: Vec<Left>,
 }
 
+/// The list of what runs, for after a restart.
 ///
 /// A second keeper, on a socket of its own, has its own list beside that: it would mix up the real one.
 pub fn path() -> PathBuf {
+    #[cfg(unix)]
     let socket = crate::paths::socket_path();
+    #[cfg(unix)]
     if std::env::var_os("MARIGOLD_SOCKET").is_some() && socket != crate::paths::own_socket() {
         return socket.with_extension("sessions.json");
     }

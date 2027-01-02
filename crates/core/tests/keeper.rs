@@ -826,6 +826,23 @@ fn real_codex_works_like_the_others() {
     let s = is("it asks in its last words", &|s| s.live && s.note == "Shall I go on?");
     assert!(live::asks(&s));
     assert_eq!(now().1.unwrap().session_id, Some(id));
+
+    // Its work goes to another one, which is told where to read.
+    use marigold_core::handover;
+    let old = now().0;
+    let w = handover::write(&old).unwrap();
+    let text = std::fs::read_to_string(&w.read).unwrap();
+    for what in ["Say hello", "QUESTION now", "Shall I go on?"] { assert!(text.contains(what), "{what}:\n{text}"); }
+    assert!(!text.contains("from-the-other") && std::fs::read_to_string(&w.chat).unwrap().contains("from-the-other"), "another session's words aren't the person's");
+    client::request(&Request::Create { name: "heir".into(), cwd: cwd.clone(), argv: handover::argv(marigold_core::agent::Agent::ChatGPT, &w.folder), resume: None, cols: 120, rows: 50 }).unwrap();
+    client::request(&Request::Send { name: "heir".into(), from: marigold_core::agent::HANDED.into(), text: handover::message(&old, &w, "Say hello") }).unwrap();
+    let end = Instant::now() + Duration::from_secs(12);
+    while !info("heir").is_some_and(|s| { let mut l = [s]; live::apply_from_disk(&mut l); l[0].live && l[0].status == Status::Idle }) {
+        assert!(Instant::now() < end, "{:?}\n{}", info("heir"), screen("heir"));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(screen("heir").contains("hands work over"));
+    client::request(&Request::Kill { name: "heir".into() }).unwrap();
     client::request(&Request::Kill { name: "day".into() }).unwrap();
     let _ = std::fs::remove_dir_all(&home);
 }

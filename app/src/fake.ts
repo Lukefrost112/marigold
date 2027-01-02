@@ -450,6 +450,11 @@ export const fake: Bridge = {
       new_name: `${source}-2`, max_chars: 8000,
     };
   },
+  handOver: async (source, agent, next) => {
+    calls.push(`hand ${source} -> ${agent}: ${next}`);
+    if (next.startsWith("fail")) throw `${source} has no conversation to hand over yet`;
+    return [`${source}-2`, `Started ${source}-2; your message goes in as soon as it is ready`];
+  },
   askSend: async (source, agent, target, text) => {
     calls.push(`ask ${source} -> ${target ?? (agent === "ChatGPT" ? "new ChatGPT" : "new")}: ${text.split("\n")[0]}`);
     if (text.startsWith("fail")) throw "Could not send to research: the keeper isn't running";

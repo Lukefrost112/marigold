@@ -225,6 +225,12 @@ impl Keeper {
         infos.pop()
     }
 
+    /// May a message be typed into it now? A Codex that hasn't said anything yet is known by its screen.
+    fn takes(&self, i: &SessionInfo) -> bool {
+        crate::hub::can_deliver(i) || !i.live && i.exit_code.is_none() && i.quiet_secs >= 1 && crate::agent::Agent::of(&i.argv) == crate::agent::Agent::ChatGPT
+            && self.get(&i.name).is_some_and(|(s, _)| crate::codex::rests(&s.lock().unwrap().parser.screen().contents()))
+    }
+
     /// Marigold hub `send`: type now if the target is idle, else queue it.
     fn hub_send(&self, to: &str, from: &str, text: &str) -> Result<&'static str> {
         use crate::hub;
@@ -255,7 +261,7 @@ impl Keeper {
         let from_agent = self.get(from).map(|(s, _)| crate::agent::Agent::of(&s.lock().unwrap().argv).label()).unwrap_or("outside");
         let message = hub::envelope(from, from_agent, &clean);
         let typing = self.person_typing(to);
-        if hub::can_deliver(&target) && !typing {
+        if self.takes(&target) && !typing {
             self.hub_type(to, &message)?;
             hub::log(from, to, "delivered", &clean);
             Ok("delivered")
@@ -387,7 +393,7 @@ impl Keeper {
                     // Someone is typing there: wait, however long (never type over a person).
                     Some(_) if self.person_typing(&to) => keep.push(p),
                     // One message per target per round: after typing, it is busy again.
-                    Some(i) if crate::hub::can_deliver(&i) && typed_into.insert(to.clone()) => {
+                    Some(i) if self.takes(&i) && typed_into.insert(to.clone()) => {
                         match self.hub_type(&to, &p.message) {
                             Ok(()) => crate::hub::log(&p.from, &to, "delivered (from queue)", &short),
                             Err(e) => crate::hub::log(&p.from, &to, &format!("dropped ({e})"), &short),

@@ -104,7 +104,7 @@ export function overTheLine(own: Bridge, wire: Wire): Bridge {
     send: (name, text) => act(name, { say: said(text) }),
     sendNow: (name, text) => act(name, { say: { ...(text ? said(text) : { text: "", pics: [] }), now: true } }),
     arrange: no, groupSay: no, menuChoose: no, menuKey: no, menuClose: no, startSession: no, renameSession: no, stopSession: no, restartSession: no,
-    removeSession: no, restoreSessions: no, letGo: no, letBe: no, askSend: no, openTerminal: no, termOpen: no, termInput: no, termResize: no, termDrawn: no, termClose: no, expandFolder: no, folders: no, browse: no, suggestName: no, skills: no, screen: no, setHooks: no, setSkill: no, setPlugin: no, makeFolder: no,
+    removeSession: no, restoreSessions: no, letGo: no, letBe: no, askSend: no, handOver: no, openTerminal: no, termOpen: no, termInput: no, termResize: no, termDrawn: no, termClose: no, expandFolder: no, folders: no, browse: no, suggestName: no, skills: no, screen: no, setHooks: no, setSkill: no, setPlugin: no, makeFolder: no,
     askPlan: () => Promise.resolve(null), made: () => Promise.resolve([]), talks: () => Promise.resolve(null), past: () => Promise.resolve([]),
     // What it took back of yours comes with the answer; an owner of before 0.1.50 says nothing.
     interrupt: (name) => act<{ back: Back } | null>(name, { interrupt: {} }).then((r) => void (r?.back && backs.forEach((f) => f({ session: name, back: r.back })))),

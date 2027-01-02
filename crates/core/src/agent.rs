@@ -8,6 +8,9 @@
 /// space, so no session can ever be called that (see `proto::valid_name`).
 pub const APP_WINDOW: &str = "Marigold window";
 
+/// The same for work that is handed over there ([`crate::handover`]).
+pub const HANDED: &str = "Marigold hand-over";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
@@ -121,6 +124,7 @@ pub fn restart_argv(argv: &[String], id: Option<&str>) -> Vec<String> {
     if argv.is_empty() {
         return Vec::new();
     }
+    let argv: Vec<String> = argv.iter().filter(|a| !crate::handover::gone(a)).cloned().collect();
     const WITH_ID: [&str; 4] = ["--resume", "-r", "--conversation", "--session-id"];
     let mut out = Vec::new();
     let mut had_id = None;

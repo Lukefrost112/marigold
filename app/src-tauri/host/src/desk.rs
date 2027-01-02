@@ -822,6 +822,26 @@ pub fn ask_send(source: &str, agent: &str, target: Option<&str>, text: &str, bef
     }
 }
 
+/// Hand the work of `source` (it may have ended) over to a new session of `agent` in the same folder, which is told where the files
+/// about it are. The old one stays as it is. Gives back the new name and what happened, in words.
+pub fn hand_over(source: &str, agent: &str, next: &str, before: impl FnOnce(&str) -> Result<()>) -> Result<(String, String)> {
+    use marigold_core::handover;
+    let agent = Agent::named(agent).with_context(|| format!("there is no agent called {agent}"))?;
+    let mut sessions = client::request(&Request::List)?.sessions;
+    marigold_core::live::apply_from_disk(&mut sessions);
+    let s = sessions.iter().find(|s| s.name == source).with_context(|| format!("{source} is not in the list any more"))?;
+    let written = handover::write(s)?;
+    let text = handover::message(s, &written, next);
+    if text.chars().count() > marigold_core::ask::MAX_SENT_CHARS { bail!("That is too long to send. Shorten what it should do next.") }
+    let name = name_for(&s.cwd, &sessions.iter().map(|s| s.name.clone()).collect::<Vec<_>>());
+    before(&name)?;
+    client::request(&Request::Create { name: name.clone(), cwd: s.cwd.clone(), argv: handover::argv(agent, &written.folder), resume: None, cols: 120, rows: rows(agent) }).with_context(|| format!("Could not start {name}"))?;
+    match client::request(&Request::Send { name: name.clone(), from: marigold_core::agent::HANDED.into(), text }) {
+        Ok(r) => Ok((name.clone(), marigold_core::ask::outcome(&name, agent, true, r.text.as_deref()))),
+        Err(e) => bail!("Started {name}, but it was not told about the work: {e:#}. What it has to read is in {}", written.read.display()),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // How the sessions are arranged: order, colours, icons, pins, projects (shared with Marigold's window: marigold_core::prefs)
 // ---------------------------------------------------------------------------

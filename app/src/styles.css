@@ -699,11 +699,14 @@
 
 @layer components {
   /* Ask the other agent (ask.tsx). */
-  .ask-dialog { width: min(640px, 100vw - 32px); max-height: min(720px, 100vh - 48px); display: flex; flex-direction: column; }
+  /* It begins at 12vh: what is left below, less a margin. */
+  .ask-dialog { width: min(640px, 100vw - 32px); max-height: min(720px, 88vh - 24px); overflow-y: auto; display: flex; flex-direction: column; }
+  .hand-text { height: 112px; resize: none; }
+  .hand-text::placeholder { white-space: normal; mask-image: none; }
   .choice { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px; border-radius: 10px; cursor: pointer; }
   .choice:hover { background: var(--lift); }
   .choice > small { margin-inline-start: auto; max-width: 45%; }
-  .ask-text { min-height: 200px; flex: 1; resize: none; padding: 12px 14px; line-height: 24px; }
+  .ask-text { min-height: min(200px, 24vh); flex: 1; resize: none; padding: 12px 14px; line-height: 24px; }
 }
 
 @layer components {

@@ -2314,6 +2314,45 @@ try {
     await ak.keyboard.press("Escape");
     await ak.close();
     }],
+    ["hand over", async () => {
+    // A session's work to another agent: who takes it, what it does next, a failure keeps what was written, and Open goes there.
+    const h = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
+    await h.goto(`${at}?chatgpt`);
+    const menu = async (row, item) => (await h.locator(`nav button[aria-label^="${row}"]`).click({ button: "right" }), h.getByRole("menuitem", { name: item }).click());
+    await menu("notes", "Hand over to another agent…");
+    await h.getByRole("dialog", { name: "Hand notes over to Gemini" }).waitFor();
+    assert.deepEqual(await h.getByRole("dialog").getByRole("radio").allTextContents(), ["Gemini", "ChatGPT"], "not to itself");
+    await h.getByRole("radio", { name: "ChatGPT" }).click();
+    await h.getByRole("dialog", { name: "Hand notes over to ChatGPT" }).waitFor();
+    await h.waitForTimeout(300);
+    await h.screenshot({ path: `shots/hand-${colorScheme}.png` });
+    const next = h.getByRole("textbox", { name: "What it should do next" });
+    await next.fill("fail on purpose");
+    await next.press("Control+Enter");
+    await h.getByRole("alert").getByText("no conversation to hand over").waitFor();
+    assert.equal(await next.inputValue(), "fail on purpose");
+    await next.fill("Finish the tests");
+    await h.getByRole("button", { name: "Hand over", exact: true }).click();
+    await h.getByRole("status").getByText("Started notes-2").waitFor();
+    assert.equal(await h.evaluate(() => window.calls.filter((c) => c.startsWith("hand ")).at(-1)), "hand notes -> ChatGPT: Finish the tests");
+    await h.screenshot({ path: `shots/hand-done-${colorScheme}.png` });
+    await h.keyboard.press("Escape");
+    // Also of one that has ended; a small window holds all of it.
+    await h.setViewportSize({ width: 420, height: 560 });
+    await h.goto(`${at}?chatgpt`);
+    await menu("old-run", "Hand over to another agent…");
+    await h.waitForTimeout(400); // it has come in
+    const b = await h.getByRole("dialog").boundingBox();
+    assert.ok(b.x >= 0 && b.x + b.width <= 420 && b.y >= 0 && b.y + b.height <= 560, JSON.stringify(b));
+    await h.screenshot({ path: `shots/hand-small-${colorScheme}.png` });
+    await h.keyboard.press("Escape");
+    await menu("notes", "Ask another agent about this…");
+    await h.getByRole("textbox", { name: "Question" }).waitFor();
+    await h.waitForTimeout(400);
+    const send = await h.getByRole("dialog").getByRole("button", { name: "Send", exact: true }).boundingBox();
+    assert.ok(send.y + send.height <= 560, `Send is at ${send.y}, below the window`);
+    await h.close();
+    }],
     ["wide", async () => {
     // A maximised window: the conversation keeps to the message box's column. The orbits show whole pictures, one after another, and all run in step.
     {

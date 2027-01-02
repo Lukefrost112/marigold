@@ -227,6 +227,12 @@ pub fn message(text: &str) -> String {
     if word.starts_with(['@', '$']) { format!("{text} ") } else { text.to_string() }
 }
 
+/// Does it stand there with an empty field? Its hooks say nothing before its first message (0.180), and nothing at all until the
+/// person allows them: then only the screen tells that a message can go in.
+pub(crate) fn rests(screen: &str) -> bool {
+    here(screen) && mode(screen).is_some() && works(screen).is_none() && question(screen).is_none() && menu(screen).is_none() && typed(screen).is_none()
+}
+
 /// Its mode, and the lines under its message field that say it: only "Plan mode" has a word there.
 pub(crate) fn mode(screen: &str) -> Option<(&'static str, String)> {
     let lines: Vec<&str> = screen.lines().collect();
@@ -356,6 +362,7 @@ mod tests {
         assert!(here(REST) && chat::question(REST).is_none() && chat::menu(REST).is_none() && chat::in_the_way("notes", REST).is_none());
         assert_eq!(typed(REST), None);
         assert_eq!(mode(REST).unwrap().0, "default");
+        assert!(rests(REST) && !rests(WORKS) && !rests(MAY));
         assert!(REST.contains(&mode(REST).unwrap().1));
         let plan = REST.replace("                             ⚠ 2", "  Plan mode (shift+tab to cycle) · ⚠ 2");
         assert_eq!((mode(&plan).unwrap().0, crate::mode::read(&plan)), ("plan", Some("plan")));
