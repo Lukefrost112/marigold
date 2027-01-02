@@ -707,7 +707,7 @@ fn above(lines: &[&str], first: usize, last: usize) -> (String, String) {
     let cut = (frame.is_none() && barred.is_none()).then(|| (1..first).rev().find(|&i| dash(i) || edge(i)).filter(|&i| dash(i) && !dashed(i) && !(0..first).any(edge))).flatten();
     if let Some(end) = cut {
         let said = |r: std::ops::Range<usize>| r.map(|i| lines[i].strip_prefix(' ').unwrap_or(lines[i]).trim_end()).collect::<Vec<_>>().join("\n");
-        return (format!("… (its beginning is not on the screen)\n{}\n\n{}", said(0..end), plain(&said(end + 1..first)).trim()), lines[top..=last].join("\n"));
+        return (format!("… (its beginning is not on the screen)\n{}\n\n{}", said(0..end), plain(&said(end + 1..first)).trim()), lines[..=last].join("\n"));
     }
     let text = match frame.map(|(_, a, b)| (a + 1, b)).or(barred) {
         Some((b, e)) => {
@@ -719,7 +719,10 @@ fn above(lines: &[&str], first: usize, last: usize) -> (String, String) {
         }
         None => text,
     };
-    (text, lines[top..=last].join("\n"))
+    // What an edit changes is left out of the text. In the lines it has to be, or a yes to this one fits the next one of the same file too.
+    let start = (0..first).rev().find(|&i| edge(i)).map_or(0, |i| i + 1);
+    let whole = if frame.is_none() && (start..first).any(dash) { start.min(top) } else { top };
+    (text, lines[whole..=last].join("\n"))
 }
 
 /// Choices beside each other, as an MCP server's question has them:
@@ -1118,13 +1121,38 @@ fn given_back_now(shown: &str, file: Option<&Path>) -> Back {
         let first = parts.next().unwrap_or("").to_string();
         parts.fold(first, |a, p| a + p.split_once(']').map_or(p, |x| x.1)).chars().filter(|c| !c.is_whitespace()).collect::<String>()
     };
-    let (head, paste) = shown.split_once("[Pasted text #").map_or((shown, None), |(h, p)| (h, Some(p)));
-    let lines = paste.and_then(|p| p.split_once('+')?.1.split(' ').next()?.parse::<usize>().ok()).unwrap_or(0);
-    let is = |(text, from, cut): &(String, Option<String>, bool)| match from {
-        // Its note stands before it, which the chat leaves out.
-        Some(_) => bare(head).starts_with("[Marigold") || (bare(head).is_empty() && paste.is_some() && (*cut || (0..=8).contains(&(lines as i64 - text.matches('\n').count() as i64)))),
-        None if bare(head).is_empty() => paste.is_some() && (*cut || lines.abs_diff(text.matches('\n').count()) <= 1),
-        None => bare(text).starts_with(&bare(head)),
+    // Two that were stopped together stand there as one: then it is neither of them. So all that is shown has to fit, not only its beginning.
+    let mut marks = shown.split("[Pasted text #");
+    let head = bare(marks.next().unwrap_or(""));
+    let mut lines = 0;
+    let after: Vec<String> = marks.map(|m| {
+        let (mark, rest) = m.split_once(']').unwrap_or((m, ""));
+        lines += mark.split_once('+').and_then(|(_, n)| n.split(' ').next()?.parse::<usize>().ok()).unwrap_or(0);
+        bare(rest)
+    }).collect();
+    let alone = after.len() == 1 && head.is_empty() && after[0].is_empty();
+    let is = |(text, from, cut): &(String, Option<String>, bool)| {
+        let breaks = text.matches('\n').count();
+        if after.is_empty() {
+            // For another's, its note stands before it, which the chat leaves out.
+            return if from.is_some() { head.starts_with("[Marigold") } else { !head.is_empty() && bare(text).starts_with(&head) };
+        }
+        if from.is_some() {
+            return after.iter().all(String::is_empty) && (head.starts_with("[Marigold") || head.is_empty() && (*cut || (0..=8).contains(&(lines as i64 - breaks as i64))));
+        }
+        if alone { return *cut || lines.abs_diff(breaks) <= 1 }
+        let all = bare(text);
+        let Some(mut left) = all.strip_prefix(&head) else { return false };
+        for (n, part) in after.iter().enumerate() {
+            // Every mark stands for something.
+            let Some(one) = left.chars().next() else { return *cut };
+            left = &left[one.len_utf8()..];
+            if part.is_empty() { continue }
+            let at = if n + 1 == after.len() { left.strip_suffix(part.as_str()).map(str::len) } else { left.find(part.as_str()) };
+            let Some(at) = at else { return *cut };
+            left = &left[at + part.len()..];
+        }
+        *cut || lines <= breaks + after.len()
     };
     match last.filter(is) {
         Some((text, from, cut)) => Back { shown: shown.into(), text, from, cut, known: true },
@@ -1273,7 +1301,7 @@ fn taken(anchor: &str, mut screen: impl FnMut() -> Result<String>) -> Result<()>
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
     while screen()?.contains(anchor) {
         if std::time::Instant::now() > deadline {
-            bail!("The answer was not taken yet: try again");
+            bail!("Not sure the answer was taken: look at what it asks now");
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
     }
@@ -1428,6 +1456,13 @@ mod tests {
         // What an edit changes stands in the chat already.
         let s = format!("{}\n Edit file\n a.rs\n{d}\n 1 - x\n 1 + y\n{d}\n Do you want to make this edit to a.rs?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
         assert_eq!(question(&s).unwrap().text, "Do you want to make this edit to a.rs?");
+        // The next edit of the same file asks in the same words: a yes to the first must not fit it.
+        let next = s.replace("+ y", "+ z");
+        assert_ne!(question(&s), question(&next));
+        assert!(s.contains(&question(&s).unwrap().anchor) && !next.contains(&question(&s).unwrap().anchor));
+        // Also when its beginning is above the screen.
+        let (low, next) = (s.split_once("a.rs\n").unwrap().1, next.split_once("a.rs\n").unwrap().1);
+        assert!(low.contains(&question(low).unwrap().anchor) && !next.contains(&question(low).unwrap().anchor));
     }
 
     #[test]
@@ -1686,7 +1721,7 @@ mod tests {
         assert_eq!(play(0, "").1, ["\r"]);
         assert_eq!(play(1, "").1, ["\x1b[B", "\r"]);
         let (r, typed) = play(0, "\r");
-        assert!(r.unwrap_err().to_string().contains("try again"));
+        assert!(r.unwrap_err().to_string().contains("look"));
         assert_eq!(typed, ["\r"], "pressed once, never again by itself");
         let (r, typed) = play(1, "\x1b[B");
         assert!(r.is_err());
@@ -2059,6 +2094,13 @@ mod tests {
             assert!(b.from.is_some() && b.known && b.text == "Look at\nthis", "{b:?}");
         }
         assert!(!given_back("[Pasted text #1 +60 lines]".into(), Some(&f)).known, "a longer one is not that one");
+        // Two that were stopped together are neither of them, whichever stands last in the file.
+        for (last, shown) in [("Look at this log:", "Look at this log:\n[Pasted text #1 +3 lines]"), ("a\nb\nc\nd", "[Pasted text #1 +3 lines]\nand the tests"), ("and the tests", "[Pasted text #1 +3 lines]\nand the tests"), ("a\nb\nc\nd", "[Pasted text #1 +3 lines]\n[Pasted text #2 +3 lines]")] {
+            std::fs::write(&f, user(last) + "\n").unwrap();
+            assert!(!given_back(shown.into(), Some(&f)).known, "{shown}");
+        }
+        std::fs::write(&f, user("Look at this log:\na\nb\nc\nd\nand tell me") + "\n").unwrap();
+        assert!(given_back("Look at this log:\n[Pasted text #1 +4 lines]\nand tell me".into(), Some(&f)).known, "one with a paste in it");
         std::fs::write(&f, user("Write a poem\nabout boats") + "\n").unwrap();
         assert!(given_back("[Image #1] Write a poem".into(), Some(&f)).known, "a picture before it");
         // The one before looks like it, and it is written down a moment later.

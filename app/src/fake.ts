@@ -303,6 +303,9 @@ export const fake: Bridge = {
   },
   answer: async (name, _, index) => {
     calls.push(`answer ${name} ${index}`);
+    // ?stands: the next question looks just like this one. ?another: in the same words, about another edit.
+    if (location.search.includes("stands")) return;
+    if (location.search.includes("another") && _.anchor !== "2") return onQuestion?.({ session: name, question: { ..._, anchor: "2" } });
     if (name === "research" && location.search.includes("ticks") && index < 4) {
       ticked = index === 3 ? ticked : ticked.includes(index) ? ticked.filter((i) => i !== index) : [...ticked, index];
       return onQuestion?.({ session: name, question: index === 3 ? { ...TICKS(ticked), anchor: "write", choices: [], write: true } : TICKS(ticked) });

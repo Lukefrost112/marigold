@@ -90,7 +90,7 @@ pub fn tell(name: &str, text: &str) -> Got {
 /// "Everybody stop" for one of them. Esc goes only to one that is at work at this moment: in a question it would be an answer, and in an
 /// empty prompt a second one opens a menu.
 pub fn stop(name: &str) -> Got {
-    let mut back = None;
+    let (mut back, mut still) = (None, 0);
     let got = got(name, (|| {
         let mut s = look(name)?;
         let works = |t: &str| crate::status::classify(t).0 == Status::Working;
@@ -102,7 +102,11 @@ pub fn stop(name: &str) -> Got {
         let helped = s.all_agents().any(|a| a.ended.is_none()) || s.workflows.iter().any(|w| w.is_running());
         match s.status {
             Status::Exited => return Ok(How::Rests),
-            Status::Waiting => return Ok(How::Asks),
+            Status::Waiting => {
+                // The question stays for the person; what it started goes on meanwhile.
+                still = s.all_agents().filter(|a| a.ended.is_none()).count() + s.workflows.iter().filter(|w| w.is_running()).count();
+                return Ok(How::Asks);
+            }
             Status::Idle if !helped => return Ok(How::Rests),
             _ => {}
         }
@@ -129,7 +133,8 @@ pub fn stop(name: &str) -> Got {
             Err(e) => Err(e),
         }
     })());
-    Got { back, ..got }
+    let why = got.why.clone().or_else(|| (still > 0).then(|| format!("{still} of its subagents go on: answer it, then stop it again")));
+    Got { back, why, ..got }
 }
 
 fn path() -> PathBuf {

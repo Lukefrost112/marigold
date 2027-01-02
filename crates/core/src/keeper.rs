@@ -266,12 +266,18 @@ impl Keeper {
             hub::log(from, to, "delivered", &clean);
             Ok("delivered")
         } else {
-            self.hub_queue.lock().unwrap().push(hub::Pending {
+            let mut queue = self.hub_queue.lock().unwrap();
+            let first = self.first_name(to);
+            if queue.iter().filter(|p| p.to == first).count() >= hub::MAX_WAITING {
+                bail!("{to} is busy and {} messages wait for it already: try again later", hub::MAX_WAITING);
+            }
+            queue.push(hub::Pending {
                 from: from.into(),
-                to: self.first_name(to),
+                to: first,
                 message,
                 queued_at: crate::live::now_ms(),
             });
+            drop(queue);
             hub::log(from, to, if typing { "queued (the user is typing there)" } else { "queued (target busy)" }, &clean);
             Ok("queued")
         }
@@ -400,7 +406,7 @@ impl Keeper {
                         }
                     }
                     Some(_) if now.saturating_sub(p.queued_at) > crate::hub::QUEUE_TTL_MS => {
-                        crate::hub::log(&p.from, &to, "dropped (still busy after 15 min)", &short)
+                        crate::hub::log(&p.from, &to, "dropped (still busy after a day)", &short)
                     }
                     Some(_) => keep.push(p),
                 }
@@ -439,12 +445,6 @@ impl Keeper {
         if !Path::new(&cwd).is_dir() {
             bail!("folder does not exist: {cwd}");
         }
-        {
-            let map = self.sessions.lock().unwrap();
-            if map.contains_key(&name) || map.values().any(|(s, _)| s.lock().unwrap().born_name == name) {
-                bail!("a session called {name:?} already exists");
-            }
-        }
         if argv.is_empty() {
             argv = vec!["claude".into(), "--name".into(), name.clone()];
             if let Some(id) = resume {
@@ -454,6 +454,13 @@ impl Keeper {
         }
         let (program, path) = crate::paths::find_program_as_you(&argv[0])
             .with_context(|| format!("program not found: {} (is it on PATH?)", argv[0]))?;
+        // The last thing looked at: Restart asks with a name that is still taken, to hear whether the rest is there.
+        {
+            let map = self.sessions.lock().unwrap();
+            if map.contains_key(&name) || map.values().any(|(s, _)| s.lock().unwrap().born_name == name) {
+                bail!("a session called {name:?} already exists");
+            }
+        }
 
         let size = PtySize { rows: rows.clamp(3, 500), cols: cols.clamp(10, 1000), pixel_width: 0, pixel_height: 0 };
         let pair = native_pty_system().openpty(size).context("could not open a PTY")?;

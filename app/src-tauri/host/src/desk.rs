@@ -659,6 +659,15 @@ pub fn restart_in(name: &str, mode: Option<&str>) -> Result<()> {
         }
         argv = in_mode(argv, mode);
     }
+    let again = Request::Create { name: name.into(), cwd: s.cwd.clone(), rows: rows(Agent::of(&argv)), argv, resume: None, cols: 120 };
+    // Asked while the session still has its name: the service looks for the folder and the program before it says that the name is taken.
+    // Any other answer means that it could not start again, and then it is left as it is.
+    match client::request(&again) {
+        Err(e) if format!("{e:#}").starts_with("a session called") => {}
+        Err(e) => return Err(e),
+        // It left the list a moment ago, so this has started it.
+        Ok(_) => return Ok(()),
+    }
     if s.status == proto::Status::Exited {
         client::request(&Request::Forget { name: name.into() })?;
     } else {
@@ -683,7 +692,7 @@ pub fn restart_in(name: &str, mode: Option<&str>) -> Result<()> {
             bail!("it did not stop within 5 seconds; try Stop, then Restart");
         }
     }
-    client::request(&Request::Create { name: name.into(), cwd: s.cwd, rows: rows(Agent::of(&argv)), argv, resume: None, cols: 120 })?;
+    client::request(&again).context("it was stopped, but could not be started again. Its conversation is under Resume")?;
     Ok(())
 }
 

@@ -75,7 +75,7 @@ pub fn outcome(target: &str, agent: Agent, new: bool, result: Option<&str>) -> S
         _ => format!("Sent to {target}"),
     };
     if new && agent == Agent::Gemini {
-        msg.push_str(". If agy asks to trust the folder, accept it in that session, or the message expires after 15 min.");
+        msg.push_str(". If agy asks to trust the folder, accept it in that session: the message waits for that.");
     }
     msg
 }
@@ -194,7 +194,7 @@ mod tests {
         assert!(!q.contains("trust"), "the trust note is only for a new Gemini session");
         let n = outcome("lead-2", Agent::Gemini, true, Some("queued"));
         assert!(n.starts_with("Started lead-2; your message goes in"), "{n}");
-        assert!(n.contains("If agy asks to trust the folder, accept it in that session, or the message expires after 15 min."));
+        assert!(n.contains("If agy asks to trust the folder, accept it in that session: the message waits for that."));
         let c = outcome("lead-2", Agent::Claude, true, Some("delivered"));
         assert!(c.starts_with("Started lead-2") && !c.contains("trust"));
     }

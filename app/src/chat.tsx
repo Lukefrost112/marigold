@@ -506,15 +506,31 @@ export function Ask({ name, agent, question, items, locked, onError }: { name: s
   const [field, setOwn] = useState<number | null>(null);
   // The next question can come before the effect below, with fewer choices.
   const own = field !== null && question.choices[field] && ownWords(question.choices[field].label) ? field : null;
-  useEffect(() => setBusy(false), [question]);
+  /** The one you answered last. The next can ask in the same words, about something else (two edits of one file). */
+  const gave = useRef<Question | null>(null);
+  const [again, setAgain] = useState(false);
+  const shown = useRef(question);
+  shown.current = question;
+  useEffect(() => {
+    const was = gave.current, alike = !!was && was !== question && was.text === question.text && was.choices.map((c) => c.label).join("\n") === question.choices.map((c) => c.label).join("\n");
+    setAgain(alike);
+    if (!alike) return (gave.current = null), setBusy(false);
+    // Not at once: the second press of a double click would answer this one.
+    const soon = setTimeout(() => setBusy(false), 600);
+    return () => clearTimeout(soon);
+  }, [question]);
+  const giving = () => ((gave.current = question), setAgain(false), setBusy(true));
+  // Taken, and the same question still stands: nothing else would say so, and its buttons would stay grey.
+  const given = () => void setTimeout(() => shown.current === question && gave.current === question && (setAgain(true), setBusy(false)), 900);
+  const failed = (e: unknown) => ((gave.current = null), onError(String(e)), setBusy(false));
   // Another question, not the same one with its pointer elsewhere. What you had begun to write is there when you open the field again: it
   // doesn't open by itself, or the next plan, which asks in the same words, would take the keyboard from the message box.
   const words = (i: number) => `${name} › ${question.text} › ${i}`;
   useEffect(() => setOwn(null), [question.text, question.choices.length]);
   const pick = (index: number) => {
     if (ownWords(question.choices[index]!.label)) return setOwn(index);
-    setBusy(true);
-    bridge.answer(name, question, index).then(() => question.choices.forEach((_, i) => draft(words(i)) && setDraft(words(i), ""))).catch((e) => (onError(String(e)), setBusy(false)));
+    giving();
+    bridge.answer(name, question, index).then(() => (given(), question.choices.forEach((_, i) => draft(words(i)) && setDraft(words(i), "")))).catch(failed);
   };
   // Its number picks it, while you are in the conversation or in the question: from the message
   // box or from nowhere, a stray digit would approve something.
@@ -565,8 +581,9 @@ export function Ask({ name, agent, question, items, locked, onError }: { name: s
           {run && <CopyButton text={() => run.command} label={t.copyCommand} />}
         </div>
       )}
-      {locked ? <p dir="auto" className="stands mt-4">{t.answerThere(name)}</p> : question.write ? <OwnWords key={question.anchor} of={words(-1)} busy={busy} onSend={(text) => (setBusy(true), void bridge.answerText(name, question, text).then(() => setDraft(words(-1), "")).catch((e) => (onError(String(e)), setBusy(false))))} /> : own !== null ? (
-        <OwnWords key={own} of={words(own)} busy={busy} label={question.choices[own]!.label.replace(/^\[ \] /, "")} onSend={(text) => (text === null ? (setOwn(null), requestAnimationFrame(() => card.current?.querySelectorAll<HTMLElement>(".choices button")[own]?.focus())) : (setBusy(true), void bridge.answerText(name, question, text, own).then(() => (setDraft(words(own), ""), setOwn(null))).catch((e) => (onError(String(e)), setBusy(false)))))} />
+      {again && <p role="status" className="mt-2">{t.asksAgain}</p>}
+      {locked ? <p dir="auto" className="stands mt-4">{t.answerThere(name)}</p> : question.write ? <OwnWords key={question.anchor} of={words(-1)} busy={busy} onSend={(text) => (giving(), void bridge.answerText(name, question, text).then(() => (given(), setDraft(words(-1), ""))).catch(failed))} /> : own !== null ? (
+        <OwnWords key={own} of={words(own)} busy={busy} label={question.choices[own]!.label.replace(/^\[ \] /, "")} onSend={(text) => (text === null ? (setOwn(null), requestAnimationFrame(() => card.current?.querySelectorAll<HTMLElement>(".choices button")[own]?.focus())) : (giving(), void bridge.answerText(name, question, text, own).then(() => (given(), setDraft(words(own), ""), setOwn(null))).catch(failed)))} />
       ) : (
         <div className="choices">
           {question.choices.map((c, i) => (

@@ -30,8 +30,12 @@ use std::collections::{HashMap, VecDeque};
 pub const MAX_PER_WINDOW: usize = 6;
 /// ...in this many milliseconds (10 minutes).
 pub const WINDOW_MS: u64 = 10 * 60 * 1000;
-/// A queued message is dropped if its target hasn't gone idle by then (15 min).
-pub const QUEUE_TTL_MS: u64 = 15 * 60 * 1000;
+/// A queued message is dropped if its target hasn't taken it by then: a question can wait for its person all night, and the sender was told
+/// that the message waits.
+pub const QUEUE_TTL_MS: u64 = 24 * 3600 * 1000;
+
+/// This many can wait for one session.
+pub const MAX_WAITING: usize = 50;
 /// Longest message typed into a session (characters).
 pub const MAX_CHARS: usize = 8000;
 

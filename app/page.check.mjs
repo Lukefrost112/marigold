@@ -1510,6 +1510,21 @@ try {
 
     }],
     ["question", async () => {
+    // The next question in the same words: its buttons work, it says so, and a double click doesn't answer it.
+    for (const how of ["stands", "another"]) {
+      const same = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 700 } });
+      same.on("pageerror", (e) => problems.push(String(e)));
+      await same.goto(`${at}?${how}`);
+      await same.locator('nav button[aria-label^="shopfront"]').click();
+      const card = same.getByRole("region", { name: "shopfront needs you" }), yes = card.locator(".choices button").first();
+      await yes.dblclick();
+      await card.getByText("It asks the same again").waitFor({ timeout: 3000 });
+      const count = () => same.evaluate(() => window.calls.filter((c) => c === "answer shopfront 0").length);
+      assert.equal(await count(), 1, `${how}: one answer for a double click`);
+      await yes.click({ timeout: 3000 }); // waits until it is enabled
+      assert.equal(await count(), 2, `${how}: it can be answered`);
+      await same.close();
+    }
     // One question must never hide its answers, however long it is and however small the window.
     const edge = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 700 } });
     edge.on("pageerror", (e) => problems.push(String(e)));
@@ -2320,10 +2335,10 @@ try {
     await h.goto(`${at}?chatgpt`);
     const menu = async (row, item) => (await h.locator(`nav button[aria-label^="${row}"]`).click({ button: "right" }), h.getByRole("menuitem", { name: item }).click());
     await menu("notes", "Hand over to another agent…");
-    await h.getByRole("dialog", { name: "Hand notes over to Gemini" }).waitFor();
+    await h.getByRole("dialog", { name: "Hand “notes” over to Gemini" }).waitFor();
     assert.deepEqual(await h.getByRole("dialog").getByRole("radio").allTextContents(), ["Gemini", "ChatGPT"], "not to itself");
     await h.getByRole("radio", { name: "ChatGPT" }).click();
-    await h.getByRole("dialog", { name: "Hand notes over to ChatGPT" }).waitFor();
+    await h.getByRole("dialog", { name: "Hand “notes” over to ChatGPT" }).waitFor();
     await h.waitForTimeout(300);
     await h.screenshot({ path: `shots/hand-${colorScheme}.png` });
     const next = h.getByRole("textbox", { name: "What it should do next" });

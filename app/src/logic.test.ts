@@ -3,6 +3,7 @@ vi.mock("./bridge", () => ({ bridge: {} }));
 vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
 import { atName, inGroup, applyUpdate, asked, grouped, bareCommand, baseName, blocks, cards, changed, changes, commandIn, fileKind, fitFont, initials, looksLikeFile, modelName, outputs, parts, pressed, since, stripVerb, toolsLine, found, windowsToWsl, middle, middles, places, quiet, readable, sinceYours, statusLine, needs, seen, waitsFor, loweredFrom, short, unmarked, noteText } from "./logic";
 import { indented } from "./markdown";
+import { t } from "./words";
 import orbit from "./orbit.svg?raw";
 import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
@@ -371,6 +372,7 @@ test("a sound for what is new, one at a time", () => {
 
 const sess = (more: Partial<Row>): Row => ({ name: "a", cwd: "/x", agent: "claude", status: "idle", activity: "", note: "", tool: null, since_ms: 1, agents: 0, work: { helpers: [], flows: [], jobs: [] }, ...more });
 test("a question at the end of an answer waits for you like a menu does", () => {
+  expect(t.became([{ name: "a", how: "asks", why: "2 of its subagents go on: answer it, then stop it again" }], true)).toEqual(["a waits for your answer, and 2 of its subagents go on: answer it, then stop it again"]);
   const asks = sess({ name: "q", asks: true, note: "Shall I push?" });
   expect([needs(asks), seen(asks), statusLine(asks)]).toEqual([true, "waiting", "Shall I push?"]);
   expect(sections([sess({}), asks]).map((s) => [s.key, s.rows.length])).toEqual([["waiting", 1], ["rest", 1]]);
@@ -422,6 +424,14 @@ test("what the prompt showed of a message is told to be that message", () => {
   expect(showsIt("[Pasted text #2 +3 lines]", "a\nb\nc\nd")).toBe(true);
   expect(showsIt("[Pasted text #2 +30 lines]", "a\nb\nc\nd")).toBe(false);
   expect(showsIt("Something else", "Write a poem")).toBe(false);
+  // Two that were stopped together: not the second alone, and both together.
+  expect(showsIt("[Pasted text #1 +3 lines]\nand the tests", "and the tests")).toBe(false);
+  expect(showsIt("[Pasted text #1 +3 lines]\nand the tests", "a\nb\nc\nd\nand the tests")).toBe(true);
+  expect(showsIt("[Pasted text #1 +3 lines]\n[Pasted text #2 +5 lines]", "a\nb\nc\nd\n1\n2\n3\n4\n5\n6")).toBe(true);
+  expect(showsIt("Look at this log:\n[Pasted text #1 +3 lines]", "a\nb\nc\nd")).toBe(false);
+  expect(showsIt("[Image #1] one\n[Image #2] two", "two\n\n/p/b.png")).toBe(false);
+  expect(showsIt("[Image #1] one\n[Image #2] two", "one\n\n/p/a.png\ntwo\n\n/p/b.png")).toBe(true);
+  expect(showsIt("[Image #1]\n[Image #2]", "/p/b.png")).toBe(false);
 });
 
 test("what Stop took back is told to be the last one from here, or not", () => {

@@ -108,6 +108,22 @@ fn kill_stops_the_program() {
     let _ = std::fs::remove_file("/tmp/marigold-test-victim.pid");
 }
 
+/// Restart asks this before it takes a session off the list.
+#[test]
+fn a_taken_name_is_said_only_when_the_rest_is_there() {
+    keeper();
+    create("taken", "sleep 1000");
+    let ask = |cwd: &str, program: &str| {
+        let r = Request::Create { name: "taken".into(), cwd: cwd.into(), argv: vec![program.into()], resume: None, cols: 80, rows: 24 };
+        client::request(&r).unwrap_err().to_string()
+    };
+    assert!(ask("/no/such/folder", "bash").starts_with("folder does not exist"));
+    assert!(ask("/tmp", "no-such-program-here").starts_with("program not found"));
+    assert!(ask("/tmp", "bash").starts_with("a session called"));
+    assert!(info("taken").is_some());
+    client::request(&Request::Kill { name: "taken".into() }).unwrap();
+}
+
 #[test]
 fn status_heuristics_from_screen() {
     keeper();

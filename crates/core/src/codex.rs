@@ -229,6 +229,7 @@ pub fn message(text: &str) -> String {
 
 /// Does it stand there with an empty field? Its hooks say nothing before its first message (0.180), and nothing at all until the
 /// person allows them: then only the screen tells that a message can go in.
+#[cfg(any(unix, test))]
 pub(crate) fn rests(screen: &str) -> bool {
     here(screen) && mode(screen).is_some() && works(screen).is_none() && question(screen).is_none() && menu(screen).is_none() && typed(screen).is_none()
 }

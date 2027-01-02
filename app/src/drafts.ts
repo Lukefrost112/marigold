@@ -96,24 +96,39 @@ export const useOnWay = (name: string) => useSyncExternalStore(listen, () => way
 const plain = (s: string) => s.replace(/\[Image #\d+\]|guest-picture:\S+|'[^'\n]+\.(?:png|jpe?g|gif|webp)'|\S+\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, " ").replace(/\s+/g, " ").trim();
 /** A message that Stop took out of the agent's prompt (chat.rs, `Back`). */
 export interface Back { shown: string; text: string; from: string | null; cut: boolean; /** The conversation has it: `text` is what was sent. */ known: boolean }
-/** The last message sent from here, whole and with its pictures: the prompt shows only parts of a long one. */
-const sent = new Map<string, { id: number; text: string; whole: string; pics: Pic[]; at: number }>();
+/** The last messages sent from here, whole and with their pictures, oldest first: the prompt shows only parts of a long one, and two that
+ *  were stopped together as one. */
+interface Sent { id: number; text: string; whole: string; pics: Pic[]; at: number }
+const sent = new Map<string, Sent[]>();
+const PICTURES = /guest-picture:\S+|'[^'\n]*\/[^'\n]*\.(?:png|jpe?g|gif|webp)'|\S*\/\S*\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi;
 /** Can what the prompt showed be this message? For a long paste it shows "[Pasted text #2 +3 lines]", for a picture "[Image #1]". */
 export function showsIt(shown: string, whole: string): boolean {
-  const bare = (s: string) => s.replace(/\s+/g, "");
-  const parts = shown.split(/\[Pasted text #[^\]]*\]|\[Image #\d+\]/).map(bare), all = bare(whole);
-  if (parts.every((p) => !p)) {
-    const lines = /\+(\d+) lines/.exec(shown);
-    return parts.length > 1 && (!lines || Math.abs(Number(lines[1]) - (whole.split("\n").length - 1)) <= 1);
+  const bare = (s: string) => s.replace(/\[Image #\d+\]/g, "").replace(/\s+/g, "");
+  const marks = [...shown.matchAll(/\[Pasted text #[^\]]*\]/g)], parts = shown.split(/\[Pasted text #[^\]]*\]/).map(bare);
+  // Two messages of a picture each are not the second one alone.
+  const pictures = shown.match(/\[Image #\d+\]/g)?.length ?? 0, has = whole.match(PICTURES)?.length ?? 0;
+  if (has && pictures > has) return false;
+  const all = bare(whole.replace(PICTURES, ""));
+  if (!marks.length) return all.startsWith(parts[0]!) && (!!parts[0] || pictures > 0);
+  const lines = marks.reduce((n, m) => n + Number(/\+(\d+) lines/.exec(m[0])?.[1] ?? 0), 0), breaks = whole.split("\n").length - 1;
+  const counted = /\+\d+ lines/.test(shown);
+  if (parts.every((p) => !p)) return !counted || Math.abs(lines - breaks) <= marks.length;
+  if (!all.startsWith(parts[0]!) || lines > breaks + marks.length) return false;
+  let at = parts[0]!.length;
+  for (const [i, p] of parts.slice(1).entries()) {
+    // Every mark stands for something, and what stands behind the last one is the end.
+    if (++at > all.length) return false;
+    const where = !p ? at : i === parts.length - 2 ? (all.endsWith(p) ? all.length - p.length : -1) : all.indexOf(p, at);
+    if (where < at) return false;
+    at = where + p.length;
   }
-  let at = 0;
-  return all.startsWith(parts[0]!) && parts.every((p) => { const i = all.indexOf(p, at); at = i + p.length; return i >= 0; });
+  return true;
 }
 /** What the conversation has of a message is this one. It has no paths of pictures, and of a very long one only the beginning; one
  *  without words comes from a guest as "Look at this picture." */
 export function isIt(got: string, whole: string): boolean {
   // Pictures go by their whole path. Spaces say nothing: the prompt breaks lines, and a guest's "@" is typed with one behind it.
-  const tight = (t: string) => t.replace(/\[Image #\d+\]|guest-picture:\S+|'[^'\n]*\/[^'\n]*\.(?:png|jpe?g|gif|webp)'|\S*\/\S*\.(?:png|jpe?g|gif|webp)(?=\s|$)/gi, "").replace(/\s+/g, "");
+  const tight = (t: string) => t.replace(/\[Image #\d+\]/g, "").replace(PICTURES, "").replace(/\s+/g, "");
   const a = tight(got), b = tight(whole);
   return a === b || (a.length > 5000 && b.startsWith(a)) || (!b && /^Lookat(thispicture|thesepictures)\.$/.test(a));
 }
@@ -127,12 +142,15 @@ export function isMine(b: Back, whole: string, ago: number): boolean {
 }
 /** Stopped before it was answered: what goes back into the box, and it is no longer on its way. Null: it is another's, and stands in the chat. */
 export function givenBack(name: string, b: Back, now = Date.now()): string | null {
-  const mine = sent.get(name);
-  if (mine && isMine(b, mine.whole, now - mine.at)) {
-    sent.delete(name);
-    setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== mine.id));
-    addPics(name, mine.pics);
-    return mine.text;
+  const all = sent.get(name) ?? [];
+  // The last one, or the last few together.
+  for (let k = 1; k <= all.length; k++) {
+    const run = all.slice(-k);
+    if (!isMine(b, run.map((w) => w.whole).join("\n"), now - run[0]!.at)) continue;
+    sent.set(name, all.slice(0, -k));
+    setWays(name, (ways.get(name) ?? []).filter((w) => !run.some((r) => r.id === w.id)));
+    addPics(name, run.flatMap((w) => w.pics));
+    return run.map((w) => w.text).filter(Boolean).join("\n");
   }
   // Only a mark for a paste that nobody here knows: that is no text.
   return b.from || (!b.known && /^\[Pasted text #[^\]]*\]$/.test(b.shown)) ? null : b.cut ? `${b.text}\n${t.cutHere}` : b.text;
@@ -177,7 +195,7 @@ export async function sendDraft(name: string, now = false, agent: Agent = "other
   // Gemini and ChatGPT write nothing down about their own commands: what they do is their menu, and there is nothing to wait for.
   const silent = leavesNothing(agent, asCommand(whole)?.name ?? "");
   const way: OnWay = { id: ++last, text: whole, at: Date.now(), after: lengths.get(name) ?? 0, queued: working && !now };
-  if (!command && !silent) (setWays(name, [...(ways.get(name) ?? []), way]), sent.set(name, { id: way.id, text, whole, pics: going, at: way.at }));
+  if (!command && !silent) (setWays(name, [...(ways.get(name) ?? []), way]), sent.set(name, [...(sent.get(name) ?? []).filter((w) => way.at - w.at < 600_000).slice(-9), { id: way.id, text, whole, pics: going, at: way.at }]));
   const back = command ? went(name, command.input, command.shell, working) : () => setWays(name, (ways.get(name) ?? []).filter((w) => w.id !== way.id));
   // It leaves the box as it comes into the chat, in one picture. If it doesn't get there it is back, before what was typed since.
   setDraft(name, "");
@@ -185,7 +203,7 @@ export async function sendDraft(name: string, now = false, agent: Agent = "other
   for (const p of going) removePic(name, p.path);
   const again = () => {
     back();
-    if (sent.get(name)?.id === way.id) sent.delete(name);
+    sent.set(name, (sent.get(name) ?? []).filter((w) => w.id !== way.id));
     setDraft(name, [text, draft(name)].filter(Boolean).join("\n"));
     addPics(name, going);
   };
