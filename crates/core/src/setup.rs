@@ -383,11 +383,21 @@ fn run_codex(path: &Path, out: bool) -> Result<String> {
     }
     const TRUST: &str = "Codex asks once whether it may run Marigold's hooks: choose \"Trust all and continue\", or look at them first. Until then Marigold sees only its screen.\n";
     if add_for(&mut hooks, &command("hook --codex")?, &CODEX_EVENTS)? == 0 {
-        return Ok(format!("Codex (ChatGPT) reports to Marigold already.\n{}", if codex_trusted() { "" } else { TRUST }));
+        return Ok(format!("Codex (ChatGPT) reports to Marigold already.\n{}{}", if codex_trusted() { "" } else { TRUST }, codex_hub()));
     }
     let copy = path.exists();
     write(path, &before, hooks, had)?;
-    Ok(format!("Codex (ChatGPT) reports to Marigold now ({}).{}\n{TRUST}", path.display(), if copy { " The file from before Marigold: hooks.json.before-marigold" } else { "" }))
+    Ok(format!("Codex (ChatGPT) reports to Marigold now ({}).{}\n{TRUST}{}", path.display(), if copy { " The file from before Marigold: hooks.json.before-marigold" } else { "" }, codex_hub()))
+}
+
+/// Without this step a ChatGPT session gets messages from the others and can't answer them. Its settings are its person's: only said here.
+fn codex_hub() -> &'static str {
+    let config = std::fs::read_to_string(crate::codex::home().join("config.toml")).unwrap_or_default();
+    if has_hub(&config) { "" } else { "So that ChatGPT can write to your other sessions too:  codex mcp add marigold -- marigold mcp\n" }
+}
+
+fn has_hub(config: &str) -> bool {
+    config.lines().any(|l| l.trim().starts_with("[mcp_servers.marigold]"))
 }
 
 fn run_claude(args: &[String], out: bool) -> Result<String> {
@@ -422,6 +432,12 @@ fn run_claude(args: &[String], out: bool) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_knows_whether_codex_has_the_hub() {
+        assert!(has_hub("[tui]\na = true\n\n[mcp_servers.marigold]\ncommand = \"marigold\"\n"));
+        assert!(!has_hub("# [mcp_servers.marigold]\n[mcp_servers.other]\n") && !has_hub(""));
+    }
 
     fn map(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()

@@ -1020,6 +1020,10 @@ try {
       // Everybody stop: one press.
       await k.getByRole("button", { name: "Stop everybody" }).click(); await mine.getByText(/^Stopped: /).waitFor(); await mine.getByText(/^Stands still, it waits for your answer: /).waitFor(); assert.match((await group()).at(-1), /: STOP$/);
       await k.waitForTimeout(500); assert.ok(await log.evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight < 3), "what became of it is in sight"); await mine.getByText("To everyone").waitFor(); await k.screenshot({ path: `shots/group-${colorScheme}.png` });
+      // Scrolled up, the fade ends where the list ends: nothing is clear again below it.
+      await k.setViewportSize({ width: 1180, height: 420 }); await log.evaluate((b) => b.scrollTo(0, 0)); await k.waitForTimeout(300);
+      assert.deepEqual(await log.evaluate((b) => { const f = getComputedStyle(b, "::after"); return [b.scrollHeight > b.clientHeight + 40, f.opacity, parseFloat(f.bottom) + parseFloat(getComputedStyle(b).paddingBottom)]; }), [true, "1", 0]);
+      await k.screenshot({ path: `shots/group-fade-${colorScheme}.png` }); await k.setViewportSize({ width: 1180, height: 780 }); await k.waitForTimeout(200);
       const wide = () => k.evaluate(() => [...document.querySelectorAll(".pane, .talks, .group-box")].filter((e) => e.scrollWidth > e.clientWidth + 1).length);
       assert.equal(await wide(), 0); await k.setViewportSize({ width: 760, height: 560 }); await k.waitForTimeout(300); assert.equal(await wide(), 0); await k.screenshot({ path: `shots/group-small-${colorScheme}.png` });
       await k.setViewportSize({ width: 1180, height: 780 }); await k.keyboard.press("Control+k");

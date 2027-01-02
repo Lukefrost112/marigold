@@ -375,6 +375,10 @@ mod tests {
     fn at_work_it_says_so_and_what_waits() {
         assert_eq!(classify(WORKS), (Status::Working, "Working (1m 3s)".into()));
         assert_eq!(queue(WORKS), ["and then this"]);
+        let checks = WORKS.replace("• Working (1m 3s • esc to interrupt)\n", "• Reviewing approval request (5s • esc to interrupt)\n  └ MCP send_message on marigold\n");
+        assert_eq!(classify(&checks), (Status::Working, "Reviewing approval request (5s)".into()));
+        let alone = checks.replace("• Queued follow-up inputs\n  ↳ and then this\n    shift+← edit last queued message", "");
+        assert_eq!(classify(&alone).0, Status::Working);
         assert_eq!(typed(WORKS).as_deref(), Some("half a thought\non two lines"));
         let quoted = REST.replace("• Hello. 1. is a number, and › too.", "• It says (3s • esc to interrupt) while it works.");
         assert_eq!(classify(&quoted).0, Status::Idle);

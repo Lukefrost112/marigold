@@ -78,6 +78,10 @@ fn run(args: &[String]) -> Result<i32> {
         return Ok(0);
     };
     let rest = &args[1..];
+    if wants_help(cmd, rest) {
+        print!("{HELP}");
+        return Ok(0);
+    }
     match cmd.as_str() {
         "new" => {
             let mut rest = rest.to_vec();
@@ -177,6 +181,12 @@ fn run(args: &[String]) -> Result<i32> {
         }
         other => bail!("unknown command {other:?} (try marigold --help)"),
     }
+}
+
+/// `marigold new --help` explains, and starts or stops nothing. After `--` it is for the session's program; in what is sent, only words.
+fn wants_help(cmd: &str, rest: &[String]) -> bool {
+    let of = if matches!(cmd, "send" | "doing") { rest.get(..1).unwrap_or_default() } else { rest };
+    of.iter().take_while(|a| *a != "--").any(|a| a == "--help" || a == "-h")
 }
 
 fn restore() -> Result<i32> {
@@ -285,6 +295,7 @@ fn cmd_new(args: &[String]) -> Result<i32> {
             }
             "--resume" | "-r" => resume = Some(it.next().context("--resume needs a session id")?.clone()),
             "-d" | "--detached" => detached = true,
+            other if other.starts_with('-') => bail!("marigold new doesn't know {other} (what is for the session's own program goes after --)"),
             _ if name.is_none() => name = Some(a.clone()),
             _ if folder.is_none() => folder = Some(a.clone()),
             other => bail!("unexpected argument {other:?}"),

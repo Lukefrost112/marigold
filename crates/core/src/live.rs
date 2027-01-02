@@ -1105,6 +1105,8 @@ pub fn derive(rec: Option<&HookRecord>, info: &SessionInfo, now: u64) -> Derived
             let b = r.before.as_deref().cloned().unwrap_or_default();
             derive(Some(&HookRecord { pids: r.pids.clone(), agents: r.agents.clone(), ..b }), info, now)
         }
+        // Codex looks at some requests itself ("Reviewing approval request") and says so to its hooks like one for a person. Its screen knows.
+        Status::Waiting if info.status == Status::Working && r.event == "PermissionRequest" && crate::agent::Agent::of(&info.argv) == crate::agent::Agent::ChatGPT => Derived { since_ms: Some(r.ts), live: true, ..screen },
         // Answered: the screen moved on (spinner back) after the request.
         Status::Waiting if info.status == Status::Working && last_output_ms > r.ts + 3000 => screen,
         // Its turn is over and the spinner still turns: for the subagents it left at work. Told as the tool that starts them.
@@ -1939,6 +1941,15 @@ mod tests {
         assert_eq!(derive(Some(&asked), &info(Status::Idle, "Interrupted", 0), 1_000_000 + 5000).status, Status::Waiting);
         // Any other quiet screen waits for the minute as before.
         assert_eq!(derive(Some(&working), &info(Status::Idle, "last: Bash(rm x)", 3), 1_000_000 + 5000).status, Status::Working);
+    }
+
+    #[test]
+    fn what_codex_checks_itself_is_no_question() {
+        let asked = rec(json!({ "hook_event_name": "PermissionRequest", "tool_name": "mcp__marigold__send_message", "tool_input": { "to": "notes" } }));
+        let at = |status, program: &str| derive(Some(&asked), &SessionInfo { argv: vec![program.into()], ..info(status, "Reviewing approval request (5s)", 0) }, 1_000_000 + 100);
+        assert_eq!((at(Status::Working, "codex").status, at(Status::Working, "codex").live), (Status::Working, true));
+        assert_eq!(at(Status::Waiting, "codex").status, Status::Waiting, "its question is on the screen");
+        assert_eq!(at(Status::Working, "claude").status, Status::Waiting, "Claude's spinner stays for a moment");
     }
 
     #[test]

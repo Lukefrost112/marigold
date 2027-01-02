@@ -14,6 +14,8 @@ fn main() {
 
 fn run(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
+        // `marigold-remote on --help` must not switch anything.
+        Some("on" | "off" | "status") if args.len() > 1 => anyhow::bail!("marigold-remote on | off | status"),
         #[cfg(unix)]
         Some("serve") => tokio::runtime::Runtime::new()?.block_on(marigold_remote::owner::serve()),
         #[cfg(target_os = "linux")]
