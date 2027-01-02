@@ -9,7 +9,8 @@ import rust from "../../crates/core/src/prefs.rs?raw";
 import { drop, ordered, sections, step } from "./arrange";
 import { ICONS } from "./icons";
 import { asCommand, began, came, ended, leave, goingIn as goingOf, menuKeys, suggest, went } from "./commands";
-import { isIt, isMine, showsIt, stillOnWay, withPaths, type OnWay } from "./drafts";
+import { bridge } from "./bridge";
+import { draft, isIt, isMine, renamed, sendDraft, setDraft, showsIt, stillOnWay, withPaths, type OnWay } from "./drafts";
 import type { Flow, Helper, Item, Row, Talk, ToolItem } from "./types";
 import { change, follow, type Sound } from "./sounds";
 import { lively, VERBS, verb } from "./verbs";
@@ -378,6 +379,9 @@ test("a question at the end of an answer waits for you like a menu does", () => 
   expect(sections([sess({}), asks]).map((s) => [s.key, s.rows.length])).toEqual([["waiting", 1], ["rest", 1]]);
   expect(change(sess({ name: "q", status: "working" }), asks)).toBe("needs");
   expect(change(asks, asks)).toBeNull();
+  const at = (since_ms: number) => sess({ name: "q", status: "waiting", since_ms });
+  expect(change(at(1), at(2))).toBe("needs");
+  expect(change(at(1), at(1))).toBeNull();
 });
 test("Claude that waits for its subagents isn't Claude that thinks", () => {
   const h = { id: "1", desc: "x", kind: "", activity: "", started: 1, ended: null };
@@ -454,4 +458,19 @@ test("what Stop took back is told to be the last one from here, or not", () => {
   expect(isIt("fix a.png", "fix b.png")).toBe(false);
   // As a guest's window gets it: only the text, and its own pictures are named in its own way.
   for (const [got, whole] of [["look", "look\n\nguest-picture:ab12"], ["Look at this picture.", "guest-picture:ab12\nguest-picture:cd34"], ["word ".repeat(1600).trim(), "word ".repeat(3000)]] as const) expect(isMine(b(got), whole, s)).toBe(true);
+});
+
+test("a rename takes along what is on its way", async () => {
+  setDraft("old", "first");
+  let fail: (e: Error) => void = () => {};
+  const was = bridge.send;
+  bridge.send = () => new Promise((_, no) => (fail = no));
+  const sending = sendDraft("old").catch(() => "failed");
+  setDraft("old", "second");
+  renamed("old", "new");
+  expect([draft("old"), draft("new")]).toEqual(["", "second"]);
+  fail(new Error("no line"));
+  expect(await sending).toBe("failed");
+  bridge.send = was;
+  expect([draft("old"), draft("new")]).toEqual(["", "first\nsecond"]);
 });

@@ -405,7 +405,14 @@ pub fn run_hook(whose: crate::agent::Agent) {
         if let Some(yes) = crate::doing::allow(&v).filter(|_| own_words) {
             return println!("{yes}");
         }
-        deliver_mail(&v, &name, more, &rec.pids);
+        // Handed over at the end of a turn, it goes on with that: not finished, and not to be announced as such.
+        if deliver_mail(&v, &name, more, &rec.pids) && rec.event == "Stop" {
+            let _lock = lock_session(&dir, &name);
+            let now = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<HookRecord>(&b).ok());
+            if let Some(now) = now.filter(|n| n.event == "Stop" && n.ts == rec.ts) {
+                let _ = write_atomic(&dir, &name, &goes_on_with_mail(now, prev.as_ref(), now_ms()));
+            }
+        }
     }
 }
 
@@ -464,12 +471,22 @@ fn icon_request() -> String {
 /// mail; any failure (no keeper, an older keeper) prints nothing.
 ///
 /// `more`: something else for Claude to read with the prompt. A hook gets to print one answer, so it goes in the same one.
-fn deliver_mail(v: &Value, name: &str, more: Option<String>, pids: &[u32]) {
+/// The record of a turn that ended and goes on, because mail was waiting: as at work as before.
+fn goes_on_with_mail(mut rec: HookRecord, prev: Option<&HookRecord>, now: u64) -> HookRecord {
+    (rec.event, rec.ts, rec.reply, rec.asks) = ("UserPromptSubmit".into(), now, None, None);
+    rec.turn_start = prev.and_then(|p| p.turn_start).or(Some(now));
+    rec
+}
+
+/// Was there any?
+fn deliver_mail(v: &Value, name: &str, more: Option<String>, pids: &[u32]) -> bool {
     let mail = mail_output(v, || take_mail(name));
     if let Some(m) = &mail { crate::guard::mailed(m["reason"].as_str().or(m["hookSpecificOutput"]["additionalContext"].as_str()).unwrap_or(""), pids); }
+    let any = mail.is_some();
     if let Some(json) = with_more(mail, more) {
         println!("{json}");
     }
+    any
 }
 
 fn with_more(mail: Option<Value>, more: Option<String>) -> Option<Value> {
@@ -562,6 +579,20 @@ pub fn ancestors() -> Vec<u32> {
 
 fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).filter(|x| !x.is_empty())
+}
+
+/// The last thing agy said, from its own record: its hooks don't carry it. None while that isn't written yet.
+fn agy_said(file: &Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(file).ok()?;
+    let len = f.metadata().ok()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(256 * 1024))).ok()?;
+    let mut b = Vec::new();
+    f.read_to_end(&mut b).ok()?;
+    let text = String::from_utf8_lossy(&b);
+    let last = text.lines().rev().find_map(|l| serde_json::from_str::<Value>(l).ok().filter(|v| matches!(s(v, "type"), Some("USER_INPUT" | "PLANNER_RESPONSE" | "GENERIC" | "ERROR_MESSAGE"))))?;
+    let calls = last["tool_calls"].as_array().is_some_and(|c| !c.is_empty());
+    (s(&last, "type") == Some("PLANNER_RESPONSE") && !calls).then(|| s(&last, "content").map(str::to_owned)).flatten()
 }
 
 /// No "Stop" follows when it was compacted between two turns, or by `/compact`: it is as done as it was before. Else it would seem to
@@ -745,6 +776,15 @@ pub fn from_antigravity(v: &Value) -> Option<Value> {
         if let Some(x) = s(v, from) {
             out[to] = Value::from(x);
         }
+    }
+    if event == "Stop" {
+        // Beside the one it names there can be a fuller one; either may come a moment after the hook.
+        let files: Vec<PathBuf> = [s(v, "transcriptPath").map(PathBuf::from), s(v, "conversationId").map(crate::transcript::agy_file)].into_iter().flatten().filter(|f| f.is_file()).collect();
+        let said = (0..if files.is_empty() { 0 } else { 5 }).find_map(|n| {
+            if n > 0 { std::thread::sleep(std::time::Duration::from_millis(100)) }
+            files.iter().find_map(|f| agy_said(f))
+        });
+        if let Some(said) = said { out["last_assistant_message"] = Value::from(said); }
     }
     if let Some(call) = v.get("toolCall") {
         let name = s(call, "name").unwrap_or("");
@@ -1346,6 +1386,16 @@ mod tests {
         let stop = from_antigravity(&json!({"hookEventName": "Stop"})).unwrap();
         assert_eq!(rec(stop), rec(json!({"hook_event_name": "Stop"})));
         // Events that say nothing about the status are dropped.
+        // What it said stands in its own record.
+        let f = std::env::temp_dir().join(format!("marigold-agy-said-{}.jsonl", std::process::id()));
+        for (last, asks, reply) in [("It works.\n\nShall I go on?", Some("Shall I go on?"), Some("It works.")), ("All done.", None, Some("All done."))] {
+            std::fs::write(&f, format!("{}\n{}\n", json!({"type": "USER_INPUT", "content": "go"}), json!({"type": "PLANNER_RESPONSE", "content": last}))).unwrap();
+            let r = rec(from_antigravity(&json!({"hookEventName": "Stop", "transcriptPath": f})).unwrap());
+            assert_eq!((r.asks.as_deref(), r.reply.as_deref()), (asks, reply));
+        }
+        std::fs::write(&f, format!("{}\n", json!({"type": "USER_INPUT", "content": "go"}))).unwrap();
+        assert_eq!(rec(from_antigravity(&json!({"hookEventName": "Stop", "transcriptPath": f})).unwrap()).reply, None, "not the answer before");
+        let _ = std::fs::remove_file(&f);
         assert!(from_antigravity(&json!({"hookEventName": "PostInvocation"})).is_none());
         assert!(from_antigravity(&json!({"no": "event"})).is_none());
         // Other tools keep their name and arguments.
@@ -1371,6 +1421,15 @@ mod tests {
         assert_eq!(esc.turn_start, None);
         let d = derive(Some(&hook(esc)), &info(Status::Idle, "", 1), 1_000_500);
         assert_eq!((d.status, d.activity.as_str()), (Status::Idle, "Interrupted"));
+    }
+
+    /// "Finished" would be said twice: now, and when it really is.
+    #[test]
+    fn a_turn_that_goes_on_with_mail_is_at_work() {
+        let before = HookRecord { event: "PostToolUse".into(), turn_start: Some(5), ..Default::default() };
+        let stop = record_from_hook(&json!({"hook_event_name": "Stop", "last_assistant_message": "Done. Shall I go on?"}), Some(&before), 1000).unwrap();
+        let r = goes_on_with_mail(stop, Some(&before), 1001);
+        assert_eq!((r.event.as_str(), r.turn_start, r.asks.is_none(), r.reply.is_none()), ("UserPromptSubmit", Some(5), true, true));
     }
 
     #[test]

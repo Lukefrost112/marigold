@@ -7,7 +7,7 @@ import { t } from "./words";
 import { ordered } from "./arrange";
 import { seen, since, statusLine, quiet, waitsFor } from "./logic";
 import { Dots, Icon, State } from "./ui";
-import { done, setVoiceNames, useVoice, useVoiceEvents, voice } from "./voice";
+import { done, setVoiceNames, useStoppedWords, useVoice, useVoiceEvents, voice } from "./voice";
 
 /** The small window on Ctrl+Alt+Space: say something to a session from any app.
  *  A hidden window still draws, so while it is hidden there is nothing in it. */
@@ -15,6 +15,8 @@ export function Bar() {
   const [shown, setShown] = useState(false);
   useEffect(() => bridge.onBar(setShown), []);
   useVoiceEvents();
+  // Stopped here: the words come back here.
+  useStoppedWords();
   return shown && <Shown />;
 }
 

@@ -130,6 +130,11 @@ The rules come from `crates/core` (`usage`, `gemini_usage`).
   folder until you type one (`footbridge-2` when taken), and "continue the newest conversation here". The agent is the one from last time. A failed start
   says why under the form and keeps everything typed. Resume: search every word; a conversation already running is switched
   to, never started twice.
+- **Two or more agents that say their numbers** stand in one small table (Used, week, 5 h, resets), with one thin bar each. One alone keeps its
+  bar and says "23% used". The foot never squeezes the list: about 2.5 rows stay, and what is over scrolls.
+- **The agent's mark**: with more than one kind of agent in the list, a session that isn't Claude's has a grey mark at the corner of its tile:
+  the twins for Gemini, a book for ChatGPT. Not their makers' logos, and no colour: that says whose session it is, and yellow who waits.
+- **Lists that scroll fade** at the edge where more is (a `scroll-state` query; a scroll animation never ends, and whoever waits for it hangs).
 - **Limits** at the bottom of the sidebar: one bar for each agent that says its numbers, the same for both. Claude's is the week. With a
   daily share set (a number in `~/.config/marigold/pace`), a tick marks today's line and words say under or over it, not colour
   alone. Gemini's is the week too, with its five hours in words under it, while Google's windows haven't ended.
@@ -213,6 +218,7 @@ What came out, and holds from here on:
 - **Finished and not looked at yet** is a bold name and a dot until you open it, also after a restart. The dot has the colour of the text:
   yellow is only for what needs you. A session you stopped yourself isn't news.
 - **Stop says what it stops**: "Stop" at the message box, "Stop subagent", "Stop command", "Stop the session…". Never a lone square.
+  Also while you type: only a box under 440 px has it as a square, with its name on hover.
 - **The model** stands under the name. A click opens Claude's own menu.
 - **Two sessions in one folder** can undo each other's work: the New session dialog says that one is open there.
 - **Ctrl+K knows what you can do to this session**, also by other words (kill, cancel, title, diff). A new action comes with two to five of those.

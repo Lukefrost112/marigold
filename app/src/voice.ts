@@ -95,6 +95,11 @@ export function putBefore(to: string, text: string) {
 /** Whether this is the box that is being talked into: it has its own Esc. */
 export const isVoiceBox = (el: Element) => state.kind === "listening" && boxes.get(state.to) === el;
 
+/** What you go on saying belongs to the session, not to its old name. */
+export function voiceRenamed(from: string, to: string) {
+  if (state.kind !== "idle" && state.to === from) set({ ...state, to });
+}
+
 /** What was said so far, where the caret was when it began. A space on either side if there is none. */
 function put(to: string, text: string) {
   if (!around) return;

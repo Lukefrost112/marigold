@@ -499,6 +499,8 @@ async fn hello(ep: &Endpoint, c: &iroh::endpoint::Connection) -> Result<()> {
     if guest.is_none() {
         wire::write(&mut tx, &Tell::Wait {}).await?;
         tell_window(&State { online: true, waiting: Some((who.to_string(), wire::words(&ep.id(), &who))), ..Default::default() });
+        // A "No" that came after the one before had left is not for this one.
+        let _ = std::fs::remove_file(home().join("no"));
         log("somebody wants in");
         let asked = Instant::now();
         loop {

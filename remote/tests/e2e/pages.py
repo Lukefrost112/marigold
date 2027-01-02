@@ -85,7 +85,7 @@ try:
     ctl(do="give", of={"project": {"name": "P"}}, can=["see", "write"]); ok(new("P", "x")["error"] is not None, "nor where they may only write")
     ctl(do="new", project="P", on=True); r = new("P", "../The Arch!"); ok(r["ok"] == "sam-the-arch", f"a new one, with their name before it {r}")
     now_ = json.loads(sh("marigold", "ls", "--json")); now_ = now_ if isinstance(now_, list) else now_["sessions"]; n = next(x for x in now_ if x["name"] == "sam-the-arch"); ok(n["cwd"] == T + "/p/a" and n["argv"] == ["claude", "--permission-mode", "default"], "in the project's folder, in Manual")
-    ctl(do="off"); g.until(line("off"), "off"); ok("Err" in url(p[0]["port"]) and ask(u)[0] == 410, "cut off: nothing opens")
+    ctl(do="off"); g.until(line("off"), "off"); ok("Err" in url(p[0]["port"]) and ask(u)[0] == 503, "cut off: nothing opens")
     print(f"\n{passed} checks passed")
 finally:
     if g: g.end()

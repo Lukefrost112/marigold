@@ -285,6 +285,23 @@ fn mark_idle(name: &str) {
     std::fs::write(dir.join(format!("{name}.json")), rec.to_string()).unwrap();
 }
 
+/// A message from the window can open a menu: mail right behind it would press Enter in that.
+#[test]
+fn mail_waits_a_moment_behind_a_persons_message() {
+    keeper();
+    create("beh-target", "sleep 60");
+    create("beh-sender", "sleep 60");
+    mark_idle("beh-target");
+    input("beh-target", "/model", true, None).unwrap();
+    let sent = client::request(&Request::Send { name: "beh-target".into(), from: "beh-sender".into(), text: "done".into() }).unwrap();
+    assert_eq!(sent.text.as_deref(), Some("queued"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !screen("beh-target").contains("Marigold hub") {
+        assert!(Instant::now() < deadline, "it never came");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn hub_never_types_over_a_person_typing() {
     keeper();
@@ -343,6 +360,7 @@ fn a_renamed_session_still_sends_and_gets_its_mail_by_its_first_name() {
     }
     // Restarted: gone, and there again under the name it has now.
     client::request(&Request::Kill { name: "peer-3".into() }).unwrap();
+    std::thread::sleep(Duration::from_millis(2300)); // Also when the keeper looks in between.
     create("peer-3", "sleep 60");
     let mail = client::request(&Request::TakeMail { name: "peer-3".into() }).unwrap().text.unwrap_or_default();
     assert!(mail.contains("hi"), "{mail}");
@@ -841,6 +859,8 @@ fn real_codex_works_like_the_others() {
 
     // A message from another session, while it rests.
     client::request(&Request::Send { name: "day".into(), from: "notes".into(), text: "RUN echo from-the-other".into() }).unwrap();
+    // It waits a moment behind what a person sent.
+    until("the mail", &|s| s.contains("Marigold hub: message"));
     std::thread::sleep(Duration::from_secs(2));
     is("the message was read", &|s| s.status == Status::Idle);
     println!("== after the mail\n{}", screen("day"));

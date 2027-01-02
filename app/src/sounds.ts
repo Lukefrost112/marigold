@@ -35,7 +35,9 @@ export async function play(sound: Sound): Promise<void> {
 /** What is new in one session: it asks, an error ended its turn, or it has answered. One you stopped yourself has no answer. */
 export function change(was: Row | undefined, r: Row): Exclude<Sound, "sent"> | null {
   if (!was) return null;
-  if (needs(r)) return needs(was) ? null : "needs";
+  // Two one after the other, and the list saw no moment between them: the second is news too. By its time, not its words: those can change.
+  const next = was.status === "waiting" && r.status === "waiting" && was.since_ms !== null && r.since_ms !== null && was.since_ms !== r.since_ms;
+  if (needs(r)) return needs(was) && !next ? null : "needs";
   if (r.status !== "idle") return null;
   if (r.failed) return was.failed ? null : "stopped";
   return was.status === "working" && r.note ? "finished" : null;
