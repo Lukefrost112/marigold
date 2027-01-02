@@ -29,7 +29,7 @@
     <li><a href="#arrange">Putting sessions in order</a></li>
     <li><a href="#keys">Keys</a></li>
     <li><a href="#talk">Talk</a></li>
-    <li><a href="#limits">Limits, skills, Gemini</a></li>
+    <li><a href="#limits">Limits, skills, Gemini, ChatGPT</a></li>
     <li><a href="#remote">Work in it together</a></li>
     <li><a href="#terminal">From a terminal</a></li>
     <li><a href="#wrong">When something’s wrong</a></li>
@@ -41,17 +41,18 @@
 
 <section id="before">
 <h2>Before you install</h2>
-<p>Marigold is a window in Windows for coding agents (Claude Code, or Gemini in Google’s Antigravity) that run in Linux, inside Windows. So there are three things under it. If you use Claude Code in WSL already, you have all of them: go on to <a href="#install">installing</a>.</p>
+<p>Marigold is a window in Windows for coding agents (Claude Code, Gemini in Google’s Antigravity, or ChatGPT in OpenAI’s Codex) that run in Linux, inside Windows. So there are three things under it. If you use Claude Code in WSL already, you have all of them: go on to <a href="#install">installing</a>.</p>
 <h3>WSL and a Linux</h3>
 <p>You need Windows 11, or Windows 10 version 2004 or newer. In PowerShell, opened as administrator:</p>
 <div class="cmd"><code>wsl --install -d Debian</code><button type="button" class="copy" hidden>Copy</button></div>
 <p>It may ask you to restart. The first time you open Debian from the Start menu, you choose a name and a password for it. Any other Linux in WSL 2, such as Ubuntu, is just as good. On Debian, also do this once, because the next steps need it:</p>
 <div class="cmd"><code>sudo apt update &amp;&amp; sudo apt install -y curl</code><button type="button" class="copy" hidden>Copy</button></div>
-<h3>Claude Code, or Gemini</h3>
+<h3>Claude Code, Gemini or ChatGPT</h3>
 <p>In that Linux, not in PowerShell:</p>
 <div class="cmd"><code>curl -fsSL https://claude.ai/install.sh | bash</code><button type="button" class="copy" hidden>Copy</button></div>
 <p>Then close the terminal, open it again, type <code>claude</code> and sign in once. Marigold uses this sign-in and never sees it.</p>
-<p>Or Gemini instead, or as well: <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>, then type <code>agy</code> and sign in with your Google account once. One of the two is enough.</p>
+<p>Or Gemini instead, or as well: <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>, then type <code>agy</code> and sign in with your Google account once.</p>
+<p>Or ChatGPT: <code>curl -fsSL https://chatgpt.com/codex/install.sh | sh</code>, then type <code>codex</code> and sign in with your ChatGPT account once. One of the three is enough.</p>
 <p class="note">Windows 11 has everything else. On Windows 10 you also need Microsoft’s <a href="https://developer.microsoft.com/microsoft-edge/webview2/">WebView2</a>, which most computers got with Edge.</p>
 </section>
 
@@ -108,7 +109,7 @@
   <li><b>While it works</b>, what you send waits above the box until your agent reads it. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, or “Send now”, hands it over at once.</li>
   <li><b>Pictures and files:</b> paste a screenshot, or drop files on the window. They go with your next message.</li>
   <li><b>What it may do without asking:</b> the button beside the message box, or <kbd>Shift</kbd>+<kbd>Tab</kbd> for the next one: Manual, Accept edits, Plan, Auto. A Claude session that was started without plan mode offers to restart in it, with the same conversation.</li>
-  <li><b>The agent’s own commands:</b> type <code>/</code> and choose, for example <code>/model</code>. Claude Code and Gemini each have their own list. A menu they open comes up as buttons, or as its screen with the keys it takes.</li>
+  <li><b>The agent’s own commands:</b> type <code>/</code> and choose, for example <code>/model</code>. Claude Code, Gemini and ChatGPT each have their own list. A menu they open comes up as buttons, or as its screen with the keys it takes.</li>
   <li><b>A shell command</b> (Claude Code): begin with <code>!</code>, as in <code>!git status</code>. Claude reads what comes out.</li>
   <li><b>The small bar:</b> <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> opens a one-line window over whatever you’re doing, to send something to a session or answer it.</li>
 </ul>
@@ -165,11 +166,13 @@ curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co
 </section>
 
 <section id="limits">
-<h2>Limits, skills, Gemini</h2>
-<p><b>How much of the week is used</b> stands at the foot of the sidebar, a bar for each agent you use. Gemini’s is there by itself. Claude Code only tells its own status line, so Marigold has to sit in it. Your status line, if you have one, stays as it is:</p>
+<h2>Limits, skills, Gemini, ChatGPT</h2>
+<p><b>How much of the week is used</b> stands at the foot of the sidebar, a bar for each agent you use. Gemini’s and ChatGPT’s are there by themselves. Claude Code only tells its own status line, so Marigold has to sit in it. Your status line, if you have one, stays as it is:</p>
 <div class="cmd"><code>marigold setup --limits</code><button type="button" class="copy" hidden>Copy</button></div>
-<p><b>Skills:</b> Settings has a page with every skill Claude Code can load, and a switch for each of yours and each plugin. Gemini’s are listed too; it has no switches for them.</p>
+<p><b>Skills:</b> Settings has a page with every skill Claude Code can load, and a switch for each of yours and each plugin. Gemini’s and ChatGPT’s are listed too, without switches.</p>
 <p><b>Gemini:</b> Marigold works with Google’s Antigravity in the terminal (<code>agy</code>) as well as with Claude Code, or instead of it. Install it in the same Linux with <code>curl -fsSL https://antigravity.google/cli/install.sh | bash</code>, run <code>agy</code> once to sign in, then <code>marigold setup</code> so it says when it works and when it is done. With both, New session asks which one; with Gemini alone, every session is Gemini. Its conversation shows as a chat like Claude’s: what you wrote, its answers, and every command and file it touched. When it asks (to run a command, to trust a folder), its question comes with buttons, and a message is held back until it is answered, as with Claude. Resume lists its old conversations next to Claude’s, and each goes on in its own agent. You can also ask one agent about what the other said. <code>marigold resume</code> in the terminal finds Claude Code conversations only.</p>
+<p><b>ChatGPT:</b> the same with OpenAI’s Codex in the terminal (<code>codex</code>), on your own ChatGPT plan. Sign in there once, then <code>marigold setup</code>. In its next session Codex asks whether Marigold’s hooks may run: choose “Trust all and continue”, or look at them first. Until then Marigold knows only what stands on its screen. It has two modes, Default and Plan, and takes a change of mode only between two turns. Its skills are called with a <code>$</code>.</p>
+<p>If you share your sessions, a guest can read in your ChatGPT sessions but not write, until you switch that on in Settings &gt; Remote. It is off because OpenAI’s terms say that you may not make your account available to anyone else. That is your decision; your sign-in never leaves your computer.</p>
 </section>
 
 <section id="remote">
@@ -213,8 +216,10 @@ curl -fL -o ~/.local/share/whisper/ggml-small.en-q5_1.bin https://huggingface.co
 <tr><td><code>marigold keeper restart</code></td><td>After an update: close every session, start the new service, open them again</td></tr>
 <tr><td><code>marigold keeper stop</code></td><td>Stop the service, and with it every session. <code>marigold restore</code> opens them again</td></tr>
 </tbody></table>
-<p><b>Let sessions write to each other:</b> this gives Claude Code the tools to list the others, write to them and read their screen. What arrives is marked as coming from another session, never as from you.</p>
+<p><b>Let sessions write to each other:</b> this gives an agent the tools to list the others, write to them and read their screen. What arrives is marked as coming from another session, never as from you.</p>
 <div class="cmd"><code>claude mcp add --scope user marigold -- marigold mcp</code><button type="button" class="copy" hidden>Copy</button></div>
+<p>For ChatGPT:</p>
+<div class="cmd"><code>codex mcp add marigold -- marigold mcp</code><button type="button" class="copy" hidden>Copy</button></div>
 </section>
 
 <section id="wrong">

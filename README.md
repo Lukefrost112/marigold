@@ -5,7 +5,7 @@
   <img src=".github/readme/flower-light.svg" width="100%" alt="Marigold. The yellow one needs you. A flower whose green petals say: needs me not. One petal is yellow and says: needs me.">
 </picture></a></h1>
 
-<p align="center"><b>Marigold is a free window for Windows that shows all your coding agents at work, Claude Code and Gemini. The one that waits for you turns yellow.</b></p>
+<p align="center"><b>Marigold is a free window for Windows that shows all your coding agents at work, Claude Code, Gemini and ChatGPT. The one that waits for you turns yellow.</b></p>
 
 <p align="center"><a href="#install"><b>Install</b></a> &nbsp;·&nbsp; <a href="https://lukefrost112.github.io/marigold/try/?arranged"><b>Try it in the browser</b></a> &nbsp;·&nbsp; <a href="https://lukefrost112.github.io/marigold/">Website</a> &nbsp;·&nbsp; <a href="https://lukefrost112.github.io/marigold/guide.html">Guide</a> &nbsp;·&nbsp; <a href="https://github.com/Lukefrost112/marigold/releases/latest">Newest release</a></p>
 
@@ -75,7 +75,7 @@ curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh
 
 Then open **Marigold** from the Start menu. After that it updates itself: it asks GitHub for a newer release when it opens and every three hours, sends nothing about you, and shows a button when the new one is ready (Settings > Updates turns this off). No WSL yet, or something doesn't work? The [guide](https://lukefrost112.github.io/marigold/guide.html) starts from nothing.
 
-**It needs** Windows 11, or 10 from version 2004 (64-bit Intel or AMD), with WSL 2, and in that Linux [Claude Code](https://code.claude.com/docs/en/setup), Google's [Antigravity CLI](https://antigravity.google/docs/cli/install) (`agy`, Gemini), or both.
+**It needs** Windows 11, or 10 from version 2004 (64-bit Intel or AMD), with WSL 2, and in that Linux [Claude Code](https://code.claude.com/docs/en/setup), Google's [Antigravity CLI](https://antigravity.google/docs/cli/install) (`agy`, Gemini), OpenAI's [Codex CLI](https://developers.openai.com/codex/cli) (ChatGPT), or several of them.
 
 **It needs not** your money, an account or an administrator. Marigold itself reports nothing, and connects to the internet only when you switch on Remote.
 
@@ -92,7 +92,8 @@ Then open **Marigold** from the Start menu. After that it updates itself: it ask
 | Windows | the window in `%LOCALAPPDATA%\Programs\Marigold`, and a line in the Start menu. No administrator |
 | Claude Code | hooks in `~/.claude/settings.json`, after it asked you. The file from before Marigold is kept beside it |
 | Antigravity (Gemini) | one entry, `marigold-status`, in `~/.gemini/config/hooks.json`, after it asked you. The file from before Marigold is kept beside it |
-| Internet | the installer downloads the release and compares it with its checksums. Marigold itself has no account, reports nothing, and connects only when you switch on Remote. Claude Code and Antigravity connect as they always do, and Marigold runs `agy usage` every ten minutes to show how much is left; a web page Claude made for you may load fonts or scripts from a few known addresses when you open it |
+| Codex (ChatGPT) | hooks in `~/.codex/hooks.json`, after it asked you. Codex then asks you itself whether they may run |
+| Internet | the installer downloads the release and compares it with its checksums. Marigold itself has no account, reports nothing, and connects only when you switch on Remote. Claude Code, Antigravity and Codex connect as they always do, and Marigold asks `agy` and `codex` every ten minutes how much is left; a web page Claude made for you may load fonts or scripts from a few known addresses when you open it |
 
 To remove it:
 
@@ -129,4 +130,4 @@ How it looks and behaves, and why, is in [app/DESIGN.md](app/DESIGN.md). The gen
 
 ## Licence
 
-[MIT](LICENSE). Every release has the licences of what's in it. Marigold is a student project; it isn't made by or connected to Anthropic, who make Claude and Claude Code, or to Google, who make Gemini and Antigravity.
+[MIT](LICENSE). Every release has the licences of what's in it. Marigold is a student project; it isn't made by or connected to Anthropic, who make Claude and Claude Code, to Google, who make Gemini and Antigravity, or to OpenAI, who make ChatGPT and Codex.

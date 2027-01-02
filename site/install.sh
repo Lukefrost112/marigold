@@ -7,7 +7,7 @@
 #   1. downloads the newest release from GitHub and checks it against its SHA-256 sums
 #   2. puts `marigold`, `marigold-keeper` and `marigold-remote` into ~/.local/bin
 #   3. puts the window into %LOCALAPPDATA%\Programs\Marigold, with an entry in the Start menu
-#   4. asks before it adds hooks to the settings of Claude Code and Antigravity (Gemini), whichever is here:
+#   4. asks before it adds hooks to the settings of Claude Code, Antigravity (Gemini) and Codex (ChatGPT), whichever is here:
 #      that is how the window knows who needs you
 #
 # Take it off again:  curl -fsSL https://lukefrost112.github.io/marigold/install.sh | sh -s -- --remove
@@ -119,17 +119,18 @@ install() {
     yes) "$BIN/marigold" setup ;;
     no) ;;
     *)
-      if "$BIN/marigold" where | grep -q '"hooks":true\|"agy_hooks":true'; then "$BIN/marigold" setup >/dev/null || true   # by today's name
+      if "$BIN/marigold" where | grep -q '"hooks":true\|"agy_hooks":true\|"codex_hooks":true'; then "$BIN/marigold" setup >/dev/null || true   # by today's name
       elif [ "${MARIGOLD_HOOKS:-}" = keep ]; then :
-      elif ask "Let your agents tell Marigold when they need you? This adds hooks to the settings of Claude Code and Antigravity, whichever is here (a copy of each file is kept)."; then "$BIN/marigold" setup
+      elif ask "Let your agents tell Marigold when they need you? This adds hooks to the settings of Claude Code, Antigravity and Codex, whichever is here (a copy of each file is kept)."; then "$BIN/marigold" setup
       else say "Not added. You can do it later: marigold setup"; fi ;;
   esac
 
-  if ! "$BIN/marigold" where | grep -q '"claude":"\|"agy":"'; then
+  if ! "$BIN/marigold" where | grep -q '"claude":"\|"agy":"\|"codex":"'; then
     say ""
-    say "No agent is here yet. One of the two is enough:"
+    say "No agent is here yet. One of them is enough:"
     say "  Claude Code:  curl -fsSL https://claude.ai/install.sh | bash        then run  claude  once, to sign in"
     say "  Gemini:       curl -fsSL https://antigravity.google/cli/install.sh | bash   then run  agy  once, to sign in"
+    say "  ChatGPT:      curl -fsSL https://chatgpt.com/codex/install.sh | sh     then run  codex  once, to sign in"
     say "Then run  marigold setup  so it says when it needs you."
   fi
   if [ -n "$("$BIN/marigold" ls 2>/dev/null | sed -n 2p)" ]; then
@@ -149,11 +150,11 @@ remove() {
   if [ -x "$BIN/marigold" ]; then
     if [ -n "$("$BIN/marigold" ls 2>/dev/null | sed -n 2p)" ]; then
       "$BIN/marigold" ls
-      ask "These sessions end now (their conversations stay with Claude Code or Antigravity). Go on?" || stop "nothing was removed."
+      ask "These sessions end now (their conversations stay with Claude Code, Antigravity or Codex). Go on?" || stop "nothing was removed."
     fi
     [ ! -x "$BIN/marigold-remote" ] || "$BIN/marigold-remote" off >/dev/null 2>&1 || true
     # The hooks first: the agents would go on calling a program that is gone.
-    "$BIN/marigold" setup --remove || stop "the hooks are still in the agents' settings, so nothing was removed. Take them out of ~/.claude/settings.json and ~/.gemini/config/hooks.json (\"marigold-status\"), then run this again."
+    "$BIN/marigold" setup --remove || stop "the hooks are still in the agents' settings, so nothing was removed. Take them out of ~/.claude/settings.json, ~/.gemini/config/hooks.json (\"marigold-status\") and ~/.codex/hooks.json, then run this again."
     "$BIN/marigold" keeper stop >/dev/null 2>&1 || true
     rm -f "${BIN:?}/marigold" "${BIN:?}/marigold-keeper" "${BIN:?}/marigold-remote"
   fi
@@ -165,11 +166,13 @@ remove() {
     rm -rf "${APP%/Programs/*}/io.github.lukefrost112.marigold"
   fi
   say "Marigold is gone, also what you had written and not sent. Left where they are:"
-  say "  your conversations (they are Claude Code's or Antigravity's), ~/.claude/settings.json.before-marigold"
+  say "  your conversations (they are Claude Code's, Antigravity's or Codex's), ~/.claude/settings.json.before-marigold"
   say "  and ~/.gemini/config/hooks.json.before-marigold"
+  [ -f "$HOME/.codex/hooks.json.before-marigold" ] && say "  ~/.codex/hooks.json.before-marigold"
   say "  ~/.config/marigold (how the list was arranged) and ~/.local/state/marigold (the service's notes)"
   [ -d "$HOME/Pictures/clipboard" ] && say "  ~/Pictures/clipboard (pictures you pasted)"
   if grep -qs '"marigold"' "$HOME/.claude.json"; then say "If you gave Claude Code Marigold's tools:  claude mcp remove marigold"; fi
+  if grep -qs 'mcp_servers.marigold' "$HOME/.codex/config.toml"; then say "If you gave Codex Marigold's tools:  codex mcp remove marigold"; fi
   return 0
 }
 
