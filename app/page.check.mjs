@@ -107,6 +107,11 @@ try {
       await w.getByText("npm publish").waitFor({ state: "detached" });
       await w.getByRole("radio", { name: "Go on, keep the question" }).click();
       await w.getByText("Nothing is allowed by itself.").waitFor();
+      // Everything they were allowed goes with them: one press alone does it not.
+      await w.getByRole("button", { name: "Remove", exact: true }).click();
+      await w.getByRole("alertdialog").getByText("They are cut off").waitFor();
+      assert(!(await calls(w)).some((c) => c.includes('"forget"')), "asked first");
+      await w.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
       await w.getByRole("button", { name: "Give full control" }).click();
       const all = w.getByRole("alertdialog");
       await all.scrollIntoViewIfNeeded();
@@ -251,6 +256,7 @@ try {
       assert((await calls(g)).some((c) => c.includes('"wish":{') && c.includes('"name":"research","what":"write"')));
       await g.locator("nav button.row", { hasText: "shopfront" }).click();
       await g.getByText("shopfront asks something only the owner can answer.").waitFor();
+      assert.equal(await g.getByPlaceholder("The owner has to answer first").count(), 1, "not told to answer what they can't");
       await shot("asks");
       // The line breaks and comes back: it says so, and takes the chat again.
       await g.evaluate(() => window.line({ line: "off", refused: false }));

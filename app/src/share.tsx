@@ -165,7 +165,7 @@ function Mine() {
           {r.guest ? (
             <div className="setting">
               <span className="flex min-w-0 flex-col"><span className="cut" dir="auto">{r.guest.name}</span><small>{r.on && state?.here ? t.guestHere(state.at) : t.guestAway}</small></span>
-              <Button title={t.guestRemoveText} onClick={() => void run({ do: "forget" })}>{t.guestRemove}</Button>
+              <Button onClick={() => setSure({ title: t.guestRemoveSure(r.guest!.name), text: t.guestRemoveText, yes: t.guestRemove, go: () => void run({ do: "forget" }) })}>{t.guestRemove}</Button>
             </div>
           ) : r.on && state?.waiting ? <LetIn key={state.waiting[0]} words={state.waiting[1]} busy={busy} onYes={(name) => void run({ do: "allow", key: state.waiting![0], name })} onNo={() => void run({ do: "refuse" })} /> : (
             <div className="px-3">

@@ -181,10 +181,15 @@ pub fn set_hooks(on: bool) -> anyhow::Result<String> {
     client::run_helper(&[&["setup"], args].concat())
 }
 
+/// Is its week still running? After the reset nothing is known until an answer says it: the old number would read as "nothing left".
+fn still_counts(u: &usage::Usage, now: i64) -> bool {
+    u.resets_at.is_none_or(|r| r > now)
+}
+
 /// Read both files now.
 pub fn limits() -> Limits {
     let now = usage::now_secs();
-    let claude = std::fs::read(usage::path()).ok().and_then(|b| usage::parse(&b)).map(|mut u| {
+    let claude = std::fs::read(usage::path()).ok().and_then(|b| usage::parse(&b)).filter(|u| still_counts(u, now)).map(|mut u| {
         let split = std::fs::read(usage::split_path()).ok();
         u.mine = split.as_deref().and_then(|b| usage::parse_split(b, u.resets_at, now));
         u.mine_low = split.as_deref().and_then(|b| usage::parse_split_low(b, u.resets_at, now));
@@ -1265,6 +1270,7 @@ mod tests {
         let reset = usage::parse_rfc3339("2026-11-25T23:00:00Z").unwrap();
         let start = reset - 7 * 86_400;
         let u = usage::Usage { percent: 34.4, resets_at: Some(reset), mine: None, mine_low: None };
+        assert!(still_counts(&u, reset - 1) && !still_counts(&u, reset + 1));
         let c = claude_from(&u, start + 2 * 86_400 + 60); // day 3: 30%
         assert_eq!((c.percent, c.day, c.line, c.over, c.level), (34.0, Some(3), Some(30), true, "high"));
         let calm = claude_from(&usage::Usage { percent: 12.0, ..u }, start + 2 * 86_400 + 60);

@@ -378,6 +378,9 @@ test("a question at the end of an answer waits for you like a menu does", () => 
   expect(sections([sess({}), asks]).map((s) => [s.key, s.rows.length])).toEqual([["waiting", 1], ["rest", 1]]);
   expect(change(sess({ name: "q", status: "working" }), asks)).toBe("needs");
   expect(change(asks, asks)).toBeNull();
+  const at = (since_ms: number) => sess({ name: "q", status: "waiting", since_ms });
+  expect(change(at(1), at(2))).toBe("needs");
+  expect(change(at(1), at(1))).toBeNull();
 });
 test("Claude that waits for its subagents isn't Claude that thinks", () => {
   const h = { id: "1", desc: "x", kind: "", activity: "", started: 1, ended: null };

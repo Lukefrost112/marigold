@@ -71,8 +71,8 @@ impl Doors {
         let line = self.line.lock().unwrap().clone();
         let kept = self.file(line.as_ref(), &path);
         if let Some(b) = kept.as_ref().and_then(|f| std::fs::read(f).ok()) { return Ok(c.write_all(&b).await?); }
-        let Some(line) = line else { return gone(&mut c).await };
-        let Ok((mut tx, mut rx)) = line.open_bi().await else { return gone(&mut c).await };
+        let Some(line) = line else { return no_line(&mut c).await };
+        let Ok((mut tx, mut rx)) = line.open_bi().await else { return no_line(&mut c).await };
         let mut first = serde_json::to_vec(&ask)?;
         first.push(b'\n');
         tx.write_all(&first).await?;
@@ -93,7 +93,7 @@ impl Doors {
                         if let Some(a) = &mut all { if a.len() + out.len() < 12_000_000 { a.extend(&out) } else { all = None } }
                     }
                     Ok(None) => break,
-                    Err(_) => { if !started { let _ = gone(&mut c).await; } break }
+                    Err(_) => { if !started { let _ = no_line(&mut c).await; } break }
                 },
                 n = c.read(&mut up) => match n.unwrap_or(0) { 0 => break, n => { let _ = tx.write_all(&up[..n]).await; } },
             }
@@ -141,8 +141,17 @@ fn stretch(z: &mut Decompress, b: &[u8]) -> Result<Vec<u8>> {
 }
 
 async fn gone(c: &mut TcpStream) -> Result<()> {
-    let t = "<!doctype html><meta charset=utf-8><title>Closed</title><body style=\"font:18px system-ui;max-width:32em;margin:20vh auto;padding:0 1em\"><h1 style=\"font-size:1.4em\">This page is closed</h1><p>It was answered, it ended, or it isn't shared any more. You can close this tab.";
-    Ok(c.write_all(format!("HTTP/1.1 410 Gone\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{t}", t.len()).as_bytes()).await?)
+    says(c, "410 Gone", "This page is closed", "It was answered, it ended, or it isn't shared any more. You can close this tab.").await
+}
+
+/// Not over: only out of reach for now. What was sent a moment ago may have arrived.
+async fn no_line(c: &mut TcpStream) -> Result<()> {
+    says(c, "503 Service Unavailable", "No connection right now", "Reload this page in a moment. If it stays like this, sharing was switched off. If you had just answered, look in Marigold first: it may have arrived.").await
+}
+
+async fn says(c: &mut TcpStream, status: &str, title: &str, text: &str) -> Result<()> {
+    let t = format!("<!doctype html><meta charset=utf-8><title>{title}</title><body style=\"font:18px system-ui;max-width:32em;margin:20vh auto;padding:0 1em\"><h1 style=\"font-size:1.4em\">{title}</h1><p>{text}");
+    Ok(c.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{t}", t.len()).as_bytes()).await?)
 }
 
 #[cfg(test)]
