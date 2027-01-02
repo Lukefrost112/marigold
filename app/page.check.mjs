@@ -2321,6 +2321,11 @@ try {
       await n.getByText("All 12 tests pass; README updated.").waitFor();
       assert((await calls(n)).some((c) => /^note size [1-9]/.test(c)));
       await n.screenshot({ path: `shots/note-${colorScheme}.png`, omitBackground: true });
+      // Narrower, its text needs more lines: the window hears of it, or the last ones are cut off.
+      const high = async () => [Number((await calls(n)).filter((c) => /^note size [1-9]/.test(c)).at(-1).slice(10)), await n.evaluate(() => Math.round(document.querySelector(".notes").getBoundingClientRect().height))];
+      const whole = n.viewportSize(), [first] = await high();
+      await n.setViewportSize({ width: 200, height: 600 }); await n.waitForTimeout(150); const [told, is] = await high(); assert.equal(told, is); assert(told > first, `${told} > ${first}`);
+      await n.setViewportSize(whole); await n.waitForTimeout(150);
       await n.locator(".note[data-kind=finished]").getByRole("button", { name: "Close" }).click();
       assert.equal(await n.locator(".note").count(), 1);
       await n.locator(".note-go").click();

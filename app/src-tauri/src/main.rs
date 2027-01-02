@@ -577,8 +577,12 @@ fn note_size(app: AppHandle, height: f64) {
     if let Ok(Some(m)) = w.primary_monitor() {
         let (area, k) = (m.work_area(), m.scale_factor());
         let size = tauri::PhysicalSize::new((NOTE_WIDTH * k).round() as u32, ((height * k).ceil() as u32).min(area.size.height));
+        let at = tauri::PhysicalPosition::new(area.position.x + area.size.width as i32 - size.width as i32, area.position.y + area.size.height as i32 - size.height as i32);
+        // There first: when it comes from a screen with another scale, Windows resizes it on the way (392 wide became 261, and the text
+        // was cut off). That can move it too, so it is put there once more.
+        let _ = w.set_position(at);
         let _ = w.set_size(size);
-        let _ = w.set_position(tauri::PhysicalPosition::new(area.position.x + area.size.width as i32 - size.width as i32, area.position.y + area.size.height as i32 - size.height as i32));
+        let _ = w.set_position(at);
     }
     appears(&w, true);
 }

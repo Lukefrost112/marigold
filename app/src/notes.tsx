@@ -46,7 +46,13 @@ export function Notes() {
   const shown = all.slice(0, MOST), more = all.length - shown.length;
   useLayoutEffect(() => {
     if (!any) over.current = false; // it went away under the pointer
-    void bridge.noteSize(any ? box.current!.getBoundingClientRect().height : 0);
+    let last = 0;
+    const say = () => { const h = any ? box.current!.getBoundingClientRect().height : 0; if (h !== last || !any) void bridge.noteSize((last = h)); };
+    say();
+    // The same words can need more lines later: the face comes with the list of sessions, and the window gets its width on its screen.
+    const ro = any ? new ResizeObserver(say) : null;
+    ro?.observe(box.current!);
+    return () => ro?.disconnect();
   }, [any, shown.map((n) => n.name + n.text).join("\n"), more > 0]);
   const close = (name: string) => setAll((old) => old.filter((n) => n.name !== name));
   return (
