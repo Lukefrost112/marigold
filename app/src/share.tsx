@@ -234,7 +234,7 @@ function Mine() {
           <Theirs r={r} who={who} helper={state?.helper} busy={busy} run={run} />
           <div className="mt-4 flex flex-col gap-1 px-3">
             <span id="away">{t.awayName}</span>
-            <div role="radiogroup" aria-labelledby="away" className="-ms-4 flex gap-1">
+            <div role="radiogroup" aria-labelledby="away" className="flex gap-1">
               {(["wait", "go"] as const).map((a) => <Button key={a} role="radio" aria-checked={r.away === a} onClick={() => void run({ do: "away", away: a })}>{a === "wait" ? t.awayWait : t.awayGo}</Button>)}
             </div>
             <small>{r.away === "go" ? t.awayGoText : t.awayWaitText}</small>

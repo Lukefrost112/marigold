@@ -346,6 +346,8 @@ export const t = {
   // What the sessions say to each other (talks.tsx)
   talks: "Group chat",
   talksAbout: "Your sessions, among themselves and with you",
+  /** The same in the row in the sidebar, which has room for 24 letters. */
+  talksShort: "Your sessions and you",
   talksNone: "Nothing said yet. What your sessions write to each other comes here, and you can write to all of them at once.",
   toWhom: (from: string, to: string) => `${its(from)} to ${its(to)}`,
   youTo: (to: string) => `You to ${its(to)}`,
@@ -512,7 +514,7 @@ export const t = {
   // The limits of two or more agents, as one small table: its heads.
   used: "Used",
   week: "week",
-  fiveHours: "5 hours",
+  fiveHours: "5 h",
   resetsHead: "resets",
   usedPct: (p: number) => `${p}% used`,
   heavy: "Heavy jobs",
@@ -755,7 +757,6 @@ export const t = {
   theGuest: "the guest",
   lendTitle: "Help with heavy work",
   lendAbout: "The owner's sessions can run builds and tests on this computer, one at a time. Off until you switch it on, and only while this window is open and connected. It needs Linux (WSL) with Marigold in it here.",
-  lendOff: "This computer doesn't help",
   lendOn: "This computer helps",
   lendRuns: "Runs a job now",
   lendAsked: "Asks for this computer",

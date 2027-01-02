@@ -198,7 +198,7 @@ export function Composer({ row, blocked, menu = false, shell = false, locked, on
       {agent && onMode && <ModePick row={row} mode={mode} busy={turning > 0} disabled={!canTurn} onPick={turn} onClosed={() => ref.current?.focus()} />}
       <Mic to={row.name} disabled={gone || locked} how={compact ? t.talkHow : t.talkHere} />
       <Glide className="acts" order={`${working || shell} ${goes}`}>
-      {(working || shell) && <button type="button" data-glide="stop" className="stop" aria-label={t.stopOne(row.name)} data-word={!goes || undefined} title={t.stopWhat} onClick={() => (ref.current?.focus(), void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => onError(String(e))))}><Icon i={StopIcon} />{!goes && !compact && <span>{t.stop}</span>}</button>}
+      {(working || shell) && <button type="button" data-glide="stop" className="stop" aria-label={t.stopOne(row.name)} data-word title={t.stopWhat} onClick={() => (ref.current?.focus(), void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => onError(String(e))))}><Icon i={StopIcon} />{!compact && <span>{t.stop}</span>}</button>}
       {goes && <button type="button" data-glide="go" className="go" aria-label={t.send} title={blocked ? t.hintBlocked : menu ? t.hintMenu : atOnce ? t.sendHowWorking : t.sendHow} disabled={!can} onClick={() => void send()}><Icon i={ArrowUp02Icon} size={22} /></button>}
       </Glide>
     </div>

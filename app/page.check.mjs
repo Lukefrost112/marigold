@@ -271,7 +271,7 @@ try {
       }
       // Their computer helps: off until its space was tested, then a yes for each project, and one press ends what runs.
       await g.goto(`${at}?remote`);
-      await g.getByRole("button", { name: "This computer doesn't help" }).click();
+      await g.getByRole("button", { name: "Help with heavy work" }).click();
       assert(await g.getByRole("radio", { name: "8 hours" }).isDisabled(), "not before the test");
       await g.getByRole("button", { name: "Test it" }).click();
       await g.getByText("It held: 3 ways out tried").waitFor();
@@ -1873,13 +1873,34 @@ try {
     const c = await browser.newPage({ colorScheme, viewport: { width: 1180, height: 780 } });
     c.on("pageerror", (x) => problems.push(String(x)));
     const last = (p) => p.evaluate(() => window.calls.at(-1));
+    // A picture after what moves has come to rest (scroll-driven ones never end).
+    const still = (p) => p.evaluate(() => Promise.race([Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity && !(a.timeline instanceof ScrollTimeline)).map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 3000))])).then(() => p.waitForTimeout(150));
     await c.goto(`${at}?chatgpt&asks-hooks`);
-    await c.getByText("ChatGPT this week").waitFor();
+    await c.getByRole("meter", { name: "ChatGPT this week" }).waitFor();
     assert.equal(await c.getByRole("meter").count(), 3, "a bar for each");
+    // Three agents' limits are one small table, and nothing in it is cut.
+    const lim = await c.locator(".limits").evaluate((e) => ({ h: e.getBoundingClientRect().height, cut: [...e.querySelectorAll("span, b")].filter((x) => x.scrollWidth > x.clientWidth + 1).length }));
+    assert.ok(lim.h < 130, `the limits take ${lim.h} px`);
+    assert.equal(lim.cut, 0, "a name or number of the limits is cut");
+    // Which agent a session is, when there are several kinds: a mark on the tile of those that aren't Claude's.
+    assert.equal(await c.locator('nav button[aria-label^="pricing"] .agent-mark[data-agent="chatgpt"]').count(), 1);
+    assert.equal(await c.locator('nav button[aria-label^="research"] .agent-mark[data-agent="gemini"]').count(), 1);
+    assert.equal(await c.locator('nav button[aria-label^="footbridge"] .agent-mark').count(), 0, "Claude's have none");
+    // What runs under a session starts where the session's own line does.
+    const [sub, own] = await Promise.all([c.locator('nav .subs .sub svg').first().boundingBox(), c.locator('nav button[aria-label^="footbridge"] small .state').boundingBox()]);
+    assert.ok(Math.abs(sub.x - own.x) <= 1, `under a session: ${sub.x} against ${own.x}`);
+    // The row above the sessions says what it is without being cut.
+    assert.ok(await c.locator(".talks-at small .cut").evaluate((e) => e.scrollWidth <= e.clientWidth + 1), "the line of Group chat is cut");
     await c.locator('nav button[aria-label^="pricing"]').click();
     await c.getByText("I corrected row 14").waitFor();
     await c.getByRole("button", { name: /GPT-6\.1 Sol/ }).waitFor();
     await c.evaluate(() => window.say.mode("pricing", "default"));
+    // The folder's own name stays when the path is cut.
+    await c.setViewportSize({ width: 560, height: 780 });
+    await c.waitForTimeout(100);
+    assert.ok(await c.locator(".head .path").evaluate((e) => e.scrollWidth > e.clientWidth && e.firstElementChild.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1), "a narrow head keeps the end of the path, where the folder's name is");
+    await c.setViewportSize({ width: 1180, height: 780 });
+    await still(c);
     await c.screenshot({ path: `shots/chatgpt-${colorScheme}.png` });
     const box = c.getByRole("textbox", { name: /^Message/ });
     await box.fill("/rev");
@@ -1893,12 +1914,24 @@ try {
     await c.waitForTimeout(150);
     assert.equal(await c.getByText("On its way").count(), 0, "it writes nothing down about its own commands");
     await box.fill("");
+    // Stop keeps its word while something is typed: never a lone square.
+    await c.locator('nav button[aria-label^="footbridge"]').click();
+    await c.getByRole("textbox", { name: /^Message footbridge/ }).fill("x");
+    assert.equal(await c.locator(".say .stop span").textContent(), "Stop");
+    await c.getByRole("textbox", { name: /^Message footbridge/ }).fill("");
     // Who is asked: the one that runs, or another by one press.
     await c.locator('nav button[aria-label^="notes"]').click({ button: "right" });
     await c.getByRole("menuitem", { name: "Ask another agent about this…" }).click();
     await c.getByRole("radio", { name: "Gemini", exact: true, checked: true }).waitFor();
     await c.getByRole("radio", { name: "ChatGPT", exact: true }).click();
     assert.ok(await c.getByRole("radio", { name: /pricing/ }).isChecked(), "its running session");
+    // The chosen agent can be told from the other one under the pointer, in both themes; the round choices aren't yellow.
+    await c.getByRole("radio", { name: "Gemini", exact: true }).hover();
+    await still(c);
+    const seg = (name) => c.getByRole("radio", { name, exact: true }).evaluate((e) => getComputedStyle(e).boxShadow);
+    assert.notEqual(await seg("ChatGPT"), await seg("Gemini"), "chosen and hovered look alike");
+    assert.match(await seg("ChatGPT"), /inset/);
+    assert.notEqual(await c.locator(".ask-dialog .check").first().evaluate((e) => getComputedStyle(e).accentColor), await c.locator(".ask-dialog .btn.main").evaluate((e) => getComputedStyle(e).backgroundColor), "yellow is for what needs you");
     await c.screenshot({ path: `shots/chatgpt-ask-${colorScheme}.png` });
     await c.getByRole("radio", { name: /^A new ChatGPT/ }).check();
     await c.getByRole("textbox", { name: "Question" }).fill("Right?");
@@ -1910,12 +1943,17 @@ try {
     await c.getByRole("button", { name: /^New session/ }).click();
     await c.getByRole("radio", { name: "ChatGPT" }).click();
     await c.getByRole("option", { name: /^notes/ }).click();
+    await still(c);
     await c.screenshot({ path: `shots/chatgpt-new-${colorScheme}.png` });
     await c.getByRole("button", { name: "Start", exact: true }).click();
     await c.waitForFunction(() => / chatgpt /.test(window.calls.at(-1)));
     await c.keyboard.press("Control+,");
     await c.getByText(/choose “Trust all and continue”/).waitFor();
+    await still(c);
     await c.screenshot({ path: `shots/chatgpt-hooks-${colorScheme}.png` });
+    // The skill groups are chips of their own, not those of the group chat.
+    await c.getByRole("button", { name: "Skills", exact: true }).click();
+    assert.equal(await c.locator(".settings-page .chip").first().evaluate((e) => getComputedStyle(e).paddingInlineEnd), "12px");
     await c.goto(`${at}?chatgpt&newhere`);
     await c.getByRole("button", { name: /^New session/ }).click();
     await c.getByRole("radio", { name: "ChatGPT", checked: true }).waitFor();
@@ -1930,6 +1968,10 @@ try {
     assert.equal(await may.getAttribute("aria-checked"), "false");
     await c.getByText(/you may not make your account available/).waitFor();
     await may.scrollIntoViewIfNeeded();
+    await still(c);
+    // Scrolled down, Settings can still be closed with the pointer.
+    const [dlg, close] = await Promise.all([c.locator(".dialog.settings").boundingBox(), c.getByRole("button", { name: "Close", exact: true }).boundingBox()]);
+    assert.ok(close.y >= dlg.y && close.y + close.height <= dlg.y + dlg.height, "the cross went up with the page");
     await c.screenshot({ path: `shots/chatgpt-share-${colorScheme}.png` });
     await may.click();
     await c.getByRole("switch", { name: "They can write in ChatGPT sessions", checked: true }).waitFor();
@@ -1944,7 +1986,14 @@ try {
     await c.locator("nav button.row", { hasText: "pricing" }).click();
     await c.getByText("The owner hasn't opened ChatGPT sessions for writing").waitFor();
     assert.equal(await c.getByRole("button", { name: "Ask to write" }).count(), 0);
+    await still(c);
     await c.screenshot({ path: `shots/chatgpt-guest-${colorScheme}.png` });
+    // A small window with heavy jobs and a guest: the sessions keep room for more than two rows.
+    await c.setViewportSize({ width: 900, height: 600 });
+    await c.goto(`${at}?chatgpt&heavy&shares`);
+    await c.locator("nav button.row").first().waitFor();
+    await still(c);
+    assert.ok(await c.locator("nav .rows").evaluate((e) => e.getBoundingClientRect().height) >= 150, "the foot took the sessions' room");
     await c.close();
     }],
     ["gemini alone", async () => {

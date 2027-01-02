@@ -47,7 +47,7 @@ export function Lines({ lines, cut }: { lines: Line[]; cut: boolean }) {
   );
 }
 
-/** Every edit Claude made in this conversation, file by file. */
+/** Every edit Claude made in this conversation, file by file. Each view says how many files it has: the heading counts them all, and once said 2 over a list of one. */
 function Changes({ list: all, lately, onFile }: { list: Change[]; lately: Change[]; onFile: (path: string) => void }) {
   // What it just did, when it did something; what you chose stays while this is open.
   const [chosen, choose] = useState<boolean | null>(null);
@@ -55,7 +55,7 @@ function Changes({ list: all, lately, onFile }: { list: Change[]; lately: Change
   const list = last ? lately : all;
   return (
     <div className="flex h-full flex-col">
-    {all.length > 0 && <div role="group" aria-label={t.view} className="which">{([[true, t.changesLately], [false, t.changesAll]] as const).map(([is, name]) => <Button key={name} aria-pressed={last === is} onClick={() => choose(is)}>{name}</Button>)}</div>}
+    {all.length > 0 && <div role="group" aria-label={t.view} className="which">{([[true, t.changesLately], [false, t.changesAll]] as const).map(([is, name]) => <Button key={name} aria-pressed={last === is} onClick={() => choose(is)}>{name}<small className="tabular-nums">{(is ? lately : all).length}</small></Button>)}</div>}
     <div className="scroller min-h-0 flex-1 overflow-auto pb-2" tabIndex={0} role="region" aria-label={t.changedFiles}>
       {list.length === 0 && <p className="px-6 py-2 text-dim">{t.noChanges}</p>}
       {list.map((c) => (

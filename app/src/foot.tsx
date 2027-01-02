@@ -16,8 +16,10 @@ export function Foot({ heavy, now, onSession, onSettings }: { heavy?: Heavy[]; n
     <footer className="foot">
       <HereLine onLook={() => onSettings("remote")} />
       <UpdateLine />
-      <Opens>{!!heavy?.length && <HeavyJobs all={heavy} now={now} onSession={onSession} />}</Opens>
-      {p.limits && <LimitsLines />}
+      <div className="foot-more">
+        <Opens>{!!heavy?.length && <HeavyJobs all={heavy} now={now} onSession={onSession} />}</Opens>
+        {p.limits && <LimitsLines />}
+      </div>
       <IconButton className="foot-settings" label={t.keyed(t.settings, "Ctrl+,")} i={Settings02Icon} size={18} onClick={() => onSettings()} />
     </footer>
   );
@@ -107,7 +109,7 @@ function Bar({ name, percent, resets, level, line = null, over = false, also }: 
       <p className="limit-words">
         <span>{name}</span>
         <span className="flex-1" />
-        <span className="tabular-nums">{percent}%</span>
+        <span className="tabular-nums">{t.usedPct(percent)}</span>
       </p>
       <div className="bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={name} aria-valuetext={t.weekSaid(percent, line, over)}>
         <i style={{ width: `${pct}%` }} />

@@ -121,8 +121,8 @@ function New({ onStarted, at, rows }: { onStarted: (name: string) => void; at: s
         })}
         {shown.length === 0 && <li className="none">{t.noFolder}</li>}
       </ul>
-      <div className="flex items-center gap-3">
-        <label className="field flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="field flex min-w-48 flex-1 items-center gap-3">
           <span className="text-dim">{t.name}</span>
           <input className="min-w-0 flex-1 bg-transparent outline-none" dir="auto" spellCheck={false} value={name} onChange={(e) => (setName(e.target.value), setNamed(true), setError(null))} />
         </label>

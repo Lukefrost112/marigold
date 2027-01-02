@@ -30,7 +30,7 @@ export function useTalks(): Talk[] {
 /** Above the sessions: the last thing that was said. */
 export function TalksRow({ last, on, folded, now, onOpen }: { last: Talk | undefined; on: boolean; folded: boolean; now: number; onOpen: () => void }) {
   const you = last?.you?.to;
-  const line = !last ? t.talksAbout : `${last.you?.stop ? t.you : you ? t.youTo(you.length === 1 ? you[0]!.name : t.nSessions(you.length)) : t.toWhom(last.from, last.to)}: ${last.text.replace(/\s+/g, " ").slice(0, 120)}`;
+  const line = !last ? t.talksShort : `${last.you?.stop ? t.you : you ? t.youTo(you.length === 1 ? you[0]!.name : t.nSessions(you.length)) : t.toWhom(last.from, last.to)}: ${last.text.replace(/\s+/g, " ").slice(0, 120)}`;
   const b = (
     <button type="button" className="row talks-row" aria-current={on || undefined} aria-label={`${t.talks}. ${line}`} onClick={onOpen}>
       <span className="face" aria-hidden><Icon i={BubbleChatIcon} size={18} /></span>

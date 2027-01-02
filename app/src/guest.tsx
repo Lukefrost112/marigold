@@ -11,7 +11,7 @@ import { settle } from "./focus";
 import { applyUpdate, baseName, outputs, seen, since, statusLine, quiet } from "./logic";
 import { Open } from "./markdown";
 import { Leaving, Opens, useCalm } from "./motion";
-import { Face } from "./projects";
+import { Face, Mixed, mixed } from "./projects";
 import { extra, goGuest, invite, lineNow, onLine, onLost, type Can, type GuestRow, type Page } from "./remote";
 import { ModePick } from "./mode";
 import { LimitsLines } from "./foot";
@@ -107,6 +107,7 @@ export function GuestApp() {
   useUpdates();
 
   return (
+    <Mixed.Provider value={mixed(rows)}>
     <div className="flex h-full flex-col">
       <TitleBar />
       <div className="room">
@@ -124,7 +125,7 @@ export function GuestApp() {
               </button>
             )) : null}
           </div>
-          <footer className="foot"><UpdateLine /><LimitsLines />{had && <Button className="justify-start" aria-pressed={lending} data-wants={!!lent?.asked.length || undefined} onClick={() => setLending(!lending)}><Icon i={ComputerArrowUpIcon} size={18} /><span className="cut">{!lent?.asked.length ? (lent?.runs ? t.lendRuns : lent?.on ? t.lendOn : t.lendOff) : t.lendAsked}</span></Button>}<Button className="justify-start" onClick={() => goGuest(false)}><Icon i={ArrowLeft01Icon} size={18} />{t.toMine}</Button></footer>
+          <footer className="foot"><UpdateLine /><LimitsLines />{had && <Button className="justify-start" aria-pressed={lending} data-wants={!!lent?.asked.length || undefined} onClick={() => setLending(!lending)}><Icon i={ComputerArrowUpIcon} size={18} /><span className="cut">{!lent?.asked.length ? (lent?.runs ? t.lendRuns : lent?.on ? t.lendOn : t.lendTitle) : t.lendAsked}</span></Button>}<Button className="justify-start" onClick={() => goGuest(false)}><Icon i={ArrowLeft01Icon} size={18} />{t.toMine}</Button></footer>
         </nav>
         <main className="relative min-w-0 flex-1">
           {!had || !data ? <div className="pane h-full"><Before line={line} error={error} onAgain={join} /></div> : lending ? <div className="pane h-full"><LendPage lent={lent} /></div> : !row ? (
@@ -176,6 +177,7 @@ export function GuestApp() {
         </main>
       </div>
     </div>
+    </Mixed.Provider>
   );
 }
 

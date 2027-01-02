@@ -73,8 +73,9 @@ export function Settings({ open, page, onPage, onClose }: { open: boolean; page:
             <button type="button" className="settings-tab" aria-current={page === "skills" || undefined} onClick={() => onPage("skills")}><Icon i={SparklesIcon} size={18} />{t.skills}</button>
             <button type="button" className="settings-tab" aria-current={page === "remote" || undefined} onClick={() => onPage("remote")}><Icon i={UserMultiple02Icon} size={18} />{t.remote}</button>
           </nav>
+          {/* Outside the page that scrolls, or it went up with it. */}
+          <Dialog.Close asChild><IconButton className="settings-close" label={t.close} i={Cancel01Icon} /></Dialog.Close>
           <div className="settings-page">
-            <Dialog.Close asChild><IconButton className="settings-close" label={t.close} i={Cancel01Icon} /></Dialog.Close>
             {page === "general" ? <General /> : page === "remote" ? <RemotePage /> : <SkillsPage />}
           </div>
         </Dialog.Content>

@@ -6,7 +6,7 @@ import { bridge } from "./bridge";
 import { ICONS } from "./icons";
 import { initials, shortPath } from "./logic";
 import type { Section } from "./arrange";
-import { TAGS, type Change, type Project, type Row, type Tag } from "./types";
+import { TAGS, type Agent, type Change, type Project, type Row, type Tag } from "./types";
 import { FolderBrowser, FolderField } from "./folders";
 import { useBack } from "./motion";
 import { Button, Icon, cn } from "./ui";
@@ -22,10 +22,25 @@ export const useArrange = () => useContext(Arrange);
 const SIDE = (24 * 32) / 18, EDGE = (24 - SIDE) / 2, LOWER: Record<string, number> = { flower: 0.5 };
 const Centred = ({ name }: { name: string }) => <HugeiconsIcon icon={ICONS[name]!} size="100%" strokeWidth={1.8} viewBox={`${EDGE} ${EDGE + (LOWER[name] ?? 0)} ${SIDE} ${SIDE}`} aria-hidden />;
 
+/** More than one kind of agent is in the list: then a session that isn't Claude's has a mark in the corner of its tile. */
+export const Mixed = createContext(false);
+export const mixed = (rows: readonly { agent: Agent }[]) => new Set(rows.map((r) => r.agent)).size > 1;
+// Drawn for 14 px, lines as heavy as the icons'. Gemini: the twins (♊). ChatGPT: Codex, a bound book. Not their makers' logos.
+const MARKS: Partial<Record<Agent, ReactNode>> = {
+  gemini: <path d="M4.2 4.3c1.9.7 3.7.7 5.6 0M4.2 9.7c1.9-.7 3.7-.7 5.6 0M5.7 4.75v4.5M8.3 4.75v4.5" />,
+  chatgpt: <path d="M7 5.1c-.9-.7-2-.9-3-.8v5.1c1 0 2.1.2 3 .9.9-.7 2-.9 3-.9V4.3c-1-.1-2.1.1-3 .8zm0 0v5.2" />,
+};
+
 /** What a session goes by: its icon, or its initials until it has one, in its colour. */
-export const Face = ({ row }: { row: Row }) => (
-  <span className="face" data-tag={row.color ?? undefined} aria-hidden>{row.icon && ICONS[row.icon] ? <Centred name={row.icon} /> : initials(row.name)}</span>
-);
+export const Face = ({ row }: { row: Row }) => {
+  const mark = useContext(Mixed) ? MARKS[row.agent] : undefined;
+  return (
+    <span className="face" data-tag={row.color ?? undefined} aria-hidden>
+      {row.icon && ICONS[row.icon] ? <Centred name={row.icon} /> : initials(row.name)}
+      {mark && <svg className="agent-mark" data-agent={row.agent} viewBox="0 0 14 14"><title>{t.agents[row.agent]}</title>{mark}</svg>}
+    </span>
+  );
+};
 
 export const Dot = ({ tag }: { tag: Tag }) => <span className="tag-dot" data-tag={tag} aria-hidden />;
 export { TAGS };

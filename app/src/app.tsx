@@ -10,7 +10,7 @@ import { Ask, Conversation, Problem, Queue } from "./chat";
 import { Composer } from "./composer";
 import { applyUpdate, baseName, changes as allChanges, fileKind, found, loweredFrom, madeBy, modelName, noteText, outputs, pressed, shortPath, sinceYours, statusLine, inGroup, quiet } from "./logic";
 import { ordered, sections, step } from "./arrange";
-import { Arrange, Face, ProjectDialog } from "./projects";
+import { Arrange, Face, Mixed, mixed, ProjectDialog } from "./projects";
 import { onward, settle } from "./focus";
 import { Leaving, Opens, Presence, settling, useCalm, useKeyHints, useLast, useLasting, useMovesOver } from "./motion";
 import { t } from "./words";
@@ -498,6 +498,7 @@ export function App() {
   const columns = useDefaultLayout({ id: terminal ? "with-terminal" : "with-files", panelIds: !beside || !room ? ["chat"] : ["chat", "side"], onlySaveAfterUserInteractions: true });
   return (
     <Arrange.Provider value={arranging}>
+    <Mixed.Provider value={mixed(rows)}>
     <div className="flex h-full flex-col">
       <TitleBar />
       <div className="room">
@@ -531,7 +532,7 @@ export function App() {
                       <Face row={row} />
                       <div>
                         <h1 className="cut" dir="auto">{row.name}</h1>
-                        <small className="cut" title={row.cwd}>{model && canType ? <><button type="button" className="model" aria-label={t.changeModelNow(model)} title={t.changeModelNow(model)} onClick={changeModel}>{model}</button>{lower && <b className="instead">{t.loweredHere(modelName(lower))}</b>}{t.agentIn("", shortPath(row.cwd))}</> : <>{model || t.agents[row.agent]}{lower && <b className="instead">{t.loweredHere(modelName(lower))}</b>}{t.agentIn("", shortPath(row.cwd))}</>}</small>
+                        <small className="cut" title={row.cwd}>{model && canType ? <><button type="button" className="model" aria-label={t.changeModelNow(model)} title={t.changeModelNow(model)} onClick={changeModel}>{model}</button>{lower && <b className="instead">{t.loweredHere(modelName(lower))}</b>}<Where cwd={row.cwd} /></> : <>{model || t.agents[row.agent]}{lower && <b className="instead">{t.loweredHere(modelName(lower))}</b>}<Where cwd={row.cwd} /></>}</small>
                       </div>
                       {wide && <Flip name={t.overview} keys="Ctrl+I" i={DashboardSquare02Icon} on={showOverview} onClick={() => shortcut("i")} />}
                       {(first || side) && <Flip name={t.files} more={files.length ? t.nChanged(files.length) : undefined} keys="Ctrl+." i={Files01Icon} on={side !== null && !terminal} onClick={() => shortcut(".")} />}
@@ -582,6 +583,7 @@ export function App() {
       </div>
       <Palette onTalks={talked.length || inGroup(rows).length > 1 ? () => setBetween(true) : undefined} onStopAll={inGroup(rows).length ? () => (setBetween(true), void stopEverybody(rows)) : undefined} row={row} run={acts.run} arrange={arrange} onStop={row?.status === "working" && !locked ? () => void bridge.interrupt(row.name).then(() => ended(row.name, "stopped")).catch((e) => setError(String(e))) : undefined} onModel={canType ? changeModel : undefined} onTalk={row && setup?.voice && !locked && row.status !== "exited" ? () => talk("click", row.name) : undefined} onFiles={first ? () => shortcut(".") : undefined} onOverview={wide ? () => shortcut("i") : undefined} onProject={() => setEditing("new")} onSettings={setSettings} onStart={startWith} open={palette} setOpen={setPalette} rows={rows} onSelect={choose} onFold={fold} onTerminal={toggleTerminal} made={made} files={files} onShow={show} />
     </div>
+    </Mixed.Provider>
     </Arrange.Provider>
   );
 }
@@ -597,6 +599,8 @@ function Flip({ name, more, keys, i, on, onClick }: { name: string; more?: strin
   return <Tip text={t.keyed(name, keys)}><Button className="flip" aria-label={t.keyed(more ? `${name}, ${more}` : name, keys)} aria-pressed={on} onClick={onClick}><Icon i={i} /><span className="hidden @min-[600px]:inline">{name}{more && <small className="ms-1.5 hidden! @min-[680px]:inline!">{more}</small>}</span></Button></Tip>;
 }
 
+/** " in ~/Projects/footbridge": cut at its start when there is no room, so the folder's own name stays. */
+const Where = ({ cwd }: { cwd: string }) => <><span className="flex-none whitespace-pre">{t.agentIn("", "")}</span><span className="path" dir="rtl"><bdi dir="ltr">{shortPath(cwd)}</bdi></span></>;
 export const TitleBar = () => <div className="bar" dir="ltr" data-tauri-drag-region><b data-tauri-drag-region>Marigold</b><WindowButtons /></div>;
 
 /** Where Windows has them, as wide, and drawn like its own. */
