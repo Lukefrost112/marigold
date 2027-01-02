@@ -1031,7 +1031,9 @@ try {
       for (const word of ["until", "stay", "stop"]) { await k.keyboard.press("Control+a"); await k.keyboard.type(word); await k.waitForTimeout(150); assert.equal(await lines("Stop everybody").count(), 0, `"${word}" doesn't stop them all`); }
       await k.keyboard.press("Control+a"); await k.keyboard.type("between"); await lines("Group chat").waitFor();
       await k.keyboard.press("Control+,"); await k.getByRole("dialog", { name: "Settings" }).waitFor(); assert.equal(await k.locator(".find").count(), 0); await k.keyboard.press("Escape");
-      await k.keyboard.press("Control+k"); await k.keyboard.type("stop everybody"); await k.keyboard.press("Enter"); await k.waitForFunction(() => window.calls.filter((c) => c.endsWith(": STOP")).length === 2);
+      // Typed while Settings still fades out: every letter stays.
+      await k.keyboard.press("Control+k"); await k.keyboard.type("stop every"); await k.waitForTimeout(500); await k.keyboard.type("body"); assert.equal(await k.locator("[cmdk-input]").inputValue(), "stop everybody");
+      await k.keyboard.press("Enter"); await k.waitForFunction(() => window.calls.filter((c) => c.endsWith(": STOP")).length === 2);
       // Nothing arrives: the words are back.
       await k.goto(`${at}/?talks&deaf`); await k.getByRole("button", { name: /^Group chat\./ }).click(); await box.fill("@foot"); await k.keyboard.press("Enter"); await k.keyboard.type("Are you there?"); await k.keyboard.press("Enter");
       await log.getByText(/Linux isn't answering/).waitFor(); assert.equal(await box.inputValue(), "Are you there?");

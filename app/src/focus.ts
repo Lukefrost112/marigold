@@ -14,7 +14,8 @@ export const wentOn = () => went;
 /** A dialog closes. Its keys go to where you were at once, not when it has faded: you may be typing already. */
 export function giveBack(to: Element | null) {
   const now = document.activeElement;
-  if (now && now !== document.body && !now.closest("[role=dialog], [inert]")) return; // it went somewhere by itself
+  // It went somewhere by itself, perhaps into another dialog while this one faded: what is typed there must stay.
+  if (now && now !== document.body && !now.closest("[role=dialog][data-state=closed], [inert]")) return;
   if (to instanceof HTMLElement && to !== document.body && to.isConnected) to.focus();
   else focusChat();
 }

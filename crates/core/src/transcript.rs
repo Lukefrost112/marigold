@@ -572,6 +572,14 @@ impl Transcript {
                 self.done(s("id"), &format!("mcp__{}__{}", s("server"), s("tool")), input, &said, failed());
             }
             "WebSearch" => self.done(s("id"), "WebSearch", serde_json::json!({ "query": s("query") }), "", false),
+            // Its search of 0.180. Without words it only turned to a page, and which one isn't said.
+            "Extension" if s("kind") == "web.search" => if !s("query").trim().is_empty() { self.done(s("id"), "WebSearch", serde_json::json!({ "query": s("query") }), "", false) },
+            // It looks at a picture, as Claude does with Read. The picture itself isn't in the item, only where it lies.
+            "ImageView" => {
+                let id = s("id");
+                self.done(id, "Read", serde_json::json!({ "file_path": plain_path(s("path")) }), "", failed());
+                if let Some(Item::Tool(ToolCall { result: Some(r), .. })) = self.open.get(id).and_then(|at| self.items.get_mut(*at)) && !r.error { r.images = 1 }
+            }
             "ContextCompaction" => self.items.push(Item::Note(Text::new("Earlier conversation summarised"))),
             _ => {}
         }
@@ -585,6 +593,18 @@ impl Transcript {
         self.items.push(Item::Tool(ToolCall { id: id.into(), name: name.into(), summary: summarize(name, &input), detail: Text::new(&detail(&input)), lines: lines(&input), files, made, result: None }));
         self.tool_result(&serde_json::json!({ "tool_use_id": id, "content": result, "is_error": error }));
     }
+}
+
+/// `file:///home/ana/a%20b.png` → `/home/ana/a b.png`. A path that is none already stays as it is.
+fn plain_path(s: &str) -> String {
+    let Some(p) = s.strip_prefix("file://") else { return s.to_string() };
+    let (b, mut out, mut i) = (p.as_bytes(), Vec::new(), 0);
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| p.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())).flatten();
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8(out).unwrap_or_else(|_| p.to_string())
 }
 
 /// What Codex did to a file, as the tool of Claude Code that does the same.
@@ -865,14 +885,25 @@ mod tests {
             "note Request interrupted by user",
             "note Earlier conversation summarised",
             "AskUserQuestion Which colour? None false",
+            "Read a b.png None false",
+            "WebSearch tides in spring None false",
         ]);
-        let Some(Item::Tool(asked)) = t.items.last() else { panic!() };
+        let tool = |name: &str| t.items.iter().find_map(|i| match i { Item::Tool(c) if c.name == name => Some(c), _ => None }).unwrap();
+        assert_eq!((tool("Read").files.as_slice(), tool("Read").result.as_ref().unwrap().images), (&["/home/ana/a b.png".to_string()][..], 1));
+        assert_eq!([plain_path("/a%20b"), plain_path("file:///a%2"), plain_path("file:///%C3%A9%zz")], ["/a%20b", "/a%2", "/é%zz"]);
+        let asked = tool("AskUserQuestion");
         assert_eq!(asked.result.as_ref().unwrap().text.text, "Blue");
         let Some(Item::Tool(edit)) = t.items.iter().find(|i| matches!(i, Item::Tool(c) if c.name == "Edit")) else { panic!() };
         assert_eq!(edit.detail.text, " one\n-two\n+2\n+3\n");
         let Some(Item::Tool(ls)) = t.items.get(2) else { panic!() };
         assert_eq!(ls.result.as_ref().unwrap().text.text, "list.txt");
         assert_eq!((t.model.as_deref(), t.spent), (Some("gpt-6.2-sol"), 7), "counted since the last turn began");
+    }
+
+    #[test]
+    fn a_picture_gemini_opens_is_a_file_it_read() {
+        let (name, input) = agy_tool(&json!({"name":"read_file","args":{"ImageOptions":"{\"MediaResolution\":\"high\"}","Path":"\"/p/plot.png\""}}));
+        assert_eq!((name.as_str(), outputs(&name, &input).0), ("Read", vec!["/p/plot.png".to_string()]));
     }
 
     #[test]

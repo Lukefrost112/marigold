@@ -59,6 +59,9 @@ test("the line counts files once and says one call in full", () => {
   expect(toolsLine([tool("Bash", "Running cargo test")])).toBe("Ran cargo test");
   expect(toolsLine([tool("mcp__notion__fetch")])).toBe("fetch");
   expect(stripVerb("Editing app.rs")).toBe("app.rs");
+  const read = (path: string) => ({ ...tool("Read", baseName(path)), files: [path] });
+  expect(toolsLine([read("/a/plot.PNG")])).toBe("Looked at plot.PNG");
+  expect(toolsLine([read("/a/plot.png"), read("/a/b.jpg"), read("/a/b.md"), read("/a/icon.svg")])).toBe("Read 2 files, looked at 2 pictures");
   const bash = (summary: string, text: string) => toolsLine([{ ...tool("Bash", summary), detail: { text, cut: false } }]);
   expect(bash("cargo test --work…", "cargo test --workspace\n")).toBe("Ran cargo test --work…");
   expect(bash("Run the tests", "cargo test")).toBe("Run the tests");

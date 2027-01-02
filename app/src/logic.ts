@@ -21,15 +21,18 @@ export function blocks(items: Item[]): Block[] {
 /** "Ran 3 commands, edited 2 files" */
 export function toolsLine(tools: ToolItem[]): string {
   if (tools.length === 1) return words.didWhat(...toolWords(tools[0]!));
-  const n = { bash: 0, edit: 0, read: 0, search: 0, agent: 0, other: 0 };
+  const n = { bash: 0, edit: 0, read: 0, look: 0, search: 0, agent: 0, other: 0 };
   const files = new Set<string>();
   for (const t of tools) {
     const g = group(t.name);
     if (g === "edit") files.add(t.summary);
-    n[g]++;
+    n[looks(t) ? "look" : g]++;
   }
   return words.didAll({ ...n, edit: files.size });
 }
+
+/** It opened a picture: that is looking, not reading. */
+const looks = (t: ToolItem) => group(t.name) === "read" && t.files.length > 0 && t.files.every((f) => fileKind(f) === "image" && !/\.svg$/i.test(f));
 
 export function group(name: string): "bash" | "edit" | "read" | "search" | "agent" | "other" {
   if (name === "Bash" || name === "PowerShell") return "bash";
@@ -55,7 +58,7 @@ export function toolVerb(name: string): string {
 export function toolWords(t: ToolItem): [verb: string, what: string] {
   const what = stripVerb(t.summary);
   const command = what !== t.summary || !what || t.detail.text.includes(what.replace(/…$/, ""));
-  return group(t.name) === "bash" && !command ? ["", what] : [toolVerb(t.name), what];
+  return group(t.name) === "bash" && !command ? ["", what] : [looks(t) ? words.did.look : toolVerb(t.name), what];
 }
 
 /** What a command is about: without the folder it goes to first, and what it sets up. */
@@ -68,7 +71,7 @@ export function bareCommand(s: string): string {
 
 /** The Rust side describes a running call ("Running cargo test"); here it is past. */
 export function stripVerb(s: string): string {
-  return s.replace(/^(Running|Editing|Writing|Reading|Searching for|Searching|Fetching|Agent:|Looking for)\s+/, "");
+  return s.replace(/^(Running|Editing|Writing|Reading|Searching for|Searching|Fetching|Agent:|Looking for|Looking at)\s+/, "");
 }
 
 /** Put an update into the items shown (it replaces everything from `from` on). */

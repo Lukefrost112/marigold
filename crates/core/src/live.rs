@@ -821,6 +821,11 @@ pub fn from_codex(mut v: Value) -> Value {
     }
     match s(&v, "tool_name") {
         Some("request_user_input") => v["tool_name"] = "AskUserQuestion".into(),
+        // A picture it opens is a file it reads, for the line under its name and for the guard of a guest's turn.
+        Some("view_image") => {
+            v["tool_name"] = "Read".into();
+            v["tool_input"] = serde_json::json!({ "file_path": v.pointer("/tool_input/path").cloned().unwrap_or_default() });
+        }
         Some("apply_patch") => {
             let patch = v.pointer("/tool_input/command").and_then(Value::as_str).unwrap_or("");
             let at = PathBuf::from(s(&v, "cwd").unwrap_or("/"));
@@ -958,6 +963,11 @@ pub fn first_line(text: &str, max: usize) -> String {
 // The reader side
 // ---------------------------------------------------------------------------
 
+/// Opening one is looking, not reading. An SVG is text to an agent. The window has the same list (`looks` in logic.ts).
+fn is_picture(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, e)| ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
 /// The activity line for a tool call: "Running cargo test", "Editing app.rs".
 pub fn tool_activity(tool: &str, detail: &str, from_description: bool) -> String {
     let d = detail;
@@ -968,6 +978,7 @@ pub fn tool_activity(tool: &str, detail: &str, from_description: bool) -> String
         ("Bash", true) => "Running a command".into(),
         ("Edit" | "MultiEdit" | "NotebookEdit", false) => format!("Editing {d}"),
         ("Write", false) => format!("Writing {d}"),
+        ("Read", false) if is_picture(d) => format!("Looking at {d}"),
         ("Read", false) => format!("Reading {d}"),
         ("Grep" | "Glob", false) => format!("Searching '{d}'"),
         ("Task" | "Agent", false) => format!("Agent: {d}"),
@@ -1408,6 +1419,8 @@ mod tests {
     #[test]
     fn codex_payloads_become_claude_shaped_events() {
         let c = |v: Value| from_codex(v);
+        let seen = c(json!({"hook_event_name":"PreToolUse","cwd":"/p","tool_name":"view_image","tool_input":{"path":"/home/ana/Pictures/a.png"}}));
+        assert_eq!((seen["tool_name"].as_str(), seen["tool_input"]["file_path"].as_str()), (Some("Read"), Some("/home/ana/Pictures/a.png")));
         // As Codex 0.180 sends them.
         let patch = c(json!({"hook_event_name": "PreToolUse", "cwd": "/w", "turn_id": "t1", "tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Update File: a.txt\n@@\n-x\n+*** not: a file\n*** Move to: /etc/b.txt\n*** Add File: sub/c.txt\n+y\n*** End Patch"}}));
         assert_eq!((patch["tool_name"].as_str(), patch["prompt_id"].as_str()), (Some("Edit"), Some("t1")));
@@ -1787,6 +1800,8 @@ mod tests {
         assert_eq!(tool_activity("Bash", "Run the tests", true), "Run the tests");
         assert_eq!(tool_activity("Edit", "app.rs", false), "Editing app.rs");
         assert_eq!(tool_activity("Read", "notes.md", false), "Reading notes.md");
+        assert_eq!(tool_activity("Read", "plot.PNG", false), "Looking at plot.PNG");
+        assert_eq!(tool_activity("Read", "icon.svg", false), "Reading icon.svg");
         assert_eq!(tool_activity("Grep", "foo", false), "Searching 'foo'");
         assert_eq!(tool_activity("Agent", "QC reviewer", false), "Agent: QC reviewer");
         assert_eq!(tool_activity("mcp__notion__search", "", false), "Using search");

@@ -5,7 +5,7 @@ const some = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one
 const its = (name: string) => (/[\u0590-\u08ff]/.test(name) ? `\u2068${name}\u2069` : name);
 
 /** What a row of tool calls did, counted. */
-export interface Done { bash: number; edit: number; read: number; search: number; agent: number; other: number }
+export interface Done { bash: number; edit: number; read: number; look: number; search: number; agent: number; other: number }
 
 /** Every word the window says. */
 export const t = {
@@ -168,13 +168,14 @@ export const t = {
   showFileBeside: (file: string) => `Show ${its(file)} beside the chat`,
 
   // What Claude did
-  did: { bash: "Ran", write: "Wrote", edit: "Edited", read: "Read", search: "Searched", agent: "Agent:" },
+  did: { bash: "Ran", write: "Wrote", edit: "Edited", read: "Read", look: "Looked at", search: "Searched", agent: "Agent:" },
   didWhat: (verb: string, what: string) => [verb, what].filter(Boolean).join(" "),
   didAll: (n: Done) => {
     const s = [
       n.bash && `ran ${some(n.bash, "command")}`,
       n.edit && `edited ${some(n.edit, "file")}`,
       n.read && `read ${some(n.read, "file")}`,
+      n.look && `looked at ${some(n.look, "picture")}`,
       n.search && `searched ${n.search === 1 ? "once" : `${n.search} times`}`,
       n.agent && `started ${some(n.agent, "agent")}`,
       n.other && `used ${some(n.other, "other tool")}`,
