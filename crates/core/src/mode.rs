@@ -108,12 +108,16 @@ pub struct Turned {
 
 /// To the mode `to`, or to the next one. `keys` types only while the given text is on the screen.
 pub fn turn(to: Option<&str>, mut screen: impl FnMut() -> Result<String>, mut keys: impl FnMut(&str, &str) -> Result<()>) -> Result<Turned> {
-    let first = screen()?;
+    let mut first = screen()?;
     let codex = crate::codex::here(&first);
-    // It takes no Shift+Tab while it works, and says nothing about that (0.180).
-    let works = |s: &str| codex && crate::codex::works(s).is_some();
-    if works(&first) && to != look(&first).and_then(|s| s.mode) {
-        bail!("ChatGPT changes its mode only between two turns: when it is done, or after a stop");
+    // It takes no Shift+Tab while it works, and says nothing about that (0.180). Its hook says "done" a moment before its screen.
+    let asked = Instant::now();
+    while codex && crate::codex::works(&first).is_some() && to != look(&first).and_then(|s| s.mode) {
+        if asked.elapsed() > Duration::from_secs(1) {
+            bail!("ChatGPT changes its mode only between two turns: when it is done, or after a stop");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        first = screen()?;
     }
     let mut see = move || Ok::<_, anyhow::Error>(look(&screen()?));
     let Some(mut now) = look(&first) else { bail!("The mode can be changed when nothing is open: answer or close what it shows first") };

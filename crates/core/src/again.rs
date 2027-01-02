@@ -34,7 +34,13 @@ struct File {
     sessions: Vec<Left>,
 }
 
+///
+/// A second keeper, on a socket of its own, has its own list beside that: it would mix up the real one.
 pub fn path() -> PathBuf {
+    let socket = crate::paths::socket_path();
+    if std::env::var_os("MARIGOLD_SOCKET").is_some() && socket != crate::paths::own_socket() {
+        return socket.with_extension("sessions.json");
+    }
     crate::paths::log_path().with_file_name("sessions.json")
 }
 
@@ -81,8 +87,9 @@ fn argv(l: &Left, there: impl Fn(&Left, &str) -> bool, alone: bool) -> Vec<Strin
     };
     match l.conversation.as_deref().filter(|id| there(l, id)) {
         Some(id) => restart_argv(&was, Some(id)),
-        // Not known: the newest one in its folder, if that can only be its own. Else from the start.
-        None if alone && there(l, "") => restart_argv(&was, None),
+        // Not known: the newest one in its folder, if that can only be its own. Else from the start, like one in which nothing was
+        // said yet: its conversation is known and has no file.
+        None if alone && l.conversation.is_none() && there(l, "") => restart_argv(&was, None),
         None if Agent::of(&was) == Agent::Claude => vec![was[0].clone(), "--name".into(), l.name.clone()],
         None if matches!(Agent::of(&was), Agent::Gemini | Agent::ChatGPT) => Agent::of(&was).argv(None),
         None => was,
@@ -93,10 +100,14 @@ fn argv(l: &Left, there: impl Fn(&Left, &str) -> bool, alone: bool) -> Vec<Strin
 #[cfg(unix)]
 pub fn plan(left: &[Left]) -> Vec<(Left, Result<Vec<String>, String>)> {
     let mut open = open_conversations();
+    let busy = open.clone();
     let there = |l: &Left, id: &str| match (l.agent.as_deref(), id) {
         (Some("gemini"), id) => !id.is_empty(),
         (Some("chatgpt"), id) => crate::codex::file(id).is_some(),
-        (_, "") => std::fs::read_dir(crate::transcript::session_file(&l.cwd, "x").with_file_name("")).is_ok_and(|d| d.flatten().any(|e| e.path().extension().is_some_and(|x| x == "jsonl"))),
+        (_, "") => std::fs::read_dir(crate::transcript::session_file(&l.cwd, "x").with_file_name("")).is_ok_and(|d| {
+            let newest = d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
+            newest.is_some_and(|p| !busy.contains(&*p.file_stem().unwrap_or_default().to_string_lossy()))
+        }),
         (_, id) => crate::transcript::session_file(&l.cwd, id).is_file(),
     };
     left.iter()
@@ -144,6 +155,14 @@ mod tests {
     }
     fn left(name: &str, id: Option<&str>, argv: &[&str]) -> Left {
         Left { name: name.into(), cwd: format!("/p/{name}"), conversation: id.map(Into::into), agent: None, argv: argv.iter().map(|a| a.to_string()).collect() }
+    }
+
+    /// One in which nothing was said yet must not come back in another conversation of its folder.
+    #[test]
+    fn nothing_said_yet_is_a_new_one() {
+        let folder_has_some = |_: &Left, id: &str| id.is_empty();
+        assert_eq!(argv(&left("a", Some("new"), &["claude", "--name", "a"]), folder_has_some, true), ["claude", "--name", "a"]);
+        assert_eq!(argv(&left("a", None, &["claude", "--name", "a"]), folder_has_some, true), ["claude", "--name", "a", "--continue"], "one that nobody knows");
     }
 
     #[test]

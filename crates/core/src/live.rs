@@ -87,6 +87,12 @@ pub struct HookRecord {
     /// That another conversation has begun couldn't be told to the sharing ([`crate::remote::goes_on`]): the one before it ("" if none), to try again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub untold: Option<String>,
+    /// A subagent asks: what the session itself was at before that. It holds again once the question is answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Box<HookRecord>>,
+    /// Which subagent asks (None with `before`: Claude Code didn't say).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asker: Option<String>,
 }
 
 /// A finished subagent stays listed this long.
@@ -95,7 +101,7 @@ pub const AGENT_DONE_KEEP_MS: u64 = 10 * 60 * 1000;
 /// its SubagentStop hook is not installed).
 pub const AGENT_STALE_MS: u64 = 30 * 60 * 1000;
 /// At most this many subagents per session.
-pub const MAX_AGENTS: usize = 8;
+pub const MAX_AGENTS: usize = 40;
 
 /// Drop finished agents after [`AGENT_DONE_KEEP_MS`], silent ones after
 /// [`AGENT_STALE_MS`], then the oldest (finished first) beyond [`MAX_AGENTS`].
@@ -125,6 +131,10 @@ fn given_name(v: &Value, id: &str) -> Option<String> {
 /// about a subagent only (the session's own status must not change): the
 /// subagent's start/stop, and tool events fired inside it (they carry `agent_id`).
 fn track_agents(agents: &mut Vec<SubAgent>, wfs: &mut Vec<Workflow>, v: &Value, event: &str, now: u64) -> bool {
+    // Another program under this name: what the one before had at work ended with it.
+    if event == "SessionStart" && matches!(s(v, "source"), Some("startup" | "resume")) {
+        agents.clear();
+    }
     // One that was stopped says nothing itself (there is no SubagentStop for it): whoever stopped it does.
     // Claude with its tool, or a person in /tasks: then a notice comes, also in the middle of a turn.
     let mut stopped = Vec::new();
@@ -558,6 +568,7 @@ fn s<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 /// think, and messages for it would wait for an end that never comes.
 fn compacted(rec: &mut HookRecord, prev: Option<&HookRecord>, asked: bool) {
     rec.reply = prev.and_then(|p| p.reply.clone());
+    rec.asks = prev.and_then(|p| p.asks.clone());
     if asked || rec.turn_start.is_none() {
         rec.event = "Stop".into();
         rec.turn_start = None;
@@ -580,6 +591,13 @@ pub fn record_from_hook(v: &Value, prev: Option<&HookRecord>, now: u64) -> Optio
     if only_agents {
         // About a subagent only: the session keeps its own state and time.
         let mut keep = prev.cloned().unwrap_or_default();
+        // The subagent that asked goes on, so it has its answer: the session is at what it was at before. A menu on the screen still wins.
+        if event != "SubagentStart"
+            && (keep.asker.is_none() || keep.asker.as_deref() == s(v, "agent_id"))
+            && let Some(b) = keep.before.take()
+        {
+            keep = HookRecord { pids: keep.pids, icon_asked: keep.icon_asked, doing: keep.doing, untold: keep.untold, ..*b };
+        }
         keep.agents = agents;
         keep.workflows = workflows;
         keep.jobs = running;
@@ -656,12 +674,24 @@ pub fn record_from_hook(v: &Value, prev: Option<&HookRecord>, now: u64) -> Optio
         "PreCompact" => {
             rec.kind = s(v, "trigger").map(str::to_owned);
             rec.reply = prev.and_then(|p| p.reply.clone());
+            rec.asks = prev.and_then(|p| p.asks.clone());
         }
         "PostCompact" => {
             rec.kind = s(v, "trigger").map(str::to_owned);
             compacted(&mut rec, prev, s(v, "trigger") == Some("manual"));
         }
         _ => return None,
+    }
+    if rec.event == "PermissionRequest" || rec.event == "Notification" && rec.kind.as_deref() != Some("idle_prompt") {
+        rec.asker = s(v, "agent_id").map(str::to_owned);
+        // Without an id: between two turns only a subagent can ask.
+        let at_rest = in_turn.is_none() && agents.iter().any(|a| a.ended.is_none());
+        let again = prev.is_some_and(|p| p.before.is_some() && p.asker.is_none());
+        if rec.asker.is_some() || at_rest || again {
+            rec.before = prev.map(|p| p.before.clone().unwrap_or_else(|| {
+                Box::new(HookRecord { agents: vec![], workflows: vec![], jobs: vec![], ..p.clone() })
+            }));
+        }
     }
     rec.agents = agents;
     rec.workflows = workflows;
@@ -1029,6 +1059,11 @@ pub fn derive(rec: Option<&HookRecord>, info: &SessionInfo, now: u64) -> Derived
         Status::Working if info.status != Status::Working => {
             let stale = stopped || age > STALE_WORKING_MS || (age > QUIET_SECS * 1000 && info.quiet_secs >= QUIET_SECS);
             if stale { screen } else { d }
+        }
+        // A subagent's question, answered: its menu is gone and the screen moved on, but its command still runs, so no hook came yet.
+        Status::Waiting if info.status == Status::Idle && last_output_ms > r.ts + 3000 && r.before.is_some() => {
+            let b = r.before.as_deref().cloned().unwrap_or_default();
+            derive(Some(&HookRecord { pids: r.pids.clone(), agents: r.agents.clone(), ..b }), info, now)
         }
         // Answered: the screen moved on (spinner back) after the request.
         Status::Waiting if info.status == Status::Working && last_output_ms > r.ts + 3000 => screen,
@@ -1456,10 +1491,26 @@ mod tests {
     }
 
     #[test]
+    fn a_new_program_has_no_subagents_of_the_one_before() {
+        let r = ev_at(json!({"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"Explore"}), None, 1_000);
+        let begins = |how: &str| ev_at(json!({"hook_event_name":"SessionStart","source":how,"session_id":"s"}), Some(&r), 2_000).agents.len();
+        assert_eq!((begins("startup"), begins("resume"), begins("compact"), begins("clear")), (0, 0, 1, 1));
+    }
+
+    #[test]
+    fn compacting_keeps_the_open_question() {
+        let r = ev_at(json!({"hook_event_name":"Stop","session_id":"s","last_assistant_message":"Done. Shall I push?"}), None, 1_000);
+        assert!(r.asks.is_some());
+        let r = ev_at(json!({"hook_event_name":"PreCompact","trigger":"manual"}), Some(&r), 2_000);
+        let r = ev_at(json!({"hook_event_name":"PostCompact","trigger":"manual"}), Some(&r), 3_000);
+        assert!(r.asks.is_some() && r.event == "Stop");
+    }
+
+    #[test]
     fn subagents_expire_and_are_capped() {
         let mut r = ev_at(json!({"hook_event_name":"UserPromptSubmit"}), None, 0);
-        for i in 0..10 {
-            r = ev_at(json!({"hook_event_name":"SubagentStart","agent_id":format!("a{i}"),"agent_type":"Explore"}), Some(&r), 1_000 + i);
+        for i in 0..MAX_AGENTS + 2 {
+            r = ev_at(json!({"hook_event_name":"SubagentStart","agent_id":format!("a{i}"),"agent_type":"Explore"}), Some(&r), 1_000 + i as u64);
         }
         assert_eq!(r.agents.len(), MAX_AGENTS, "capped");
         assert_eq!(r.agents[0].id.as_deref(), Some("a2"), "the oldest went first");
@@ -1734,6 +1785,28 @@ mod tests {
         // Claude's notification comes a moment later, and knows less.
         let note = json!({"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission to use Bash"});
         assert!(record_from_hook(&note, Some(&push), 2).is_none());
+    }
+
+    #[test]
+    fn a_subagents_question_leaves_no_trace_once_answered() {
+        let stop = ev_at(json!({"hook_event_name":"Stop","session_id":"s","last_assistant_message":"Started. Shall I push?"}), None, 1_000);
+        let ask = |id: &str, prev: &HookRecord, at: u64| ev_at(json!({"hook_event_name":"PermissionRequest","session_id":"s","agent_id":id,"agent_type":"Explore","tool_name":"Bash","tool_input":{"command":"rm x"}}), Some(prev), at);
+        let done = |id: &str, prev: &HookRecord, at: u64| ev_at(json!({"hook_event_name":"PostToolUse","session_id":"s","agent_id":id,"agent_type":"Explore","tool_name":"Bash","tool_input":{"command":"rm x"}}), Some(prev), at);
+        // `quiet` 9 at 10 s: nothing was drawn since the first second, so only the hooks can tell.
+        let shows = |r: &HookRecord, screen: Status, quiet: u64, now: u64| { let d = derive(Some(&hook(r.clone())), &info(screen, "", quiet), now); (d.status, d.activity) };
+        let rests = (Status::Idle, ASKS.to_string());
+        let asked = ask("a1", &stop, 2_000);
+        assert_eq!(shows(&asked, Status::Idle, 0, 2_500), (Status::Waiting, "Run rm x?".into()));
+        assert_eq!(shows(&done("a1", &asked, 3_000), Status::Idle, 9, 10_000), rests, "answered, and its own question is back");
+        assert_eq!(shows(&asked, Status::Idle, 1, 20_000), rests, "answered, and the command takes long");
+        assert_eq!(shows(&asked, Status::Waiting, 1, 20_000).0, Status::Waiting, "a menu on the screen wins");
+        // Another one at work is no answer, and two questions in a row keep what was before the first.
+        assert_eq!(shows(&done("a2", &asked, 3_000), Status::Idle, 9, 10_000).0, Status::Waiting);
+        let both = ask("a2", &asked, 2_500);
+        assert_eq!(shows(&done("a2", &done("a1", &both, 3_000), 3_500), Status::Idle, 9, 10_000), rests);
+        // The session's own question has nothing to go back to.
+        let own = ev_at(json!({"hook_event_name":"PermissionRequest","session_id":"s","tool_name":"Bash","tool_input":{"command":"rm x"}}), Some(&stop), 2_000);
+        assert!(own.before.is_none());
     }
 
     #[test]

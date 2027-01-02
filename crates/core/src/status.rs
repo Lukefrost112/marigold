@@ -51,7 +51,7 @@ pub fn classify(screen: &str) -> (Status, String) {
     let has_choice = !box_open(screen) && lines.iter().any(|l| is_choice_line(l));
     for l in lines.iter().rev() {
         let low = l.to_lowercase();
-        if question_markers.iter().any(|m| low.contains(m)) && (has_choice || low.contains("press enter")) {
+        if question_markers.iter().any(|m| low.contains(m)) && (has_choice || !box_open(screen) && low.contains("press enter")) {
             return (Status::Waiting, shorten(strip_box(l), 80));
         }
     }
@@ -272,6 +272,10 @@ mod tests {
         for typed in ["❯ ", "❯ yes, and the second", "❯ yes\n  and more"] {
             assert_eq!(classify(&format!("{list}{line} Bridge ─\n{typed}\n{line}\n  ⏵⏵ auto mode on")).0, Status::Idle, "{typed}");
         }
+        // The same for a key that it names.
+        let says = |text: &str| classify(&format!("● {text}\n\n{line} Bridge ─\n❯ \n{line}\n  ⏵⏵ auto mode on")).0;
+        assert_eq!(says("Run the installer, then press Enter to continue."), Status::Idle);
+        assert_eq!(classify("Run the installer, then press Enter to continue.").0, Status::Waiting, "without a box");
         // A real one below the same text still counts, with lines around it or without.
         let menu = " Bash command\n\n   rm x\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel";
         assert_eq!(classify(&format!("{list}{line}\n{menu}")), (Status::Waiting, "Do you want to proceed?".into()));

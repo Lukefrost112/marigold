@@ -11,6 +11,16 @@
 //! Closing a terminal or the GUI only closes a socket connection. The program keeps
 //! running because the keeper, not the terminal, holds the PTY.
 
+
+/// For its log. That can be on a full disk, and `eprintln!` would end the thread then, with a lock in its hand: no session could be
+/// reached any more.
+macro_rules! say {
+    ($($what:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($what)*);
+    }};
+}
+
 use crate::proto::{self, Request, Response, SessionInfo, Status};
 use crate::status;
 use anyhow::{Context, Result, bail};
@@ -189,7 +199,7 @@ impl Keeper {
         if all != before
             && let Err(e) = again::save(&self.notes, &all)
         {
-            eprintln!("marigold-keeper: could not note what runs: {e}");
+            say!("marigold-keeper: could not note what runs: {e}");
         }
     }
 
@@ -511,13 +521,13 @@ impl Keeper {
             std::thread::sleep(Duration::from_millis(150));
             let mut sess = s.lock().unwrap();
             sess.exit_code = Some(code);
-            eprintln!("marigold-keeper: session {} exited with code {code}", sess.name);
+            say!("marigold-keeper: session {} exited with code {code}", sess.name);
             sess.broadcast(|| Msg::Exit(code));
         })?;
 
         // What ran under this name before is this one now, or its name is taken.
         self.left.lock().unwrap().retain(|l| l.name != name);
-        eprintln!("marigold-keeper: started session {name} (pid {pid:?}, {limited})");
+        say!("marigold-keeper: started session {name} (pid {pid:?}, {limited})");
         Ok(info)
     }
 
@@ -541,7 +551,7 @@ impl Keeper {
                 let _ = nix::sys::signal::killpg(pgid, nix::sys::signal::Signal::SIGKILL);
             });
         }
-        eprintln!("marigold-keeper: killed session {name}");
+        say!("marigold-keeper: killed session {name}");
         Ok(())
     }
 
@@ -579,7 +589,7 @@ impl Keeper {
         let entry = map.remove(name).context("no such session")?;
         entry.0.lock().unwrap().name = to.to_string();
         map.insert(to.to_string(), entry);
-        eprintln!("marigold-keeper: renamed session {name} -> {to}");
+        say!("marigold-keeper: renamed session {name} -> {to}");
         Ok(())
     }
 
@@ -807,7 +817,7 @@ pub fn run(socket: &Path) -> Result<()> {
         std::fs::remove_file(socket).ok(); // stale socket from a crash
     }
     let listener = UnixListener::bind(socket).with_context(|| format!("could not bind {}", socket.display()))?;
-    eprintln!("marigold-keeper: listening on {}", socket.display());
+    say!("marigold-keeper: listening on {}", socket.display());
     if let Ok(meta) = std::fs::metadata(socket) {
         use std::os::unix::fs::MetadataExt;
         let _ = BOUND.set((socket.to_path_buf(), meta.ino()));
@@ -834,7 +844,7 @@ pub fn run(socket: &Path) -> Result<()> {
         let k = keeper.clone();
         std::thread::spawn(move || {
             if let Err(e) = k.handle(stream) {
-                eprintln!("marigold-keeper: connection error: {e:#}");
+                say!("marigold-keeper: connection error: {e:#}");
             }
         });
     }

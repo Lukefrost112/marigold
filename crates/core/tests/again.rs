@@ -121,3 +121,20 @@ fn sessions_come_back_after_a_power_cut_and_after_a_restart() {
     assert!(said.contains("opened again"), "{said}");
     assert!(h.ask(&Request::List).unwrap().sessions.iter().any(|s| s.name == "one"));
 }
+
+/// Its log can be on a full disk. A program that ends then must not take the list of all sessions with it.
+#[test]
+fn a_full_disk_ends_no_keeper() {
+    let home = Home(std::env::temp_dir().join(format!("marigold-full-{}", std::process::id())));
+    std::fs::create_dir_all(home.0.join("bin")).unwrap();
+    let full = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
+    let mut keeper = home.command(env!("CARGO_BIN_EXE_marigold-keeper")).stderr(full).spawn().unwrap();
+    let list = || home.ask(&Request::List);
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    while list().is_none() && std::time::Instant::now() < end { std::thread::sleep(Duration::from_millis(30)) }
+    let made = home.ask(&Request::Create { name: "short".into(), cwd: "/tmp".into(), argv: vec!["sh".into(), "-c".into(), "exit 0".into()], resume: None, cols: 80, rows: 24 });
+    assert!(made.is_some_and(|r| r.error.is_none()));
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(list().expect("it still answers").sessions.len(), 1);
+    let _ = (keeper.kill(), keeper.wait());
+}

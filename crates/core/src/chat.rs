@@ -703,6 +703,12 @@ fn above(lines: &[&str], first: usize, last: usize) -> (String, String) {
     let text = (top..first).filter(|&i| !field(i) && !dashed(i) && !(i + 1 < first && field(i + 1))).map(|i| plain(lines[i])).collect::<Vec<_>>().join("\n").trim().to_string();
     // Said as for a short one: what kind it is, the command, what it is for, the question.
     let barred = (top..first).position(bar).map(|i| (top + i, (top + i..first).find(|&i| !bar(i)).unwrap_or(first)));
+    // A command taller than the terminal: its upper edge is above the screen, and only the dashes below it are left.
+    let cut = (frame.is_none() && barred.is_none()).then(|| (1..first).rev().find(|&i| dash(i) || edge(i)).filter(|&i| dash(i) && !dashed(i) && !(0..first).any(edge))).flatten();
+    if let Some(end) = cut {
+        let said = |r: std::ops::Range<usize>| r.map(|i| lines[i].strip_prefix(' ').unwrap_or(lines[i]).trim_end()).collect::<Vec<_>>().join("\n");
+        return (format!("… (its beginning is not on the screen)\n{}\n\n{}", said(0..end), plain(&said(end + 1..first)).trim()), lines[top..=last].join("\n"));
+    }
     let text = match frame.map(|(_, a, b)| (a + 1, b)).or(barred) {
         Some((b, e)) => {
             let said = |r: std::ops::Range<usize>| r.filter(|&i| !dashed(i)).map(|i| plain(lines[i])).filter(|l| !l.is_empty()).collect::<Vec<_>>();
@@ -1414,6 +1420,11 @@ mod tests {
         let q = question(&s).unwrap();
         assert!(q.text.starts_with("Bash command\n\necho 1\n") && q.text.contains("\n---\necho 21\n") && q.text.ends_with("echo 30\nCount\n\nDo you want to proceed?"), "{}", q.text);
         assert!(s.contains(&q.anchor));
+        // Taller than the terminal: what is there is shown, and that something is missing.
+        let low = s.lines().skip(14).collect::<Vec<_>>().join("\n");
+        let q = question(&low).unwrap();
+        assert!(q.text.starts_with("… (its beginning is not on the screen)\n") && q.text.contains("\necho 30\n") && q.text.ends_with("Do you want to proceed?"), "{}", q.text);
+        assert!(low.contains(&q.anchor));
         // What an edit changes stands in the chat already.
         let s = format!("{}\n Edit file\n a.rs\n{d}\n 1 - x\n 1 + y\n{d}\n Do you want to make this edit to a.rs?\n ❯ 1. Yes\n   2. No\n\n esc to cancel", "─".repeat(60));
         assert_eq!(question(&s).unwrap().text, "Do you want to make this edit to a.rs?");

@@ -328,6 +328,11 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             let _ = std::fs::write(m, now);
             tell.then(|| json!(OWNER))
         }
+        // However it was started, also by a skill: a helper that begins in a guest's turn is theirs.
+        "SubagentStart" => {
+            if pids.iter().any(|p| guests(*p)) && let Some(p) = program(pids) { let _ = helpers_theirs(p); }
+            None
+        }
         "PreToolUse" => {
             if !call_is_theirs(v, pids) {
                 // The owner's turn, where a guest was too: which commands and helpers are theirs, for when they end.
@@ -344,6 +349,10 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
             if ["Agent", "Task", "Workflow", "SendMessage"].contains(&v["tool_name"].as_str()?) && let Some(p) = program(pids) && helpers_theirs(p).is_err() {
                 return Some(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Marigold: a guest began this turn, and it could not be written down that this helper is theirs. Do the work without a helper." } }));
             }
+            // The owner's turn by now: the program that sends can't tell which helper runs it, and would send it on as the owner's.
+            if !pids.iter().any(|p| guests(*p)) && to_others(v) {
+                return Some(json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Marigold: a guest set this helper going, and writing to other sessions is not for it now. Say in your answer what you wanted to send." } }));
+            }
             let root = std::env::var("CLAUDE_PROJECT_DIR").ok().filter(|d| !d.is_empty()).or_else(|| v["cwd"].as_str().map(Into::into))?;
             let private = crate::remote::trusted();
             let mut more = private.as_ref().map(More::read);
@@ -357,6 +366,14 @@ pub fn hook(v: &Value, pids: &[u32]) -> Option<Value> {
         }
         _ => None,
     }
+}
+
+/// Does this call reach another session, or start one?
+fn to_others(v: &Value) -> bool {
+    let tool = v["tool_name"].as_str().unwrap_or("");
+    if tool.starts_with("mcp__marigold__") { return true }
+    let words: Vec<&str> = v["tool_input"]["command"].as_str().unwrap_or("").split(|c: char| c.is_whitespace() || "\"';&|()".contains(c)).filter(|w| !w.is_empty()).collect();
+    tool == "Bash" && words.windows(2).any(|w| program_of(w[0]) == "marigold" && ["send", "new", "ls", "peek", "kill", "mcp"].contains(&w[1]))
 }
 
 /// Codex's `auth.json`: who has it is signed in as the owner. Shut in every guest's turn, also of one who is the same as the owner.
@@ -1195,6 +1212,20 @@ mod tests {
         std::fs::write(mark_path(pid).unwrap(), b"owner").unwrap();
         assert!(!call_is_theirs(&call(None), &[pid]), "the owner's own turn is free");
         assert!(call_is_theirs(&call(Some("a1")), &[pid]), "what the guest set going isn't");
+        // Nor does it reach another session as if it were the owner.
+        let sends = |agent: Option<&str>, tool: &str, command: &str| hook(&json!({ "hook_event_name": "PreToolUse", "tool_name": tool, "tool_use_id": "t2", "agent_id": agent, "cwd": "/tmp", "tool_input": { "command": command } }), &[pid]).is_some();
+        if !crate::remote::same() {
+            assert!(sends(Some("a1"), "Bash", "cd x && ~/.local/bin/marigold send b 'do it'") && sends(Some("a1"), "mcp__marigold__send_message", ""));
+            assert!(!sends(None, "Bash", "marigold send b 'do it'"), "the owner's own");
+        }
+        // Started by a skill, there is no call that says so: its beginning does.
+        let flag = mark_path(pid).unwrap().with_extension("helpers");
+        std::fs::remove_file(&flag).unwrap();
+        hook(&json!({ "hook_event_name": "SubagentStart", "agent_id": "a2" }), &[pid]);
+        assert!(!flag.exists(), "the owner's turn");
+        mark(pid).unwrap();
+        hook(&json!({ "hook_event_name": "SubagentStart", "agent_id": "a2" }), &[pid]);
+        assert!(flag.exists());
         // What had been started before the guest wrote to a helper no longer counts as the owner's when it ends.
         let own = mark_path(pid).unwrap().with_extension("own");
         std::fs::write(&own, "t1\n").unwrap();

@@ -775,7 +775,7 @@ fn real_codex_works_like_the_others() {
     chat::say("day", "PATCH it").unwrap();
     is("a file changed", &|s| s.status == Status::Idle && s.since_ms.is_some() && work.join("made.txt").is_file());
 
-    assert!(mode::turn(Some("plan"), see, keys).unwrap().found);
+    assert!(mode::turn(Some("plan"), see, keys).unwrap_or_else(|e| panic!("{e}\n{}", screen("day"))).found);
     chat::say("day", "ASK me").unwrap();
     let s = is("its own question", &|s| s.status == Status::Waiting);
     println!("== own question: {}\n{}", s.activity, screen("day"));
